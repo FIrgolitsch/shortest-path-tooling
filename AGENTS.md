@@ -126,7 +126,7 @@ land in the Gradle log — usable when the Var Inspector panel can't copy.
 | Script | Purpose |
 |--------|---------|
 | `scripts/maintenance.py` | Single entry point for upkeep. Subcommands: `cache`, `collision-map`, `regions`, `bank`, `seasonal`, `refresh` (full chain), `probes`, `verify`, `validate`. See `docs/maintenance.md`. |
-| `scripts/validate_data.py` | Deterministic checks on committed plugin data (TSV structure, zip structure, walkability, bbox, freshness). |
+| `scripts/validate_data.py` | Deterministic checks on committed plugin data (TSV structure, zip structure, walkability, bbox, freshness). `--plugin DIR` checks another plugin checkout or worktree (tracked files, read as they are on disk) instead of the submodule. |
 | `scripts/verify_seasonal_regions.py` | Verify seasonal transport region assignments vs wiki ground truth. |
 | `scripts/rebuild_bank_tsv.py` | Merge `bankTileDump` output into submodule `destinations/game_features/bank.tsv`. |
 | `scripts/compare_collision_maps.py` | Edge-flag diff between two `collision-map.zip` artifacts. |

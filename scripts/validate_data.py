@@ -2,10 +2,12 @@
 """Deterministic data-validation checks for committed plugin data.
 
 Inputs (all read-only):
-- committed plugin TSVs (the shortest-path submodule, or the checkout given
+- tracked plugin TSVs (the shortest-path submodule, or the checkout given
   with ``--plugin``), enumerated via
   ``git -C <plugin> ls-files src/main/resources`` — never a
-  filesystem glob, so gitignored scratch can never leak into a check
+  filesystem glob, so gitignored scratch can never leak into a check.
+  The listing comes from the index but the content is read from the
+  working tree, so a tracked file modified on disk is linted as modified
 - curated league-region bboxes at src/test/resources/leagues_regions.tsv
 - the committed collision-map.zip
 
@@ -17,7 +19,7 @@ Run standalone::
 
     python3 scripts/validate_data.py [--plugin DIR] [check ...]
 
-DIR is a plugin checkout or worktree whose committed files are checked
+DIR is a plugin checkout or worktree whose tracked files are checked
 instead of the submodule.
 """
 
@@ -116,11 +118,12 @@ def _git_env():
 
 
 def _git_ls_files(*pathspecs):
-    """Committed submodule files matching the given pathspecs.
+    """Tracked submodule files matching the given pathspecs.
 
     The leaf's own subprocess seam — monkeypatched in tests.  Only
-    committed paths come back; an uncommitted or gitignored scratch
-    TSV can never enter a check.
+    tracked paths come back; an untracked or gitignored scratch TSV can
+    never enter a check.  The paths are read from the working tree, so
+    uncommitted edits to a tracked file are seen.
     """
     proc = subprocess.run(
         ["git", "-C", str(PLUGIN), "ls-files", *pathspecs],
