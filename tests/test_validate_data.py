@@ -647,3 +647,99 @@ def test_walkability_committed_transports_clean():
 def test_bbox_committed_transports_clean():
     vd = load_vd()
     assert vd.CHECKS["bbox"]() == []
+
+
+# ---------- --plugin DIR ----------
+
+
+SUMMARY_RE = re.compile(r"^Summary: (\d+) findings across (\d+) checks$")
+
+
+def _summary(out):
+    last = [ln for ln in out.splitlines() if ln.strip()][-1]
+    m = SUMMARY_RE.match(last)
+    assert m, f"no Summary line in {out!r}"
+    return int(m.group(1)), int(m.group(2))
+
+
+def test_plugin_flag_rebinds_plugin_and_zip(tmp_path, monkeypatch, capsys):
+    vd = load_vd()
+    plugin = tmp_path / "wt"
+    plugin.mkdir()
+    monkeypatch.setattr(vd, "_git_ls_files", lambda *ps: [])
+    assert vd.main(["--plugin", str(plugin), "tsv-structure"]) == 0
+    assert vd.PLUGIN == plugin.resolve()
+    assert vd.COLLISION_ZIP == (
+        plugin.resolve() / "src/main/resources" / "collision-map.zip")
+    assert _summary(capsys.readouterr().out) == (0, 1)
+
+
+def test_plugin_flag_alone_runs_every_check(tmp_git_repo, capsys):
+    repo = tmp_git_repo
+    repo.commit("Add data", {
+        "src/main/resources/transports/ok.tsv":
+            "# Origin\tDestination\n1 2 0\t3 4 0\n"})
+    vd = load_vd()
+    assert len(vd.CHECKS) > 0
+    rc = vd.main(["--plugin", str(repo.path)])
+    assert rc in (0, 1)
+    findings, checks = _summary(capsys.readouterr().out)
+    assert checks == len(vd.CHECKS)
+    assert checks > 0
+
+
+def test_plugin_flag_lints_committed_files_of_given_tree(tmp_git_repo,
+                                                         capsys):
+    repo = tmp_git_repo
+    bad = ["Origin", "menuOption menuTarget objectID"]
+    committed = _write_tsv(
+        repo.path, "src/main/resources/transports/committed.tsv",
+        bad, ["1 2 0\tOpen Door 100"])
+    repo.commit("Add committed data", {committed: (repo.path / committed)
+                                       .read_text()})
+    uncommitted = _write_tsv(
+        repo.path, "src/main/resources/transports/uncommitted.tsv",
+        bad, ["1 2 0\tOpen Door 100"])
+    vd = load_vd()
+    assert vd.main(["--plugin", str(repo.path), "tsv-structure"]) == 1
+    out = capsys.readouterr().out
+    assert any(ln.startswith("FAIL ") and committed in ln
+               for ln in out.splitlines())
+    assert uncommitted not in out
+
+
+def test_plugin_flag_equals_form(tmp_path, monkeypatch, capsys):
+    vd = load_vd()
+    plugin = tmp_path / "wt"
+    plugin.mkdir()
+    monkeypatch.setattr(vd, "_git_ls_files", lambda *ps: [])
+    assert vd.main([f"--plugin={plugin}", "tsv-structure"]) == 0
+    assert vd.PLUGIN == plugin.resolve()
+    assert _summary(capsys.readouterr().out) == (0, 1)
+
+
+def test_plugin_flag_requires_directory(tmp_path):
+    vd = load_vd()
+    missing = tmp_path / "nope"
+    with pytest.raises(SystemExit) as e:
+        vd.main(["--plugin", str(missing), "tsv-structure"])
+    assert "--plugin needs an existing plugin directory" in str(e.value)
+    with pytest.raises(SystemExit) as e:
+        vd.main(["tsv-structure", "--plugin"])
+    assert "--plugin needs an existing plugin directory" in str(e.value)
+    assert vd.PLUGIN == vd.REPO / "shortest-path"
+
+
+def test_default_plugin_unchanged_without_flag(monkeypatch):
+    vd = load_vd()
+    calls = []
+
+    def fake_run(argv, **kw):
+        calls.append(argv)
+        return type("P", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(vd.subprocess, "run", fake_run)
+    assert vd.PLUGIN == vd.REPO / "shortest-path"
+    assert vd._git_ls_files("src") == []
+    assert calls[0][:4] == ["git", "-C", str(vd.REPO / "shortest-path"),
+                            "ls-files"]
