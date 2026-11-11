@@ -14,7 +14,10 @@ findings — advisory checks report but never move the exit code.
 
 Run standalone::
 
-    python3 scripts/validate_data.py [check ...]
+    python3 scripts/validate_data.py [--plugin DIR] [check ...]
+
+DIR is a plugin checkout or worktree whose committed files are checked
+instead of the submodule.
 """
 
 import os
@@ -119,12 +122,12 @@ def _git_ls_files(*pathspecs):
     TSV can never enter a check.
     """
     proc = subprocess.run(
-        ["git", "-C", "shortest-path", "ls-files", *pathspecs],
+        ["git", "-C", str(PLUGIN), "ls-files", *pathspecs],
         cwd=REPO, capture_output=True, text=True, env=_git_env(),
         timeout=GIT_TIMEOUT_SECONDS)
     if proc.returncode != 0:
         tail = (proc.stderr or "").strip().splitlines()
-        sys.exit("git -C shortest-path ls-files failed: "
+        sys.exit(f"git -C {PLUGIN} ls-files failed: "
                  + (tail[-1] if tail else f"exit {proc.returncode}"))
     return [line for line in proc.stdout.splitlines() if line.strip()]
 
@@ -636,10 +639,40 @@ ADVISORY_CHECKS = frozenset({"destinations"})
 SECTION_TITLES = {"destinations": "Destination walkability"}
 
 
+def _take_plugin_option(args):
+    """`args` without `--plugin DIR` / `--plugin=DIR`, and the DIR or None."""
+    rest = []
+    plugin = None
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--plugin":
+            if i + 1 >= len(args):
+                sys.exit("--plugin needs an existing plugin directory: "
+                         "no value given")
+            plugin = args[i + 1]
+            i += 2
+            continue
+        if arg.startswith("--plugin="):
+            plugin = arg[len("--plugin="):]
+            i += 1
+            continue
+        rest.append(arg)
+        i += 1
+    return rest, plugin
+
+
 def main(argv=None):
-    names = list(sys.argv[1:] if argv is None else argv)
-    if not names:
-        names = list(CHECKS)
+    global PLUGIN, COLLISION_ZIP
+    args = list(sys.argv[1:] if argv is None else argv)
+    args, plugin = _take_plugin_option(args)
+    if plugin is not None:
+        resolved = Path(plugin).resolve()
+        if not plugin or not resolved.is_dir():
+            sys.exit(f"--plugin needs an existing plugin directory: {plugin}")
+        PLUGIN = resolved
+        COLLISION_ZIP = PLUGIN / RESOURCES / "collision-map.zip"
+    names = args or list(CHECKS)
     unknown = [n for n in names if n not in CHECKS]
     if unknown:
         sys.exit(f"unknown check {unknown[0]!r} — valid checks: "
