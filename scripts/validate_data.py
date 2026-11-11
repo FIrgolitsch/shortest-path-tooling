@@ -2,8 +2,9 @@
 """Deterministic data-validation checks for committed plugin data.
 
 Inputs (all read-only):
-- committed submodule TSVs, enumerated via
-  ``git -C shortest-path ls-files src/main/resources`` — never a
+- committed plugin TSVs (the shortest-path submodule, or the checkout given
+  with ``--plugin``), enumerated via
+  ``git -C <plugin> ls-files src/main/resources`` — never a
   filesystem glob, so gitignored scratch can never leak into a check
 - curated league-region bboxes at src/test/resources/leagues_regions.tsv
 - the committed collision-map.zip
