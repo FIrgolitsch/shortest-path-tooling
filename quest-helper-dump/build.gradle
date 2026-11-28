@@ -1,0 +1,70 @@
+plugins {
+    id 'java'
+}
+
+repositories {
+    mavenLocal()
+    maven { url = 'https://repo.runelite.net' }
+    mavenCentral()
+}
+
+def questHelperDir = file(providers.gradleProperty('questHelperDir')
+    .getOrElse(System.getProperty('user.home') + '/quest-helper'))
+
+// Quest Helper's sources (and its test harness, MockedTest) compiled together with the dumper,
+// with Quest Helper's own dependencies.
+sourceSets {
+    main {
+        java.srcDirs = ['src/main/java', "${questHelperDir}/src/main/java", "${questHelperDir}/src/test/java"]
+        resources.srcDirs = ["${questHelperDir}/src/main/resources", "${questHelperDir}/src/test/resources"]
+    }
+}
+
+dependencies {
+    def runeLiteVersion = 'latest.release'
+    implementation group: 'net.runelite', name: 'client', version: runeLiteVersion
+    implementation group: 'net.runelite', name: 'jshell', version: runeLiteVersion
+    compileOnly 'org.projectlombok:lombok:1.18.30'
+    annotationProcessor 'org.projectlombok:lombok:1.18.30'
+    compileOnly 'org.jetbrains:annotations:23.0.0'
+    def junitVersion = '5.5.2'
+    implementation group: 'org.junit.jupiter', name: 'junit-jupiter-api', version: junitVersion
+    implementation group: 'org.junit.jupiter', name: 'junit-jupiter-params', version: junitVersion
+    implementation 'org.mockito:mockito-core:5.17.0'
+    implementation(group: 'com.google.inject.extensions', name: 'guice-testlib', version: '4.1.0') {
+        exclude group: 'com.google.inject', module: 'guice'
+    }
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs += ['-nowarn']
+}
+
+// ./gradlew -p quest-helper-dump dump -PquestHelperDir=DIR -PdumpArgs="--quest COOKS_ASSISTANT --draft OUT.json"
+tasks.register('dump', JavaExec) {
+    group = 'application'
+    description = 'Dumps Quest Helper quests (steps, points, ids, conditions, panels) as JSON.'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.questhelper.QuestHelperDump'
+    maxHeapSize = '3g'
+    def dumpArgs = providers.gradleProperty('dumpArgs')
+    // With -p, Gradle's current directory is this build; relative output paths follow the shell's.
+    def shellDir = providers.environmentVariable('PWD')
+    doFirst {
+        if (!questHelperDir.isDirectory()) {
+            throw new GradleException("no Quest Helper checkout at ${questHelperDir}; pass -PquestHelperDir=DIR")
+        }
+        def revision = ['git', '-C', questHelperDir.absolutePath, 'rev-parse', '--short', 'HEAD'].execute().text.trim()
+        systemProperty 'questHelper.revision', revision
+        systemProperty 'questHelper.dir', questHelperDir.absolutePath
+        def parsed = dumpArgs.isPresent() ? (dumpArgs.get().trim().split(/\s+/) as List) : []
+        args parsed
+        workingDir = shellDir.isPresent() ? file(shellDir.get()) : gradle.startParameter.currentDir
+    }
+}

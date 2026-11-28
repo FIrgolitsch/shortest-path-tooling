@@ -1,0 +1,134 @@
+[
+  {
+    "step": "getBucket",
+    "start": "3208/3215/0",
+    "target": "3212/3246/0",
+    "reached": true,
+    "end": "3212/3246/0",
+    "cost": 52,
+    "landing": null,
+    "transports": []
+  },
+  {
+    "step": "getPot",
+    "start": "3212/3246/0",
+    "target": "3212/3246/0",
+    "reached": true,
+    "end": "3212/3246/0",
+    "cost": 0,
+    "landing": null,
+    "transports": []
+  },
+  {
+    "step": "getEgg",
+    "start": "3212/3246/0",
+    "target": "3177/3296/0",
+    "reached": true,
+    "end": "3177/3296/0",
+    "cost": 66,
+    "landing": null,
+    "transports": [
+      "Climb-over Stile 12982"
+    ]
+  },
+  {
+    "step": "getWheat",
+    "start": "3177/3296/0",
+    "target": "3161/3292/0",
+    "reached": true,
+    "end": "3161/3292/0",
+    "cost": 28,
+    "landing": null,
+    "transports": []
+  },
+  {
+    "step": "climbLadderOne",
+    "start": "3161/3292/0",
+    "target": "3164/3307/0",
+    "reached": true,
+    "end": "3164/3306/0",
+    "cost": 24,
+    "landing": "3164/3306/1",
+    "transports": []
+  },
+  {
+    "step": "climbLadderTwoUp",
+    "start": "3164/3306/1",
+    "target": "3164/3307/1",
+    "reached": true,
+    "end": "3165/3307/1",
+    "cost": 2,
+    "landing": "3165/3307/2",
+    "transports": []
+  },
+  {
+    "step": "fillHopper",
+    "start": "3165/3307/2",
+    "target": "3166/3307/2",
+    "reached": true,
+    "end": "3166/3308/2",
+    "cost": 2,
+    "landing": null,
+    "transports": []
+  },
+  {
+    "step": "operateControls",
+    "start": "3166/3308/2",
+    "target": "3166/3305/2",
+    "reached": true,
+    "end": "3167/3305/2",
+    "cost": 6,
+    "landing": null,
+    "transports": []
+  },
+  {
+    "step": "climbLadderThree",
+    "start": "3167/3305/2",
+    "target": "3164/3307/2",
+    "reached": true,
+    "end": "3165/3307/2",
+    "cost": 8,
+    "landing": "3165/3307/1",
+    "transports": []
+  },
+  {
+    "step": "climbLadderTwoDown",
+    "start": "3165/3307/1",
+    "target": "3164/3307/1",
+    "reached": true,
+    "end": "3164/3306/1",
+    "cost": 2,
+    "landing": "3164/3306/0",
+    "transports": []
+  },
+  {
+    "step": "collectFlour",
+    "start": "3164/3306/0",
+    "target": "3166/3306/0",
+    "reached": true,
+    "end": "3165/3306/0",
+    "cost": 1,
+    "landing": null,
+    "transports": []
+  },
+  {
+    "step": "milkCow",
+    "start": "3165/3306/0",
+    "target": "3172/3317/0",
+    "reached": true,
+    "end": "3173/3317/0",
+    "cost": 24,
+    "landing": null,
+    "transports": []
+  },
+  {
+    "step": "finishQuest",
+    "start": "3173/3317/0",
+    "target": "3206/3214/0",
+    "reached": true,
+    "end": "3206/3214/0",
+    "cost": 116,
+    "landing": null,
+    "transports": []
+  }
+]

@@ -77,6 +77,51 @@ tasks.register('pathDump', JavaExec) {
     }
 }
 
+// Replays a quest itinerary leg by leg (docs/quest-itineraries.md):
+// -PquestItinerary=FILE [-PquestArgs="--json --capture --algorithm astar"].
+tasks.register('questRoute', JavaExec) {
+    group = 'verification'
+    description = 'Replays a quest itinerary: each step routed from where the previous one ended, ' +
+            'with the account state carried forward; compares with FILE.expected.json when present.'
+    dependsOn 'testClasses'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'shortestpath.route.ItineraryCli'
+    systemProperty 'corpus.dir', corpusDir.absolutePath
+    def itinerary = providers.gradleProperty('questItinerary')
+    def questArgs = providers.gradleProperty('questArgs')
+    doFirst {
+        if (!itinerary.isPresent()) {
+            throw new GradleException('questRoute requires -PquestItinerary=FILE')
+        }
+        def file = new File(itinerary.get())
+        if (!file.isAbsolute()) {
+            def fromInvocation = new File(gradle.startParameter.currentDir, itinerary.get())
+            file = fromInvocation.exists() ? fromInvocation : project.file(itinerary.get())
+        }
+        args([file.absolutePath] + (questArgs.isPresent() ? (questArgs.get().trim().split(/\s+/) as List) : []))
+    }
+}
+
+// Checks every step point of a Quest Helper dump resolves to a tile a route can end on
+// (docs/quest-itineraries.md): -PquestDump=FILE [-PquestPointsArgs="--output report.json --list 100"].
+tasks.register('questPoints', JavaExec) {
+    group = 'verification'
+    description = 'Checks that every Quest Helper step point (from quest-helper-dump) is reachable or snaps to a reachable tile.'
+    dependsOn 'testClasses'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'shortestpath.route.QuestPointCheck'
+    maxHeapSize = '4g'
+    def dump = providers.gradleProperty('questDump')
+    def pointArgs = providers.gradleProperty('questPointsArgs')
+    doFirst {
+        if (!dump.isPresent()) {
+            throw new GradleException('questPoints requires -PquestDump=FILE')
+        }
+        workingDir = gradle.startParameter.currentDir
+        args([dump.get()] + (pointArgs.isPresent() ? (pointArgs.get().trim().split(/\s+/) as List) : []))
+    }
+}
+
 // Runs one canonical route for one account profile and prints the selected path.
 tasks.register('route', JavaExec) {
     group = 'verification'

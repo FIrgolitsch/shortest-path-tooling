@@ -27,6 +27,8 @@ around it.
 | `tests/` | pytest suite for the Python scripts (`fixtures/` for test data). |
 | `collision-map-update/` | Standalone upstream pipeline pieces: `download-latest-cache.sh`, `CollisionMapDumper.java`, `build.gradle.kts.patch`. |
 | `docs/` | `maintenance.md` runbook, `dashboard-design.md`, performance analysis. |
+| `quests/` | Quest itineraries for `questRoute` and their `.expected.json` snapshots. |
+| `quest-helper-dump/` | Separate Gradle build: dumps Quest Helper quests from a checkout (`-PquestHelperDir`). |
 
 ## Toolchain
 
@@ -222,6 +224,16 @@ agent-facing, keep them stable):
 ./gradlew route -ProuteArgs="gps-natural-0012 maxed --algorithm astar"
 ./gradlew route -ProuteSuite=routing-issues -ProuteScenario="#140) usable"  # any suite scenario
 ./gradlew route -ProuteSuite=canonical -ProuteArgs=--list
+```
+
+Replay a quest the way Quest Helper asks Shortest Path for it (one leg per step, account state
+carried forward), and dump Quest Helper quests as JSON; see `docs/quest-itineraries.md`:
+
+```bash
+./gradlew questRoute -PquestItinerary=quests/cooks-assistant.json            # compares with .expected.json
+./gradlew questRoute -PquestItinerary=quests/cooks-assistant.json -PquestArgs="--maps build/quest-maps/cooks"
+./gradlew questPoints -PquestDump=all.json                                     # every step point reachable?
+./gradlew -p quest-helper-dump dump -PquestHelperDir=DIR -PdumpArgs="--quest COOKS_ASSISTANT --draft OUT.json"
 ```
 
 ## OSRS wiki lookups

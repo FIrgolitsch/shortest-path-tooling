@@ -319,7 +319,7 @@ public final class RouteCli {
         return output;
     }
 
-    private static List<MatchedTransport> transports(List<PathStep> path, PathfinderConfig config) {
+    static List<MatchedTransport> transports(List<PathStep> path, PathfinderConfig config) {
         List<MatchedTransport> result = new ArrayList<>();
         for (int i = 1; i < path.size(); i++) {
             Transport transport = transportFor(path.get(i - 1), path.get(i), config);
@@ -384,7 +384,7 @@ public final class RouteCli {
         return banked ? value + " [banked]" : value;
     }
 
-    private static final class MatchedTransport {
+    static final class MatchedTransport {
         final int stepIndex;
         final int origin;
         final int destination;

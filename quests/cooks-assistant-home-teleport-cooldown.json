@@ -1,0 +1,224 @@
+{
+  "name": "Cook's Assistant (home teleport used 10 minutes before starting)",
+  "questHelper": {
+    "quest": "COOKS_ASSISTANT",
+    "class": "com.questhelper.helpers.quests.cooksassistant.CooksAssistant",
+    "revision": "077d2357"
+  },
+  "profile": "fresh",
+  "account": {
+    "quests": {
+      "COOKS_ASSISTANT": "IN_PROGRESS"
+    },
+    "inventory": {
+      "COINS": 25
+    },
+    "varplayerUsedMinutesAgo": {
+      "AIDE_TELE_TIMER": 10
+    }
+  },
+  "start": [
+    3208,
+    3215,
+    0
+  ],
+  "steps": [
+    {
+      "name": "getBucket",
+      "target": [
+        3212,
+        3246,
+        0
+      ],
+      "expect": {
+        "walkOnly": true
+      },
+      "after": {
+        "inventory": {
+          "BUCKET_EMPTY": 1,
+          "COINS": -2
+        }
+      }
+    },
+    {
+      "name": "getPot",
+      "target": [
+        3212,
+        3246,
+        0
+      ],
+      "expect": {
+        "walkOnly": true
+      },
+      "after": {
+        "inventory": {
+          "POT_EMPTY": 1,
+          "COINS": -1
+        }
+      }
+    },
+    {
+      "name": "getEgg",
+      "target": [
+        3177,
+        3296,
+        0
+      ],
+      "after": {
+        "inventory": {
+          "EGG": 1
+        }
+      }
+    },
+    {
+      "name": "getWheat",
+      "target": [
+        3161,
+        3292,
+        0
+      ],
+      "after": {
+        "inventory": {
+          "GRAIN": 1
+        }
+      }
+    },
+    {
+      "name": "climbLadderOne",
+      "target": [
+        3164,
+        3307,
+        0
+      ],
+      "after": {
+        "transport": "Climb-up Ladder"
+      }
+    },
+    {
+      "name": "climbLadderTwoUp",
+      "target": [
+        3164,
+        3307,
+        1
+      ],
+      "after": {
+        "transport": "Climb-up Ladder"
+      }
+    },
+    {
+      "name": "fillHopper",
+      "target": [
+        3166,
+        3307,
+        2
+      ],
+      "expect": {
+        "walkOnly": true
+      },
+      "after": {
+        "inventory": {
+          "GRAIN": -1
+        }
+      }
+    },
+    {
+      "name": "operateControls",
+      "target": [
+        3166,
+        3305,
+        2
+      ],
+      "expect": {
+        "walkOnly": true
+      },
+      "after": {
+        "varbits": {
+          "MILL_FLOUR": 1
+        }
+      }
+    },
+    {
+      "name": "climbLadderThree",
+      "target": [
+        3164,
+        3307,
+        2
+      ],
+      "after": {
+        "transport": "Climb-down Ladder"
+      }
+    },
+    {
+      "name": "climbLadderTwoDown",
+      "target": [
+        3164,
+        3307,
+        1
+      ],
+      "after": {
+        "transport": "Climb-down Ladder"
+      }
+    },
+    {
+      "name": "collectFlour",
+      "target": [
+        3166,
+        3306,
+        0
+      ],
+      "expect": {
+        "walkOnly": true
+      },
+      "after": {
+        "inventory": {
+          "POT_EMPTY": -1,
+          "POT_FLOUR": 1
+        },
+        "varbits": {
+          "MILL_FLOUR": 0
+        }
+      }
+    },
+    {
+      "name": "milkCow",
+      "target": [
+        3172,
+        3317,
+        0
+      ],
+      "expect": {
+        "walkOnly": true
+      },
+      "after": {
+        "inventory": {
+          "BUCKET_EMPTY": -1,
+          "BUCKET_MILK": 1
+        }
+      }
+    },
+    {
+      "name": "finishQuest",
+      "target": [
+        3206,
+        3214,
+        0
+      ],
+      "note": "The home teleport is still on its 30-minute cooldown, so the way back must walk.",
+      "expect": {
+        "avoids": [
+          "Home Teleport"
+        ]
+      },
+      "after": {
+        "inventory": {
+          "EGG": -1,
+          "POT_FLOUR": -1,
+          "BUCKET_MILK": -1
+        },
+        "quests": {
+          "COOKS_ASSISTANT": "FINISHED"
+        }
+      }
+    }
+  ]
+}

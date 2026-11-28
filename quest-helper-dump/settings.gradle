@@ -1,0 +1,3 @@
+// A separate build: it compiles a Quest Helper checkout (-PquestHelperDir) with the dumper, so the
+// tooling build itself never depends on Quest Helper.
+rootProject.name = 'quest-helper-dump'
