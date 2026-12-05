@@ -366,81 +366,83 @@ def test_exit_1_with_a_divergent_row(tmp_path, capsys):
     assert "cost differs" in out
 
 
-def test_exit_2_when_the_scenario_sets_differ(tmp_path):
-    assert run(tmp_path, [walking_row(name="a/early")], [walking_row(name="b/early")]) == 2
+def _argv_rows(tmp_path, old_rows, new_rows, **heads):
+    return [[write(tmp_path / "old.jsonl", old_rows, heads.get("old_head")),
+             write(tmp_path / "new.jsonl", new_rows, heads.get("new_head"))]]
 
 
-def test_exit_2_when_a_dump_has_no_rows(tmp_path):
-    assert run(tmp_path, [], []) == 2
+def _broken_row(**changes):
+    def build(tmp_path):
+        broken = walking_row()
+        for key, value in changes.items():
+            if value is _MISSING:
+                del broken[key]
+            else:
+                broken[key] = value
+        old = write(tmp_path / "old.jsonl", [walking_row()])
+        new = write(tmp_path / "new.jsonl", [broken])
+        return [[old, new]]
+    return build
 
 
-def test_exit_2_when_the_header_tiers_differ(tmp_path):
-    rows = [walking_row()]
-    assert run(tmp_path, rows, copy.deepcopy(rows), old_head=header("smoke"), new_head=header("standard")) == 2
+_MISSING = object()
 
 
-def test_exit_2_without_a_header(tmp_path):
+def _both_orders(build):
+    def both(tmp_path):
+        argvs = build(tmp_path)
+        return argvs + [argv[::-1] for argv in argvs]
+    return both
+
+
+def _no_header(tmp_path):
     old = tmp_path / "old.jsonl"
     old.write_text(json.dumps(walking_row()) + "\n")
-    new = write(tmp_path / "new.jsonl", [walking_row()])
-    assert wd.main([str(old), new]) == 2
+    return [[str(old), write(tmp_path / "new.jsonl", [walking_row()])]]
 
 
-def test_exit_2_on_a_line_that_is_not_json(tmp_path):
-    old = write(tmp_path / "old.jsonl", [walking_row()])
+def _not_json(tmp_path):
     new = tmp_path / "new.jsonl"
     new.write_text(json.dumps(header()) + "\n" + "{not json\n")
-    assert wd.main([old, str(new)]) == 2
+    return [[write(tmp_path / "old.jsonl", [walking_row()]), str(new)]]
 
 
-def test_exit_2_on_a_row_missing_its_steps(tmp_path):
-    broken = walking_row()
-    del broken["steps"]
-    old = write(tmp_path / "old.jsonl", [walking_row()])
-    new = write(tmp_path / "new.jsonl", [broken])
-    assert wd.main([old, new]) == 2
-
-
-@pytest.mark.parametrize("key", ["steps", "clicks", "kept"])
-def test_exit_2_on_a_row_whose_list_is_not_a_list(tmp_path, key):
-    broken = walking_row()
-    broken[key] = None
-    old = write(tmp_path / "old.jsonl", [walking_row()])
-    new = write(tmp_path / "new.jsonl", [broken])
-    assert wd.main([old, new]) == 2
-    assert wd.main([new, old]) == 2
-
-
-def test_exit_2_on_a_row_with_a_non_integer_click(tmp_path):
-    broken = walking_row()
-    broken["clicks"] = [["x"]]
-    old = write(tmp_path / "old.jsonl", [walking_row()])
-    new = write(tmp_path / "new.jsonl", [broken])
-    assert wd.main([old, new]) == 2
-
-
-def test_exit_2_on_a_row_with_a_non_string_scenario(tmp_path):
-    broken = walking_row()
-    broken["scenario"] = ["a", "b"]
-    old = write(tmp_path / "old.jsonl", [walking_row()])
-    new = write(tmp_path / "new.jsonl", [broken])
-    assert wd.main([old, new]) == 2
-
-
-def test_exit_2_on_a_dump_that_is_not_utf8(tmp_path):
-    old = write(tmp_path / "old.jsonl", [walking_row()])
+def _not_utf8(tmp_path):
     new = tmp_path / "new.jsonl"
     new.write_bytes(b"\xff\xfe\x00garbage\n")
-    assert wd.main([old, str(new)]) == 2
+    return [[write(tmp_path / "old.jsonl", [walking_row()]), str(new)]]
 
 
-def test_exit_2_on_a_duplicate_scenario(tmp_path):
-    rows = [walking_row(), walking_row()]
-    assert run(tmp_path, rows, rows) == 2
+# Every input the comparison cannot trust exits 2 (never 0 or 1).  Each case
+# builds the argv lists to run in tmp_path; a case listing both orders must
+# fail in each.  The ids are the former test names without the exit_2 prefix.
+EXIT_2_CASES = [
+    pytest.param(lambda t: _argv_rows(t, [walking_row(name="a/early")], [walking_row(name="b/early")]),
+                 id="when_the_scenario_sets_differ"),
+    pytest.param(lambda t: _argv_rows(t, [], []), id="when_a_dump_has_no_rows"),
+    pytest.param(lambda t: _argv_rows(t, [walking_row()], [walking_row()],
+                                      old_head=header("smoke"), new_head=header("standard")),
+                 id="when_the_header_tiers_differ"),
+    pytest.param(_no_header, id="without_a_header"),
+    pytest.param(_not_json, id="on_a_line_that_is_not_json"),
+    pytest.param(_broken_row(steps=_MISSING), id="on_a_row_missing_its_steps"),
+    *[pytest.param(_both_orders(_broken_row(**{key: None})),
+                   id=f"on_a_row_whose_list_is_not_a_list-{key}")
+      for key in ("steps", "clicks", "kept")],
+    pytest.param(_broken_row(clicks=[["x"]]), id="on_a_row_with_a_non_integer_click"),
+    pytest.param(_broken_row(scenario=["a", "b"]), id="on_a_row_with_a_non_string_scenario"),
+    pytest.param(_not_utf8, id="on_a_dump_that_is_not_utf8"),
+    pytest.param(lambda t: _argv_rows(t, [walking_row(), walking_row()], [walking_row(), walking_row()]),
+                 id="on_a_duplicate_scenario"),
+    pytest.param(lambda t: [[str(t / "nope.jsonl"), str(t / "nope2.jsonl")]],
+                 id="when_a_file_is_missing"),
+]
 
 
-def test_exit_2_when_a_file_is_missing(tmp_path):
-    assert wd.main([str(tmp_path / "nope.jsonl"), str(tmp_path / "nope2.jsonl")]) == 2
+@pytest.mark.parametrize("build", EXIT_2_CASES)
+def test_exit_2_on_input_that_cannot_be_compared(tmp_path, build):
+    for argv in build(tmp_path):
+        assert wd.main(argv) == 2, argv
 
 
 def test_summary_json_describes_the_comparison(tmp_path):

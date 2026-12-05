@@ -453,11 +453,20 @@ def test_region_override_skips_files_without_column(tmp_path,
     assert vd.CHECKS["region-override"]() == []
 
 
-def test_region_override_committed_transports_clean():
-    # The real committed transports pass — every Region override
-    # cell today is an exact LeagueRegion name.
+# The committed transports stay green under every check that gates them.
+@pytest.mark.parametrize("check", [
+    # Every Region override cell today is an exact LeagueRegion name.
+    pytest.param("region-override", id="region_override"),
+    # The 15 upstream no-id anchor cells are covered by the curated
+    # exceptions file.
+    pytest.param("tsv-structure", id="tsv_structure"),
+    # Every baseline finding is covered by a curated exception row.
+    pytest.param("walkability", id="walkability"),
+    pytest.param("bbox", id="bbox"),
+])
+def test_committed_transports_pass_check(check):
     vd = load_vd()
-    assert vd.CHECKS["region-override"]() == []
+    assert vd.CHECKS[check]() == []
 
 
 def test_region_override_registered():
@@ -548,13 +557,6 @@ def test_anchor_exceptions_malformed_fails_closed(tmp_path,
         vd.CHECKS["tsv-structure"]()
 
 
-def test_tsv_structure_committed_transports_pass():
-    # The real committed TSVs stay green — the 15 upstream no-id
-    # anchor cells are covered by the curated exceptions file.
-    vd = load_vd()
-    assert vd.CHECKS["tsv-structure"]() == []
-
-
 # ---------- curated walkability / bbox exceptions ----------
 
 
@@ -635,18 +637,6 @@ def test_new_exceptions_fail_closed(tmp_path, monkeypatch):
     monkeypatch.setattr(vd, "BBOX_EXCEPTIONS", exc)
     with pytest.raises(SystemExit):
         vd.CHECKS["bbox"]()
-
-
-def test_walkability_committed_transports_clean():
-    # Real-data green: every baseline finding is covered by a
-    # curated exception row, so the pinned transports pass.
-    vd = load_vd()
-    assert vd.CHECKS["walkability"]() == []
-
-
-def test_bbox_committed_transports_clean():
-    vd = load_vd()
-    assert vd.CHECKS["bbox"]() == []
 
 
 # ---------- --plugin DIR ----------

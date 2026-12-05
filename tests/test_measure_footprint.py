@@ -75,40 +75,27 @@ def make_fake_git_multi(listings, blobs, calls=None):
 # ---------- strip_comments / stripped_size ----------
 
 
-def test_strip_removes_line_comments():
-    src = "int a; // gone\nint b;\n"
-    assert mf.strip_comments(src) == "int a; \nint b;\n"
-
-
-def test_strip_removes_block_and_javadoc_comments():
-    src = "int a; /* gone */ int b;\n/** doc\n * more\n */\nint c;\n"
-    assert mf.strip_comments(src) == "int a;  int b;\n\nint c;\n"
-
-
-def test_strip_preserves_double_slash_inside_string_literal():
-    src = 'String u = "http://x//y"; // real comment\n'
-    assert mf.strip_comments(src) == 'String u = "http://x//y"; \n'
-
-
-def test_strip_preserves_slash_inside_char_literal():
-    src = "char c = '/'; // real comment\n"
-    assert mf.strip_comments(src) == "char c = '/'; \n"
-
-
-def test_strip_escaped_quote_does_not_end_string():
-    src = 'String q = "a\\"b"; // c\n'
-    assert mf.strip_comments(src) == 'String q = "a\\"b"; \n'
-
-
-def test_strip_block_comment_adjacent_to_line_comment():
+@pytest.mark.parametrize("src, expected", [
+    pytest.param("int a; // gone\nint b;\n", "int a; \nint b;\n",
+                 id="removes_line_comments"),
+    pytest.param("int a; /* gone */ int b;\n/** doc\n * more\n */\nint c;\n",
+                 "int a;  int b;\n\nint c;\n",
+                 id="removes_block_and_javadoc_comments"),
+    pytest.param('String u = "http://x//y"; // real comment\n',
+                 'String u = "http://x//y"; \n',
+                 id="preserves_double_slash_inside_string_literal"),
+    pytest.param("char c = '/'; // real comment\n", "char c = '/'; \n",
+                 id="preserves_slash_inside_char_literal"),
+    pytest.param('String q = "a\\"b"; // c\n', 'String q = "a\\"b"; \n',
+                 id="escaped_quote_does_not_end_string"),
     # A `/* */` immediately followed by `//` strips both.
-    src = "int a; /* block */ // line\nint b;\n"
-    assert mf.strip_comments(src) == "int a;  \nint b;\n"
-
-
-def test_strip_line_comment_at_eof_without_newline():
-    src = "int a;\n// trailing comment with no newline"
-    assert mf.strip_comments(src) == "int a;\n"
+    pytest.param("int a; /* block */ // line\nint b;\n", "int a;  \nint b;\n",
+                 id="block_comment_adjacent_to_line_comment"),
+    pytest.param("int a;\n// trailing comment with no newline", "int a;\n",
+                 id="line_comment_at_eof_without_newline"),
+])
+def test_strip_comments(src, expected):
+    assert mf.strip_comments(src) == expected
 
 
 def test_strip_empty_input():

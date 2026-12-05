@@ -609,53 +609,57 @@ def test_check_ambiguous_wildcards_exit_2(monkeypatch, capsys):
     assert "List is provided by both" in capsys.readouterr().err
 
 
-def test_check_static_wildcard_of_a_foreign_class_exits_2(monkeypatch, capsys):
-    text = ("package shortestpath;\n\nimport static java.lang.Math.*;\n\n"
-            "public class A { int v = max(1, 2); }\n")
-    assert run_check(monkeypatch, {path_of("shortestpath", "A"): text}) == 2
-    assert "not a class of the tree" in capsys.readouterr().err
-
-
-def test_check_static_wildcard_that_resolves_nothing(monkeypatch, capsys):
-    files = {path_of("shortestpath.poh", "PohService"): POH,
-             path_of("shortestpath", "A"): (
-                 "package shortestpath;\n\nimport static shortestpath.poh.PohService.*;\n\n"
-                 "public class A { int v = 1; }\n")}
-    assert run_check(monkeypatch, files) == 1
-    assert "static shortestpath.poh.PohService.*" in capsys.readouterr().out
-
-
 OUTER = ("package shortestpath.nest;\npublic class Outer {\n"
          "    public static int bar;\n"
          "    public static class Inner { public static int foo; }\n}\n")
 
 
-def nested_static_files(use):
+def nested_static_files(use, member="Inner"):
     return {path_of("shortestpath.nest", "Outer"): OUTER,
             path_of("shortestpath", "A"): (
-                "package shortestpath;\n\nimport static shortestpath.nest.Outer.Inner.*;\n\n"
+                f"package shortestpath;\n\nimport static shortestpath.nest.Outer.{member}.*;\n\n"
                 f"public class A {{ int v = {use}; }}\n")}
 
 
-def test_check_static_wildcard_of_a_nested_class_resolves_its_own_members(monkeypatch, capsys):
+def foreign_static_files():
+    text = ("package shortestpath;\n\nimport static java.lang.Math.*;\n\n"
+            "public class A { int v = max(1, 2); }\n")
+    return {path_of("shortestpath", "A"): text}
+
+
+def unresolved_static_files():
+    return {path_of("shortestpath.poh", "PohService"): POH,
+            path_of("shortestpath", "A"): (
+                "package shortestpath;\n\nimport static shortestpath.poh.PohService.*;\n\n"
+                "public class A { int v = 1; }\n")}
+
+
+# A static wildcard must name a class of the tree and must provide a name the
+# file uses.  Each case gives the files, the exit code, the stream that
+# carries the message and the text expected in it.  The ids are the former
+# test names without the check_static_wildcard prefix.
+STATIC_WILDCARD_CASES = [
+    pytest.param(foreign_static_files, 2, "err", "not a class of the tree",
+                 id="of_a_foreign_class_exits_2"),
+    pytest.param(unresolved_static_files, 1, "out", "static shortestpath.poh.PohService.*",
+                 id="that_resolves_nothing"),
     # foo is a member of Inner; reading Outer's members called it unresolved
-    assert run_check(monkeypatch, nested_static_files("foo")) == 0
-    assert "canonical" in capsys.readouterr().out
-
-
-def test_check_static_wildcard_of_a_nested_class_ignores_the_outer_members(monkeypatch, capsys):
+    pytest.param(lambda: nested_static_files("foo"), 0, "out", "canonical",
+                 id="of_a_nested_class_resolves_its_own_members"),
     # bar belongs to Outer, which Inner.* does not provide
-    assert run_check(monkeypatch, nested_static_files("bar")) == 1
-    assert "static shortestpath.nest.Outer.Inner.*" in capsys.readouterr().out
+    pytest.param(lambda: nested_static_files("bar"), 1, "out",
+                 "static shortestpath.nest.Outer.Inner.*",
+                 id="of_a_nested_class_ignores_the_outer_members"),
+    pytest.param(lambda: nested_static_files("foo", member="Missing"), 2, "err",
+                 "not a class of the tree",
+                 id="of_a_nested_class_that_cannot_be_located_exits_2"),
+]
 
 
-def test_check_static_wildcard_of_a_nested_class_that_cannot_be_located_exits_2(
-        monkeypatch, capsys):
-    files = nested_static_files("foo")
-    files[path_of("shortestpath", "A")] = files[path_of("shortestpath", "A")].replace(
-        "Outer.Inner.*", "Outer.Missing.*")
-    assert run_check(monkeypatch, files) == 2
-    assert "not a class of the tree" in capsys.readouterr().err
+@pytest.mark.parametrize("make_files, code, stream, needle", STATIC_WILDCARD_CASES)
+def test_check_static_wildcard(monkeypatch, capsys, make_files, code, stream, needle):
+    assert run_check(monkeypatch, make_files()) == code
+    assert needle in getattr(capsys.readouterr(), stream)
 
 
 def test_nested_body_finds_a_direct_member_type_only():

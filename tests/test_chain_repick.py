@@ -1100,51 +1100,54 @@ def test_g2_passes_on_the_expected_shape(tmp_path, seams):
     assert detail["fix_commits"] == [s.fix]
 
 
-def test_g2_flags_an_attribution_trailer_in_an_inserted_commit(tmp_path, seams):
-    s = gate_scene(tmp_path, cleanup_message=CLEANUP_SUBJECT + "\n\nCo-Authored-By: Someone <s@x>")
-    ok, detail = cr.gate_g2(ctx_of(s))
-    assert not ok and any("attribution trailer" in p for p in detail["problems"])
-
-
-def test_g2_flags_an_internal_planning_label(tmp_path, seams):
-    s = gate_scene(tmp_path, cleanup_message=CLEANUP_SUBJECT + "\n\nDone for D" + "-12.")
-    ok, detail = cr.gate_g2(ctx_of(s))
-    assert not ok and any("planning label" in p for p in detail["problems"])
-
-
-def test_g2_flags_a_compile_fix_with_another_author(tmp_path, seams):
-    s = gate_scene(tmp_path, fix_author=("Ann", "ann@example.com"))
-    ok, detail = cr.gate_g2(ctx_of(s))
-    assert not ok and any("authored by Ann" in p for p in detail["problems"])
-
-
-def test_g2_flags_a_compile_fix_that_differs_from_the_fix_patch(tmp_path, seams):
-    s = gate_scene(tmp_path)
+def _break_fix_patch(s):
     s.fix_patch.write_text(s.fix_patch.read_text().replace("COL_QUESTPOINTS_OVERRIDE", "OTHER"))
-    ok, detail = cr.gate_g2(ctx_of(s))
-    assert not ok and any("differs from the fix patch" in p for p in detail["problems"])
 
 
-def test_g2_flags_a_commit_that_is_neither_picked_nor_inserted(tmp_path, seams):
-    s = gate_scene(tmp_path, foreign=True)
-    ok, detail = cr.gate_g2(ctx_of(s))
-    assert not ok and any(s.foreign in p for p in detail["problems"])
+# Each case builds a scene that breaks one rule of the gate, optionally edits
+# it afterwards, and names the problems the gate must report.  The ids are
+# the former test names without the g2_flags prefix.
+G2_FLAG_CASES = [
+    pytest.param(
+        dict(cleanup_message=CLEANUP_SUBJECT + "\n\nCo-Authored-By: Someone <s@x>"),
+        None, lambda s: ["attribution trailer"],
+        id="an_attribution_trailer_in_an_inserted_commit"),
+    pytest.param(
+        dict(cleanup_message=CLEANUP_SUBJECT + "\n\nDone for D" + "-12."),
+        None, lambda s: ["planning label"],
+        id="an_internal_planning_label"),
+    pytest.param(
+        dict(fix_author=("Ann", "ann@example.com")),
+        None, lambda s: ["authored by Ann"],
+        id="a_compile_fix_with_another_author"),
+    pytest.param(
+        {}, _break_fix_patch, lambda s: ["differs from the fix patch"],
+        id="a_compile_fix_that_differs_from_the_fix_patch"),
+    pytest.param(
+        dict(foreign=True), None, lambda s: [s.foreign],
+        id="a_commit_that_is_neither_picked_nor_inserted"),
+    pytest.param(
+        dict(marker_author=("Zed", "zed@example.com")),
+        None, lambda s: [s.new],
+        id="a_tip_that_is_not_an_empty_remark_of_the_old_marker"),
+    pytest.param(
+        dict(cleanup_files={"src/main/java/acme/Foo.java": GATE_FOO_CLEAN,
+                            "build.gradle": "plugins { id 'x' }\n",
+                            "data.tsv": "a\n"}),
+        None, lambda s: ["build files differ", "non-java files differ"],
+        id="a_change_to_a_gradle_file_and_to_a_non_java_file"),
+]
 
 
-def test_g2_flags_a_tip_that_is_not_an_empty_remark_of_the_old_marker(tmp_path, seams):
-    s = gate_scene(tmp_path, marker_author=("Zed", "zed@example.com"))
-    ok, detail = cr.gate_g2(ctx_of(s))
-    assert not ok and any(s.new in p for p in detail["problems"])
-
-
-def test_g2_flags_a_change_to_a_gradle_file_and_to_a_non_java_file(tmp_path, seams):
-    s = gate_scene(tmp_path, cleanup_files={"src/main/java/acme/Foo.java": GATE_FOO_CLEAN,
-                                            "build.gradle": "plugins { id 'x' }\n",
-                                            "data.tsv": "a\n"})
+@pytest.mark.parametrize("scene_args, mutate, expected", G2_FLAG_CASES)
+def test_g2_flags(tmp_path, seams, scene_args, mutate, expected):
+    s = gate_scene(tmp_path, **scene_args)
+    if mutate:
+        mutate(s)
     ok, detail = cr.gate_g2(ctx_of(s))
     assert not ok
-    assert any("build files differ" in p for p in detail["problems"])
-    assert any("non-java files differ" in p for p in detail["problems"])
+    for needle in expected(s):
+        assert any(needle in p for p in detail["problems"]), needle
 
 
 def test_g2_accepts_logged_picks_between_the_previous_tip_and_the_new_one(tmp_path, seams):
