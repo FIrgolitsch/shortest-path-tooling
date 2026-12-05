@@ -82,12 +82,18 @@ jobs:
           --stacktrace
         shell: bash
 
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.14"
+          enable-cache: true
+
       - name: Run a light benchmark through the benchmark task
         # Runs `benchmark` as collisionlab/osrs-benchmarks does (three scenarios, legacy and A*)
         # and checks the output as it reads it, so we know the task still works for it.
         # If you change the task's arguments, manifest format or output, update osrs-benchmarks
         # to match (src/osrs_benchmarks/tooling.py) and scripts/benchmark_smoke.py with it.
-        run: python3 scripts/benchmark_smoke.py
+        run: uv run --locked --no-dev scripts/benchmark_smoke.py
         shell: bash
 
   validate:
@@ -102,20 +108,21 @@ jobs:
           # git -C shortest-path ls-files — an empty submodule dir breaks them.
           submodules: recursive
 
-      - name: Set up Python 3.14
-        uses: actions/setup-python@v7
+      - name: Set up uv and Python 3.14
+        # Caches uv's package cache, keyed on uv.lock and pyproject.toml.
+        uses: astral-sh/setup-uv@v10
         with:
           python-version: "3.14"
-          cache: pip
+          enable-cache: true
 
-      - name: Install test dependencies
-        run: python3 -m pip install -r requirements.txt
+      - name: Install the locked environment
+        run: uv sync --locked
 
       - name: Run Python test suite
-        run: python3 -m pytest tests/ -x -n auto --dist worksteal
+        run: uv run --locked pytest tests/ -x -n auto --dist worksteal
 
       - name: Validate committed data
         # Deterministic checks only — freshness needs the upstream
         # remote plus network, drift needs a local cache/, and verify
         # runs the Gradle dashboard sweep; all stay local-only.
-        run: python3 scripts/maintenance.py validate --skip-freshness
+        run: uv run --locked scripts/maintenance.py validate --skip-freshness

@@ -46,9 +46,9 @@ around it.
 ./gradlew test                     # JUnit suite incl. dashboard scenarios (8g heap configured)
 ./gradlew dashboard                # build dashboard → build/reports/pathfinder-dashboard
 python -m http.server --directory build/reports/pathfinder-dashboard 8000
-python3 -m pip install -r requirements.txt   # pytest, pytest-xdist, pyyaml, tqdm (homebrew python needs --break-system-packages or a venv)
-python3 -m pytest tests/           # Python script tests (no network, all mocked); works without pytest-xdist
-uv run --with-requirements requirements.txt python3 -m pytest -n auto --dist worksteal tests   # fast: the same suite in parallel (about a minute)
+uv sync                            # Python env from pyproject.toml + uv.lock (runtime deps and the dev group)
+uv run pytest -n auto --dist worksteal   # Python script tests in parallel (about a minute); plain `uv run pytest` runs serially
+uv run ruff check && uv run ruff format --check && uv run ty check   # lint, format and type gates (what CI runs)
 python3 scripts/maintenance.py verify    # full gate: compile → submodule test → dashboard sweep → edge diff
 python3 scripts/maintenance.py validate  # data validation: hard gate + advisory tiers
 ```

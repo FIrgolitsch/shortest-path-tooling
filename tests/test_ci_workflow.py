@@ -3,8 +3,8 @@
 Parses the committed workflow and asserts the deterministic PR/push
 gate keeps its shape: a ``validate`` job that runs the pytest suite
 in parallel (``-n auto``) and ``maintenance.py validate
---skip-freshness`` on Python 3.14, installs the suite's third-party
-deps including pytest-xdist, and checks out the
+--skip-freshness`` on Python 3.14, installs the locked uv environment
+(whose dev group carries pytest-xdist), and checks out the
 submodule recursively (the leaf checks enumerate ``git -C
 shortest-path ls-files``).  Also asserts ``ci.yml`` carries no
 ``schedule`` trigger — scheduled validation was rejected in favour of
@@ -12,6 +12,7 @@ the existing ``update-submodule.yml`` daily bump.  A workflow edit
 that removes or weakens the gate fails the suite it gates.
 """
 
+import tomllib
 from pathlib import Path
 
 import yaml
@@ -46,9 +47,16 @@ def test_ci_has_no_cron():
 
 
 def test_ci_installs_test_deps():
-    runs = _run_commands(_validate_job())
-    assert "pip install -r requirements.txt" in runs
-    deps = (ROOT / "requirements.txt").read_text().split()
+    job = _validate_job()
+    setups = [s for s in job["steps"]
+              if str(s.get("uses", "")).startswith("astral-sh/setup-uv")]
+    assert setups, "validate job does not set up uv"
+    assert setups[0]["with"]["python-version"] == "3.14"
+    assert setups[0]["with"]["enable-cache"] is True
+    assert "uv sync --locked" in _run_commands(job)
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    deps = " ".join(project["project"]["dependencies"]
+                    + project["dependency-groups"]["dev"])
     for dep in ("pytest", "pytest-xdist", "pyyaml", "tqdm"):
         assert dep in deps
 

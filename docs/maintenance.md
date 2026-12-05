@@ -265,11 +265,12 @@ prints `SKIP season` with the enablement hint.
 
 Every push and pull request runs the deterministic half of this gate
 in the `validate` job of `.github/workflows/ci.yml`:
-`python3 -m pytest tests/ -x -n auto --dist worksteal` then
-`python3 scripts/maintenance.py validate --skip-freshness`, on
-Python 3.14 (`actions/setup-python`) with the suite's third-party
-deps installed from `requirements.txt` (pytest, pytest-xdist, pyyaml,
-tqdm). The job checks out `submodules: recursive` — the leaf checks
+`uv run --locked pytest tests/ -x -n auto --dist worksteal` then
+`uv run --locked scripts/maintenance.py validate --skip-freshness`, on
+Python 3.14 set up by `astral-sh/setup-uv` (with its uv cache), after
+`uv sync --locked` installs the environment pinned in `uv.lock`
+(pyyaml and tqdm, plus the dev group: pytest, pytest-xdist, ruff, ty,
+tiktoken). The job checks out `submodules: recursive` — the leaf checks
 enumerate `git -C shortest-path ls-files`, so an empty submodule dir
 would break them.
 

@@ -25,14 +25,12 @@ cd "$(git rev-parse --show-toplevel)"
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_QUARANTINE_PATH GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 
 if [ -z "$SKIP_TESTS" ]; then
-    # Run the suite in parallel when pytest-xdist (requirements.txt) is there.
-    if python3 -c 'import xdist' >/dev/null 2>&1; then
-        echo "pre-push: python3 -m pytest tests/ -x -q -n auto --dist worksteal"
-        python3 -m pytest tests/ -x -q -n auto --dist worksteal
-    else
-        echo "pre-push: python3 -m pytest tests/ -x -q"
-        python3 -m pytest tests/ -x -q
-    fi
+    command -v uv >/dev/null 2>&1 || {
+        echo "pre-push: uv is required (https://docs.astral.sh/uv/); SKIP_TESTS=1 to skip" >&2
+        exit 1
+    }
+    echo "pre-push: uv run --locked pytest tests/ -x -q -n auto --dist worksteal"
+    uv run --locked pytest tests/ -x -q -n auto --dist worksteal
 fi
 
 if [ -z "$SKIP_COMPILE" ]; then

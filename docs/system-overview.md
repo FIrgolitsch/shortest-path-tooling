@@ -125,7 +125,7 @@ python3 scripts/maintenance.py collision-map   # bump pin + refresh collision da
 python3 scripts/maintenance.py refresh         # re-derive regions/bank/seasonal data
 python3 scripts/maintenance.py verify          # four-tier compatibility gate
 python3 scripts/maintenance.py validate        # deterministic data checks
-python3 -m pytest tests/                       # script test suite
+uv run pytest -n auto                          # script test suite
 ```
 
 The [maintenance runbook](maintenance.md) walks each workflow
