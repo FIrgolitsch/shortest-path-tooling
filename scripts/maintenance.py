@@ -45,9 +45,12 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 try:
     from tqdm import tqdm
@@ -57,7 +60,12 @@ except ImportError:  # progress bars degrade to raw line echo
 REPO = Path(__file__).resolve().parent.parent
 SUBMODULE = REPO / "shortest-path"
 
+# stdout/stderr are text, or bytes when run(binary=True).
+Completed = subprocess.CompletedProcess[Any]
+
 GIT_TIMEOUT_SECONDS = 120
+# `git ls-tree` prints `<mode> <type> <sha>\t<path>`: at least three whitespace fields.
+LS_TREE_MIN_FIELDS = 3
 SCRIPT_TIMEOUT_SECONDS = 300
 DOWNLOAD_TIMEOUT_SECONDS = 1800
 GRADLE_TIMEOUT_SECONDS = 1800
@@ -73,8 +81,8 @@ def run(
     binary: bool = False,
     stream: bool = False,
     on_line: Callable[[str], bool] | None = None,
-) -> subprocess.CompletedProcess:
-    """The only subprocess call site — injected/monkeypatched in tests.
+) -> Completed:
+    """Run a command through the only subprocess call site (monkeypatched in tests).
 
     ``binary=True`` captures stdout/stderr as bytes (needed for ``git
     show`` of binary artifacts); otherwise output is decoded text.  The
@@ -96,6 +104,7 @@ def run(
             capture_output=True,
             text=not binary,
             timeout=timeout,
+            check=False,
         )
     except subprocess.TimeoutExpired:
         # A wedged subprocess (network stall, gradle daemon hang) must
@@ -109,7 +118,7 @@ def run(
 
 def _run_streamed(
     cmd: list[str], *, cwd: Path | None, timeout: int, on_line: Callable[[str], bool] | None
-) -> subprocess.CompletedProcess:
+) -> Completed:
     """Popen-backed ``run()`` that streams output live.
 
     The drain loop runs on a daemon thread so the timeout still applies
@@ -131,6 +140,8 @@ def _run_streamed(
     lines: list[str] = []
 
     def drain() -> None:
+        if proc.stdout is None:
+            return
         for line in proc.stdout:
             lines.append(line)
             if on_line is not None and on_line(line):
@@ -151,12 +162,14 @@ def _run_streamed(
     return subprocess.CompletedProcess(cmd, returncode, "".join(lines), "")
 
 
-def _stderr_tail(proc: subprocess.CompletedProcess, lines: int = 8) -> str:
-    stderr = proc.stderr or ""
-    if isinstance(stderr, bytes):
+def _stderr_tail(proc: Completed, lines: int = 8) -> str:
+    raw = proc.stderr
+    if isinstance(raw, bytes):
         # binary=True captures produce bytes — decode so callers can
         # print the diagnostic instead of crashing mid-error.
-        stderr = stderr.decode("utf-8", errors="replace")
+        stderr = str(raw, "utf-8", errors="replace")
+    else:
+        stderr = raw if isinstance(raw, str) else ""
     tail = stderr.strip().splitlines()
     return "\n".join(tail[-lines:])
 
@@ -169,9 +182,9 @@ def check_tools(names: list[str]) -> None:
 
 
 def patch_keys_json(path: Path) -> int:
-    """Rename openrs2 key fields to the shape the RuneLite
-    XteaKeyManager expects: ``mapsquare`` -> ``region`` and
-    ``key`` -> ``keys``.
+    """Rename openrs2 key fields to the shape RuneLite's XteaKeyManager expects.
+
+    The renames are ``mapsquare`` -> ``region`` and ``key`` -> ``keys``.
 
     Operates on parsed JSON, so it is field-precise and idempotent —
     unlike the workflow's sed pair, which corrupts ``"keys"`` into
@@ -235,13 +248,15 @@ def do_cache() -> int:
     return 0
 
 
-def cmd_cache(args: argparse.Namespace) -> int:
+def cmd_cache(_args: argparse.Namespace) -> int:
+    """Run the ``cache`` subcommand."""
     return do_cache()
 
 
 def require_clean_submodule() -> None:
-    """Refuse to bump or overwrite submodule data on a dirty worktree —
-    an in-progress edit must never be silently mixed into a bump.
+    """Refuse to bump or overwrite submodule data on a dirty worktree.
+
+    An in-progress edit must never be silently mixed into a bump.
     """
     proc = run(["git", "-C", "shortest-path", "status", "--porcelain"], timeout=GIT_TIMEOUT_SECONDS)
     if (proc.stdout or "").strip():
@@ -249,8 +264,9 @@ def require_clean_submodule() -> None:
 
 
 def do_collision_map(args: argparse.Namespace) -> int:
-    """Primary path: fast-forward the submodule to upstream/master and
-    print the edge diff against the previous collision-map.zip.
+    """Fast-forward the submodule to upstream/master and print the edge diff.
+
+    The diff is against the previous collision-map.zip. This is the primary path.
 
     Uses ``fetch`` + ``merge --ff-only`` rather than the remote-tracking
     submodule bump: that command detaches HEAD unconditionally, which
@@ -365,10 +381,10 @@ def do_collision_map(args: argparse.Namespace) -> int:
 
 
 def require_write_branch() -> None:
-    """Refuse data writes unless the submodule sits on an origin (fork)
-    feature branch — regenerated data must land on the fork and PR
-    upstream, never on detached HEAD, master, or a branch tracking
-    upstream.
+    """Refuse data writes unless the submodule sits on an origin (fork) feature branch.
+
+    Regenerated data must land on the fork and PR upstream, never on detached HEAD,
+    master, or a branch tracking upstream.
     """
     branch = run(
         ["git", "-C", "shortest-path", "rev-parse", "--abbrev-ref", "HEAD"],
@@ -402,7 +418,7 @@ def require_write_branch() -> None:
         )
 
 
-def ensure_cache_ready(fetch: bool = False) -> None:
+def ensure_cache_ready(*, fetch: bool = False) -> None:
     """Guarantee ./cache and a patched keys.json exist.
 
     The keys patch is applied unconditionally — it is idempotent, so it
@@ -419,22 +435,24 @@ def ensure_cache_ready(fetch: bool = False) -> None:
 
 
 def _precondition_fail(exc: SystemExit) -> int:
-    """Convert a precondition helper's SystemExit into a subcommand
-    return code, preserving its message on stderr.
+    """Convert a precondition helper's SystemExit into a subcommand return code.
+
+    The message is preserved on stderr.
     """
     print(exc.code if isinstance(exc.code, str) else "precondition failed", file=sys.stderr)
     return 1
 
 
-def _print_stdout(proc: subprocess.CompletedProcess) -> None:
+def _print_stdout(proc: Completed) -> None:
     if proc.stdout:
         print(proc.stdout, end="" if proc.stdout.endswith("\n") else "\n")
 
 
 def f2p_consumer_present() -> bool:
-    """True when the plugin side can consume f2p/regions.tsv — either
-    the resources directory already exists or an F2p* class exists in
-    the submodule's main sources.  The region dump is forward-looking
+    """Return whether the plugin side can consume f2p/regions.tsv.
+
+    That is the case when the resources directory already exists or an F2p* class
+    exists in the submodule's main sources.  The region dump is forward-looking
     tooling: until the consumer lands, the output stays staged in
     build/ instead of being committed as dead data.
     """
@@ -445,10 +463,10 @@ def f2p_consumer_present() -> bool:
 
 
 def do_regions(args: argparse.Namespace) -> int:
-    """Regenerate leagues/regions.tsv + f2p/regions.tsv from the cache
-    and copy them into the submodule.  The league copy is unconditional
-    (the plugin already ships that file); the f2p copy only runs when a
-    plugin-side consumer exists or ``--f2p`` forces it.
+    """Regenerate leagues/regions.tsv + f2p/regions.tsv and copy them into the submodule.
+
+    The league copy is unconditional (the plugin already ships that file); the f2p
+    copy only runs when a plugin-side consumer exists or ``--f2p`` forces it.
     """
     try:
         ensure_cache_ready()
@@ -511,11 +529,13 @@ def do_regions(args: argparse.Namespace) -> int:
 
 
 def cmd_regions(args: argparse.Namespace) -> int:
+    """Run the ``regions`` subcommand."""
     return do_regions(args)
 
 
-def do_bank(args: argparse.Namespace) -> int:
+def do_bank(_args: argparse.Namespace) -> int:
     """Regenerate bank tile placements and merge them into bank.tsv.
+
     The dump must write to its default output path — that is exactly
     the PLACEMENTS_TSV constant rebuild_bank_tsv.py reads, so no
     ``-PbankTileOutput`` override is passed.
@@ -558,12 +578,14 @@ def do_bank(args: argparse.Namespace) -> int:
 
 
 def cmd_bank(args: argparse.Namespace) -> int:
+    """Run the ``bank`` subcommand."""
     return do_bank(args)
 
 
-def do_seasonal(args: argparse.Namespace) -> int:
-    """Run the seasonal region verification against the submodule's
-    seasonal_transports.tsv.  Read-only — no write preconditions; the
+def do_seasonal(_args: argparse.Namespace) -> int:
+    """Run the seasonal region verification against seasonal_transports.tsv.
+
+    The file is the submodule's. Read-only — no write preconditions; the
     script's return code propagates.
     """
     proc = run(
@@ -580,6 +602,7 @@ def do_seasonal(args: argparse.Namespace) -> int:
 
 
 def cmd_seasonal(args: argparse.Namespace) -> int:
+    """Run the ``seasonal`` subcommand."""
     return do_seasonal(args)
 
 
@@ -606,8 +629,9 @@ NAMES_FILE_TASKS: list[tuple[str, str, str | None, str | None]] = [
 
 
 def do_probes(args: argparse.Namespace) -> int:
-    """Run every season-discovery dumper sequentially — each requests
-    an 8 GB heap, so they are deliberately never parallelized.
+    """Run every season-discovery dumper sequentially.
+
+    Each requests an 8 GB heap, so they are deliberately never parallelized.
     Probes write only to build/ and stdout, so there is no branch gate.
     A failing probe is recorded and the rest still run: one broken
     scan must not hide the remaining discovery output.
@@ -636,9 +660,9 @@ def do_probes(args: argparse.Namespace) -> int:
     failed = []
     for task, cache_prop, xtea_prop, names_prop in tasks:
         argv = ["./gradlew", task, f"-P{cache_prop}CacheDir={REPO / 'cache'}"]
-        if xtea_prop:
+        if xtea_prop is not None:
             argv.append(f"-P{xtea_prop}XteaPath={REPO / 'keys.json'}")
-        if names_prop:
+        if names_prop is not None:
             argv.append(f"-P{names_prop}={args.names_file}")
         proc = run(argv, cwd=REPO, timeout=GRADLE_TIMEOUT_SECONDS)
         _print_stdout(proc)
@@ -658,12 +682,14 @@ def do_probes(args: argparse.Namespace) -> int:
 
 
 def cmd_probes(args: argparse.Namespace) -> int:
+    """Run the ``probes`` subcommand."""
     return do_probes(args)
 
 
 def do_refresh(args: argparse.Namespace) -> int:
-    """Run the derivable update chain end-to-end in fixed order:
-    collision-map -> cache -> regions -> bank -> seasonal.
+    """Run the derivable update chain end-to-end in fixed order.
+
+    The order is collision-map -> cache -> regions -> bank -> seasonal.
 
     The order is deliberate: rebuild_bank_tsv.py walks the submodule's
     current collision-map.zip for stand-tile reachability, so the map
@@ -685,7 +711,7 @@ def do_refresh(args: argparse.Namespace) -> int:
         steps.append(("collision-map", lambda: cmd_collision_map(args)))
     steps.extend(
         [
-            ("cache", lambda: do_cache()),
+            ("cache", do_cache),
             ("regions", lambda: do_regions(args)),
             ("bank", lambda: do_bank(args)),
             ("seasonal", lambda: do_seasonal(args)),
@@ -701,12 +727,14 @@ def do_refresh(args: argparse.Namespace) -> int:
 
 
 def cmd_refresh(args: argparse.Namespace) -> int:
+    """Run the ``refresh`` subcommand."""
     return do_refresh(args)
 
 
 def do_collision_map_local(args: argparse.Namespace) -> int:
-    """Fallback path: regenerate collision-map.zip locally through the
-    runelite pipeline, mirroring the upstream ExtractCollisionMap
+    """Regenerate collision-map.zip locally through the runelite pipeline.
+
+    This is the fallback path, mirroring the upstream ExtractCollisionMap
     workflow's six steps.  All scratch state lives under ``build/``.
 
     ``--compare-only`` runs the same pipeline but diverts the artifact
@@ -990,9 +1018,10 @@ def routing_artifact_paths() -> tuple[Path, Path | None]:
     return (main_resources / "routing-cuts.bin", None)
 
 
-def regenerate_routing_cuts(args: argparse.Namespace, build: Path) -> int:
-    """Regenerate routing-cuts.bin for the freshly written collision
-    map, mirroring the ExtractCollisionMap workflow's KaHIP step.
+def regenerate_routing_cuts(args: argparse.Namespace, _build: Path) -> int:
+    """Regenerate routing-cuts.bin for the freshly written collision map.
+
+    This mirrors the ExtractCollisionMap workflow's KaHIP step.
     """
     cuts_out, components_out = routing_artifact_paths()
     if getattr(args, "skip_cuts", False):
@@ -1034,9 +1063,9 @@ def regenerate_routing_cuts(args: argparse.Namespace, build: Path) -> int:
 
 
 def regenerate_routing_components(cuts_path: Path, components_path: Path) -> int:
-    """Regenerate routing-components.bin from the plugin's collision
-    map and the given cuts, mirroring the ExtractCollisionMap
-    workflow's component step.
+    """Regenerate routing-components.bin from the plugin's collision map and the given cuts.
+
+    This mirrors the ExtractCollisionMap workflow's component step.
     """
     if not cuts_path.is_file():
         print(
@@ -1067,6 +1096,7 @@ def regenerate_routing_components(cuts_path: Path, components_path: Path) -> int
 
 
 def cmd_collision_map(args: argparse.Namespace) -> int:
+    """Run the ``collision-map`` subcommand."""
     # getattr: do_refresh dispatches here with a namespace that has no
     # compare_only attribute.
     if getattr(args, "compare_only", False) and not args.local:
@@ -1148,40 +1178,39 @@ def dashboard_datasets() -> list[str]:
 _SCENARIO_PROGRESS = re.compile(r"^\s*\[\s*(\d+)\s*/\s*(\d+)\]")
 
 
-def _scenario_progress_hook(desc: str):
+class _ScenarioProgressHook:
     """Turn DashboardTest's ``[ i/N]`` heartbeat lines into a tqdm bar.
 
-    The returned object is a ``run(stream=True)`` line hook: heartbeat
-    lines update the bar and are consumed (not echoed), all other output
-    passes through.  ``close()`` finishes the bar after the run.  When
-    tqdm is not installed the hook is a no-op and heartbeats echo raw.
+    Instances are ``run(stream=True)`` line hooks: heartbeat lines update
+    the bar and are consumed (not echoed), all other output passes
+    through.  ``close()`` finishes the bar after the run.  When tqdm is
+    not installed the hook is a no-op and heartbeats echo raw.
     """
 
-    class _Hook:
-        def __init__(self):
-            self._bar = tqdm(desc=desc, unit=" scenario", leave=True) if tqdm else None
+    def __init__(self, desc: str) -> None:
+        self._bar = tqdm(desc=desc, unit=" scenario", leave=True) if tqdm else None
 
-        def __call__(self, line: str) -> bool:
-            m = _SCENARIO_PROGRESS.match(line)
-            if m is None or self._bar is None:
-                return False
-            done, total = int(m.group(1)), int(m.group(2))
-            if self._bar.total != total:
-                self._bar.total = total
-            self._bar.n = done
-            self._bar.refresh()
-            return True
+    def __call__(self, line: str) -> bool:
+        m = _SCENARIO_PROGRESS.match(line)
+        if m is None or self._bar is None:
+            return False
+        done, total = int(m.group(1)), int(m.group(2))
+        if self._bar.total != total:
+            self._bar.total = total
+        self._bar.n = done
+        self._bar.refresh()
+        return True
 
-        def close(self) -> None:
-            if self._bar is not None:
-                self._bar.close()
-
-    return _Hook()
+    def close(self) -> None:
+        if self._bar is not None:
+            self._bar.close()
 
 
 def do_verify(args: argparse.Namespace) -> int:
-    """Four-tier compatibility gate: compile -> submodule test +
-    harness dep-lint -> dashboard sweep -> collision edge-diff.
+    """Run the four-tier compatibility gate.
+
+    The tiers are compile -> submodule test + harness dep-lint -> dashboard sweep ->
+    collision edge-diff.
 
     Every tier runs even when an earlier one fails — the maintainer
     wants the whole picture, not just the first red.  The compile and
@@ -1192,13 +1221,13 @@ def do_verify(args: argparse.Namespace) -> int:
     non-empty diff is review evidence, not a failure.  All evidence
     stays under ``build/``; nothing here writes a committed log.
     """
-    tiers = {}  # name -> list of failure lines (only ran tiers)
+    tiers: dict[str, list[str]] = {}  # name -> list of failure lines (only ran tiers)
 
-    def timed_tier(name: str):
+    def timed_tier(name: str) -> float:
         print(f"=== verify: {name} ===", flush=True)
         return time.monotonic()
 
-    def tier_done(name: str, t0: float):
+    def tier_done(name: str, t0: float) -> None:
         print(f"--- {name} finished in {time.monotonic() - t0:.0f}s", flush=True)
 
     if not args.skip_compile:
@@ -1302,7 +1331,7 @@ def do_verify(args: argparse.Namespace) -> int:
             for stem in stems:
                 slug = stem.lower().replace("_", "-")
                 shutil.rmtree(bundles_dir / slug, ignore_errors=True)
-            hook = _scenario_progress_hook(stems[0] if args.fast else "all")
+            hook = _ScenarioProgressHook(stems[0] if args.fast else "all")
             proc = run(argv, cwd=REPO, timeout=GRADLE_TIMEOUT_SECONDS, stream=True, on_line=hook)
             hook.close()
             # ignoreFailures turns scenario failures into report
@@ -1347,7 +1376,7 @@ def do_verify(args: argparse.Namespace) -> int:
             # mean shortest-path is no longer a submodule, and
             # git show of a tree SHA would fail with a confusing
             # "could not extract" instead of this diagnostic.
-            if tree.returncode != 0 or len(fields) < 3 or fields[1] != "commit":
+            if tree.returncode != 0 or len(fields) < LS_TREE_MIN_FIELDS or fields[1] != "commit":
                 failures.append("could not resolve the pinned submodule gitlink via git ls-tree")
             else:
                 sha = fields[2]
@@ -1413,6 +1442,7 @@ def do_verify(args: argparse.Namespace) -> int:
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
+    """Run the ``verify`` subcommand."""
     return do_verify(args)
 
 
@@ -1451,9 +1481,10 @@ SEASON_PROBE_TASKS: list[tuple[str, str, str | None, str | None]] = [
 
 
 def _check_freshness() -> tuple[list[str], str | None]:
-    """Collision-map currency check: compare the newest live-cache
-    timestamp in caches.json against the newest upstream auto-commit,
-    then check the submodule pin is not behind upstream/master.
+    """Check collision-map currency.
+
+    Compares the newest live-cache timestamp in caches.json against the newest
+    upstream auto-commit, then checks the submodule pin is not behind upstream/master.
 
     Fails closed — every unresolvable input (missing curl, an
     unreachable upstream remote, an unparseable caches.json, an empty
@@ -1521,9 +1552,11 @@ def _check_freshness() -> tuple[list[str], str | None]:
     if not auto:
         return (
             [
-                "no 'Update collision map' auto-commit on "
-                "upstream/master — upstream's weekly regeneration "
-                "CI may be dead"
+                (
+                    "no 'Update collision map' auto-commit on "
+                    "upstream/master — upstream's weekly regeneration "
+                    "CI may be dead"
+                )
             ],
             None,
         )
@@ -1550,7 +1583,7 @@ def _check_freshness() -> tuple[list[str], str | None]:
     # can sit on a feature branch or ahead of an uncommitted bump.
     tree = run(["git", "ls-tree", "HEAD", "shortest-path"], cwd=REPO, timeout=GIT_TIMEOUT_SECONDS)
     fields = (tree.stdout or "").split()
-    if tree.returncode != 0 or len(fields) < 3 or fields[1] != "commit":
+    if tree.returncode != 0 or len(fields) < LS_TREE_MIN_FIELDS or fields[1] != "commit":
         findings.append("could not resolve the pinned submodule gitlink via git ls-tree")
     else:
         ahead = run(
@@ -1569,7 +1602,7 @@ def _check_freshness() -> tuple[list[str], str | None]:
         if ahead.returncode != 0:
             findings.append("cannot compare the submodule pin against upstream/master")
         else:
-            commits = [l for l in (ahead.stdout or "").splitlines() if l.strip()]
+            commits = [ln for ln in (ahead.stdout or "").splitlines() if ln.strip()]
             if commits:
                 findings.append(
                     f"submodule pin is {len(commits)} collision-map "
@@ -1585,9 +1618,10 @@ INTERNAL_CHECKS = {"freshness": _check_freshness}
 
 
 def _run_drift(args: argparse.Namespace) -> tuple[str, str]:
-    """The opt-in cache-diff detector tier: runs transportAnchorDrift
-    only when explicitly requested and a prepared cache exists —
-    routine validate stays download-free.  Returns a (status, detail)
+    """Run the opt-in cache-diff detector tier.
+
+    It runs transportAnchorDrift only when explicitly requested and a prepared
+    cache exists — routine validate stays download-free.  Returns a (status, detail)
     pair for the report loop.
     """
     if not getattr(args, "drift", False):
@@ -1630,30 +1664,35 @@ def _run_drift(args: argparse.Namespace) -> tuple[str, str]:
 
 
 def _season_label() -> str | None:
-    """First non-comment line of the committed season marker — the
-    league name reported alongside the tier's output.
+    """Return the first non-comment line of the committed season marker.
+
+    This is the league name reported alongside the tier's output.
     """
     try:
         for line in SEASON_MARKER.read_text().splitlines():
-            line = line.strip()
-            if line and not line.startswith("#"):
-                return line
+            stripped = line.strip()
+            if stripped and not stripped.startswith("#"):
+                return stripped
     except OSError:
         pass
     return None
 
 
 def _run_season(args: argparse.Namespace) -> tuple[str, str]:
-    """The gated league-season tier: the wiki cross-check always, the
-    two league cache probes when a prepared cache exists.  Gated on
+    """Run the gated league-season tier.
+
+    It runs the wiki cross-check always and the two league cache probes when a
+    prepared cache exists.  Gated on
     --season-active or the committed marker — between seasons the
     checks go silent or noisy, so they only ever feed the runbook.
     """
     if not (getattr(args, "season_active", False) or SEASON_MARKER.exists()):
         return (
             "skip",
-            " — no active league season (pass --season-active or "
-            "commit src/test/resources/season_active)",
+            (
+                " — no active league season (pass --season-active or "
+                "commit src/test/resources/season_active)"
+            ),
         )
     label = _season_label()
     proc = run(
@@ -1665,7 +1704,7 @@ def _run_season(args: argparse.Namespace) -> tuple[str, str]:
     if (REPO / "cache").is_dir() and (REPO / "keys.json").exists():
         for task, cache_prop, xtea_prop, _ in SEASON_PROBE_TASKS:
             argv = ["./gradlew", task, f"-P{cache_prop}CacheDir={REPO / 'cache'}"]
-            if xtea_prop:
+            if xtea_prop is not None:
                 argv.append(f"-P{xtea_prop}XteaPath={REPO / 'keys.json'}")
             probe = run(argv, cwd=REPO, timeout=GRADLE_TIMEOUT_SECONDS)
             _print_stdout(probe)
@@ -1679,7 +1718,7 @@ def _run_season(args: argparse.Namespace) -> tuple[str, str]:
         detail = (
             "wiki cross-check ran — cache absent, league probes skipped (run maintenance.py cache)"
         )
-    if label:
+    if label is not None:
         detail = f"{label}: {detail}"
     return ("advisory", detail)
 
@@ -1696,7 +1735,7 @@ def do_validate(args: argparse.Namespace) -> int:
     """
     leaf = REPO / "scripts" / "validate_data.py"
     results = {}  # ran hard checks: name -> list of failure lines
-    details = {}  # ran hard checks: name -> report-line detail
+    details: dict[str, str] = {}  # ran hard checks: name -> report-line detail
     advisory = {}  # advisory checks: name -> (status, detail)
 
     for name, kind in VALIDATE_HARD_CHECKS:
@@ -1705,7 +1744,7 @@ def do_validate(args: argparse.Namespace) -> int:
         if kind == "internal":
             findings, detail = INTERNAL_CHECKS[name]()
             results[name] = findings
-            if detail:
+            if detail is not None:
                 details[name] = detail
             continue
         proc = run([sys.executable, str(leaf), name], cwd=REPO, timeout=SCRIPT_TIMEOUT_SECONDS)
@@ -1745,12 +1784,12 @@ def do_validate(args: argparse.Namespace) -> int:
             print(f"FAIL {name}: {failures[0]}")
             for extra in failures[1:]:
                 print(f"  {extra}")
-            if details.get(name):
+            if name in details:
                 print(f"  {details[name]}")
         else:
             passed += 1
             line = f"PASS {name}"
-            if details.get(name):
+            if name in details:
                 line += f": {details[name]}"
             print(line)
     for name, _kind in VALIDATE_ADVISORY_CHECKS:
@@ -1768,10 +1807,12 @@ def do_validate(args: argparse.Namespace) -> int:
 
 
 def cmd_validate(args: argparse.Namespace) -> int:
+    """Run the ``validate`` subcommand."""
     return do_validate(args)
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Parse the command line and dispatch to the chosen subcommand."""
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
