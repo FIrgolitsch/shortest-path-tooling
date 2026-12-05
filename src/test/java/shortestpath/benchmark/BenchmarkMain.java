@@ -373,22 +373,16 @@ public final class BenchmarkMain {
         row.addProperty("astar_session", runner.getAStarSession().id());
         row.addProperty("graph_reused", aStar.isGraphReused());
         row.addProperty("target_reused", aStar.isTargetReused());
-        row.addProperty("unique_states_reached", counters.uniqueStatesReached());
-        row.addProperty("pq_pushes", counters.pqPushes());
-        row.addProperty("stale_entries", counters.staleEntries());
-        row.addProperty("max_queue_size", counters.maxQueueSize());
-        row.addProperty("walking_pq_pushes", counters.walkingPqPushes());
-        row.addProperty("local_transport_pq_pushes", counters.localTransportPqPushes());
-        row.addProperty("global_pq_pushes", counters.globalPqPushes());
-        row.addProperty("banking_pq_pushes", counters.bankingPqPushes());
-        row.addProperty("transport_candidates", counters.transportCandidates());
-        row.addProperty("transport_relaxations", counters.transportRelaxations());
-        row.addProperty("successful_transport_relaxations", counters.successfulTransportRelaxations());
+        row.addProperty("unique_states_reached", counters.get(AStarForwardSearch.Counter.UNIQUE_STATES_REACHED));
+        row.addProperty("stale_entries", counters.get(AStarForwardSearch.Counter.STALE_ENTRIES));
+        row.addProperty("walking_pq_pushes", counters.get(AStarForwardSearch.Counter.WALKING_PQ_PUSHES));
+        row.addProperty("local_transport_pq_pushes", counters.get(AStarForwardSearch.Counter.LOCAL_TRANSPORT_PQ_PUSHES));
+        row.addProperty("transport_candidates", counters.get(AStarForwardSearch.Counter.TRANSPORT_CANDIDATES));
+        row.addProperty("transport_relaxations", counters.get(AStarForwardSearch.Counter.TRANSPORT_RELAXATIONS));
         row.addProperty("initial_capability", counters.initialCapability());
         row.addProperty("normal_heuristic_enabled_at_start", counters.normalHeuristicEnabledAtStart());
-        row.addProperty("restricted_heuristic_states", counters.restrictedHeuristicStates());
-        row.addProperty("restricted_heuristic_zeroes", counters.restrictedHeuristicZeroes());
-        row.addProperty("normal_heuristic_states", counters.normalHeuristicStates());
+        row.addProperty("restricted_heuristic_states", counters.get(AStarForwardSearch.Counter.RESTRICTED_HEURISTIC_STATES));
+        row.addProperty("normal_heuristic_states", counters.get(AStarForwardSearch.Counter.NORMAL_HEURISTIC_STATES));
     }
 
     private static String describe(RuntimeException exception) {
