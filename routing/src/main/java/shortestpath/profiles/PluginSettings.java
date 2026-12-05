@@ -4,6 +4,7 @@ import java.util.EnumSet;
 import java.util.Set;
 import shortestpath.poh.JewelleryBoxTier;
 import shortestpath.ShortestPathConfig;
+import shortestpath.settings.PreferredBank;
 import shortestpath.settings.TeleportationItem;
 import shortestpath.settings.KeyedValues;
 import shortestpath.accounts.Poh;
@@ -66,6 +67,8 @@ public class PluginSettings implements ShortestPathConfig, KeyedValues {
     // Pathfinder behaviour
     // -------------------------------------------------------------------------
     private boolean includeBankPath = false;
+    private PreferredBank preferredBank = PreferredBank.NONE;
+    private int costOtherBanks = 5;
     private boolean bypassVarbitChecks = true;
     private boolean bypassVarPlayerChecks = true;
     private int currencyThreshold = 10_000_000;
@@ -161,6 +164,8 @@ public class PluginSettings implements ShortestPathConfig, KeyedValues {
             case "useWildernessObelisks": return useWildernessObelisks;
             case "useSeasonalTransports": return useSeasonalTransports;
             case "includeBankPath": return includeBankPath;
+            case "preferredBank": return preferredBank;
+            case "costOtherBanks": return costOtherBanks;
             case "currencyThreshold": return currencyThreshold;
             case "calculationCutoff": return calculationCutoff;
             case "unreachableTargetDistanceThreshold": return unreachableTargetDistance;
@@ -244,6 +249,8 @@ public class PluginSettings implements ShortestPathConfig, KeyedValues {
     public boolean useSeasonalTransports() { return useSeasonalTransports; }
 
     public boolean includeBankPath() { return includeBankPath; }
+    public PreferredBank preferredBank() { return preferredBank; }
+    public int costOtherBanks() { return costOtherBanks; }
     public int currencyThreshold() { return currencyThreshold; }
     public int calculationCutoff() { return calculationCutoff; }
     public int unreachableTargetDistance() { return unreachableTargetDistance; }
@@ -339,6 +346,8 @@ public class PluginSettings implements ShortestPathConfig, KeyedValues {
     public void setUseSeasonalTransports(boolean v) { useSeasonalTransports = v; }
 
     public void setIncludeBankPath(boolean v) { includeBankPath = v; }
+    public void setPreferredBank(PreferredBank v) { preferredBank = v; }
+    public void setCostOtherBanks(int v) { costOtherBanks = v; }
     public boolean isBypassVarbitChecks() { return bypassVarbitChecks; }
     public void setBypassVarbitChecks(boolean v) { bypassVarbitChecks = v; }
     public boolean isBypassVarPlayerChecks() { return bypassVarPlayerChecks; }
