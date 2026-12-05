@@ -17,3 +17,4 @@ src/main/resources/transports/transports.tsv	Climb-down Staircase	same Marim (Ap
 src/main/resources/transports/transports.tsv	Open Odd-looking wall	varbit-gated wall interaction (Fishing Colony access) — upstream row names no object id
 src/main/resources/transports/transports.tsv	Open Colony gate	Piscatoris Fishing Colony gate (Swan Song) — upstream rows name no object id
 src/main/resources/transports/transports.tsv	Pass-through Entryway	Death on the Isle villa entryway — upstream row names no object id
+src/main/resources/transports/transports.tsv	Dig Spade	Olaf's Quest dungeon entrance (#986): digging with a spade uses an item, so there is no object id

@@ -11,6 +11,7 @@ import shortestpath.pathfinder.Pathfinder;
 import shortestpath.pathfinder.PathfinderConfig;
 import shortestpath.pathfinder.ProfilingPathfinder;
 import shortestpath.pathfinder.SplitFlagMap;
+import shortestpath.pathfinder.Targets;
 import shortestpath.pathfinder.astar.AStarRoutingSession;
 import shortestpath.pathfinder.astar.PreparedRoutingAccount;
 import shortestpath.pathfinder.astar.RoutingStatic;
@@ -148,7 +149,7 @@ public final class ScenarioRunner {
         prepare();
         AStarRoutingSession session = session(config, scenario.getTarget());
         long started = System.nanoTime();
-        AStarPathfinder pathfinder = new AStarPathfinder(config, routingStatic, session, start, targets, null,
+        AStarPathfinder pathfinder = new AStarPathfinder(config, () -> routingStatic, session, start, Targets.at(targets), null,
             config.getAStarHeuristicWeight());
         pathfinder.run();
         long total = System.nanoTime() - started;

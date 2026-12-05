@@ -212,23 +212,16 @@ public final class RouteCli {
             if (aStar != null) {
                 AStarForwardSearch.Counters stats = aStar.getAStarStats();
                 System.out.println("  forward_search_ms: " + aStar.getForwardSearchNanos() / 1_000_000.0);
-                System.out.println("  pq_pushes: " + stats.pqPushes());
-                System.out.println("  walking_pq_pushes: " + stats.walkingPqPushes());
-                System.out.println("  local_transport_pq_pushes: " + stats.localTransportPqPushes());
-                System.out.println("  global_pq_pushes: " + stats.globalPqPushes());
-                System.out.println("  banking_pq_pushes: " + stats.bankingPqPushes());
-                System.out.println("  stale_pops: " + stats.staleEntries());
-                System.out.println("  max_queue_size: " + stats.maxQueueSize());
-                System.out.println("  transport_candidates: " + stats.transportCandidates());
-                System.out.println("  transport_relaxations: " + stats.transportRelaxations());
-                System.out.println("  successful_transport_relaxations: "
-                    + stats.successfulTransportRelaxations());
+                System.out.println("  walking_pq_pushes: " + stats.get(AStarForwardSearch.Counter.WALKING_PQ_PUSHES));
+                System.out.println("  local_transport_pq_pushes: " + stats.get(AStarForwardSearch.Counter.LOCAL_TRANSPORT_PQ_PUSHES));
+                System.out.println("  stale_pops: " + stats.get(AStarForwardSearch.Counter.STALE_ENTRIES));
+                System.out.println("  transport_candidates: " + stats.get(AStarForwardSearch.Counter.TRANSPORT_CANDIDATES));
+                System.out.println("  transport_relaxations: " + stats.get(AStarForwardSearch.Counter.TRANSPORT_RELAXATIONS));
                 System.out.println("  initial_capability: " + stats.initialCapability());
                 System.out.println("  normal_heuristic_enabled_at_start: "
                     + stats.normalHeuristicEnabledAtStart());
-                System.out.println("  restricted_heuristic_states: " + stats.restrictedHeuristicStates());
-                System.out.println("  restricted_heuristic_zeroes: " + stats.restrictedHeuristicZeroes());
-                System.out.println("  normal_heuristic_states: " + stats.normalHeuristicStates());
+                System.out.println("  restricted_heuristic_states: " + stats.get(AStarForwardSearch.Counter.RESTRICTED_HEURISTIC_STATES));
+                System.out.println("  normal_heuristic_states: " + stats.get(AStarForwardSearch.Counter.NORMAL_HEURISTIC_STATES));
             }
         }
     }
