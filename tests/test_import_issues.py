@@ -1,36 +1,39 @@
 """Tests for ``scripts/import_issues.py``.
 
 All tests run against recorded ``gh ... --json`` fixtures in
-``tests/fixtures/`` — no network access.  The script is loaded via
-importlib because ``scripts/`` has no ``__init__.py``.
+``tests/fixtures/`` — no network access.
 """
 
 from __future__ import annotations
 
-import importlib.util
 import json
-import sys
 from pathlib import Path
+from typing import Any, NoReturn
 
 import pytest
 import yaml
 
-ROOT = Path(__file__).resolve().parent.parent
-SCRIPT_PATH = ROOT / "scripts" / "import_issues.py"
+import import_issues as ii
+
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
-spec = importlib.util.spec_from_file_location("import_issues", SCRIPT_PATH)
-ii = importlib.util.module_from_spec(spec)
-sys.modules["import_issues"] = ii
-spec.loader.exec_module(ii)
 
-
-def load_fixture(name):
+def load_fixture(name: str) -> list[dict[str, Any]]:
     return json.loads((FIXTURES / name).read_text())
 
 
-def run_sync(tmp_path, monkeypatch, issues=None, prs=None, extra_args=None):
-    def dispatch(args):
+def load_fixture_object(name: str) -> dict[str, Any]:
+    return json.loads((FIXTURES / name).read_text())
+
+
+def run_sync(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    issues: list[dict[str, Any]] | None = None,
+    prs: list[dict[str, Any]] | None = None,
+    extra_args: list[str] | None = None,
+) -> int:
+    def dispatch(args: list[str]) -> list[dict[str, Any]] | dict[str, Any]:
         if args[:2] == ["pr", "list"]:
             return prs if prs is not None else load_fixture("gh_pr_list.json")
         if args[:2] == ["issue", "view"]:
@@ -42,18 +45,18 @@ def run_sync(tmp_path, monkeypatch, issues=None, prs=None, extra_args=None):
 
     monkeypatch.setattr(ii, "gh_json", dispatch)
     argv = ["sync", "--output-dir", str(tmp_path)]
-    if extra_args:
+    if extra_args is not None:
         argv.extend(extra_args)
     return ii.main(argv)
 
 
-def test_gh_json_uses_timeout(monkeypatch):
+def test_gh_json_uses_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = {}
 
     class FakeProc:
         stdout = "[]"
 
-    def fake_run(cmd, **kwargs):
+    def fake_run(_cmd: list[str], **kwargs: object) -> FakeProc:
         calls.update(kwargs)
         return FakeProc()
 
@@ -62,21 +65,21 @@ def test_gh_json_uses_timeout(monkeypatch):
     assert calls["timeout"] > 0
 
 
-def test_gh_json_timeout_exits_cleanly(monkeypatch):
-    def fake_run(cmd, **kwargs):
-        raise ii.subprocess.TimeoutExpired(cmd, kwargs.get("timeout"))
+def test_gh_json_timeout_exits_cleanly(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_run(cmd: list[str], *, timeout: float, **_kwargs: object) -> NoReturn:
+        raise ii.subprocess.TimeoutExpired(cmd, timeout)
 
     monkeypatch.setattr(ii.subprocess, "run", fake_run)
     with pytest.raises(SystemExit):
         ii.gh_json(["issue", "list"])
 
 
-def stub_prs(monkeypatch):
-    monkeypatch.setattr(ii, "gh_json", lambda args: load_fixture("gh_pr_list.json"))
+def stub_prs(monkeypatch: pytest.MonkeyPatch) -> dict[int, list[dict[str, Any]]]:
+    monkeypatch.setattr(ii, "gh_json", lambda _args: load_fixture("gh_pr_list.json"))
     return ii.fetch_fix_candidates()
 
 
-def frontmatter_and_body(path):
+def frontmatter_and_body(path: Path) -> tuple[dict[str, Any], str]:
     text = path.read_text()
     assert text.startswith("---"), "shadow file must start with YAML frontmatter"
     fm, body = ii.load_shadow(path)
@@ -84,7 +87,7 @@ def frontmatter_and_body(path):
     return fm, body
 
 
-def test_sync_writes_shadow_file(tmp_path, monkeypatch):
+def test_sync_writes_shadow_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     issues = load_fixture("gh_issue_list.json")
     rc = run_sync(tmp_path, monkeypatch, issues)
     assert rc == 0
@@ -94,12 +97,13 @@ def test_sync_writes_shadow_file(tmp_path, monkeypatch):
     number = int(files[0].stem.split("-")[1])
     assert fm["upstream"] == f"Skretzo/shortest-path#{number}"
     assert fm["status"] == "reported"
-    assert isinstance(fm["history"], list) and len(fm["history"]) >= 1
+    assert isinstance(fm["history"], list)
+    assert len(fm["history"]) >= 1
     assert "## Upstream Report" in body
     assert "UNTRUSTED external content" in body
 
 
-def test_sync_filename_is_issue_number(tmp_path, monkeypatch):
+def test_sync_filename_is_issue_number(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     issues = load_fixture("gh_issue_list.json")
     run_sync(tmp_path, monkeypatch, issues)
     names = sorted(p.name for p in tmp_path.iterdir())
@@ -109,7 +113,9 @@ def test_sync_filename_is_issue_number(tmp_path, monkeypatch):
     assert (tmp_path / "ISSUE-99990.md").is_file()
 
 
-def test_sync_dry_run_writes_nothing(tmp_path, monkeypatch, capsys):
+def test_sync_dry_run_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     rc = run_sync(tmp_path, monkeypatch, extra_args=["--dry-run"])
     assert rc == 0
     assert list(tmp_path.iterdir()) == []
@@ -117,7 +123,7 @@ def test_sync_dry_run_writes_nothing(tmp_path, monkeypatch, capsys):
     assert "ISSUE-549.md" in out
 
 
-def test_sync_single_issue_fetch(tmp_path, monkeypatch):
+def test_sync_single_issue_fetch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # --issue N goes through `gh issue view`, which returns one object.
     issues = load_fixture("gh_issue_list.json")
     target = issues[0]["number"]
@@ -127,7 +133,7 @@ def test_sync_single_issue_fetch(tmp_path, monkeypatch):
     assert names == [f"ISSUE-{target}.md"]
 
 
-def test_sync_state_all_writes_all_issues(tmp_path, monkeypatch):
+def test_sync_state_all_writes_all_issues(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     issues = load_fixture("gh_issue_list_all.json")
     rc = run_sync(tmp_path, monkeypatch, issues, extra_args=["--state", "all", "--no-digest"])
     assert rc == 0
@@ -135,7 +141,7 @@ def test_sync_state_all_writes_all_issues(tmp_path, monkeypatch):
     assert names == {f"ISSUE-{r['number']}.md" for r in issues}
 
 
-def test_sync_empty_body_and_comments(tmp_path, monkeypatch):
+def test_sync_empty_body_and_comments(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run_sync(tmp_path, monkeypatch)
     path = tmp_path / "ISSUE-99991.md"
     assert path.is_file()
@@ -143,7 +149,7 @@ def test_sync_empty_body_and_comments(tmp_path, monkeypatch):
     assert fm["status"] == "reported"
 
 
-def test_fix_candidate_confirmed_link(monkeypatch):
+def test_fix_candidate_confirmed_link(monkeypatch: pytest.MonkeyPatch) -> None:
     out = stub_prs(monkeypatch)
     assert 509 in out
     entry = next(e for e in out[509] if e["pr"] == 541)
@@ -153,7 +159,7 @@ def test_fix_candidate_confirmed_link(monkeypatch):
     assert entry["branch"] == "fix/509-quest-cape-all-quests"
 
 
-def test_fix_candidate_heuristic_body_link(monkeypatch):
+def test_fix_candidate_heuristic_body_link(monkeypatch: pytest.MonkeyPatch) -> None:
     # Live-verified gap: body says "Fixes issue #504" but GitHub produced
     # no closingIssuesReferences entry.
     out = stub_prs(monkeypatch)
@@ -162,35 +168,37 @@ def test_fix_candidate_heuristic_body_link(monkeypatch):
     assert entry["link"] == "heuristic"
 
 
-def test_fix_candidate_heuristic_branch_link(monkeypatch):
+def test_fix_candidate_heuristic_branch_link(monkeypatch: pytest.MonkeyPatch) -> None:
     out = stub_prs(monkeypatch)
     assert 99992 in out
     entry = next(e for e in out[99992] if e["pr"] == 99993)
     assert entry["link"] == "heuristic"
 
 
-def test_fix_candidate_unrelated_pr_absent(monkeypatch):
+def test_fix_candidate_unrelated_pr_absent(monkeypatch: pytest.MonkeyPatch) -> None:
     out = stub_prs(monkeypatch)
     all_prs = [e["pr"] for entries in out.values() for e in entries]
     assert 99994 not in all_prs
 
 
-def test_fix_candidate_ignores_foreign_repo_refs(monkeypatch):
+def test_fix_candidate_ignores_foreign_repo_refs(monkeypatch: pytest.MonkeyPatch) -> None:
     # PR 530's closingIssuesReferences resolve into
     # KeiranY/clue-pathing-runelite-plugin — those issue numbers belong to
     # a different project and must not be counted as confirmed upstream
     # links.
     out = stub_prs(monkeypatch)
-    assert 27 not in out and 31 not in out and 34 not in out
+    assert 27 not in out
+    assert 31 not in out
+    assert 34 not in out
     assert all(e["pr"] != 530 for entries in out.values() for e in entries)
 
 
-def test_fix_candidates_merged_state_lookup(monkeypatch):
+def test_fix_candidates_merged_state_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
     # The close-time attribution ladder needs merged PRs — the stored
     # fix_candidates map stays open-only, so callers pass state=.
     captured = {}
 
-    def fake_gh(args):
+    def fake_gh(args: list[str]) -> list[dict[str, Any]]:
         captured["args"] = list(args)
         return load_fixture("gh_pr_list_merged.json")
 
@@ -213,12 +221,12 @@ def test_fix_candidates_merged_state_lookup(monkeypatch):
     assert 571 not in all_prs
 
 
-def test_fix_candidates_default_state_is_open(monkeypatch):
+def test_fix_candidates_default_state_is_open(monkeypatch: pytest.MonkeyPatch) -> None:
     # sync's stored map semantics are unchanged: no state argument still
     # fetches --state open.
     captured = {}
 
-    def fake_gh(args):
+    def fake_gh(args: list[str]) -> list[dict[str, Any]]:
         captured["args"] = list(args)
         return load_fixture("gh_pr_list.json")
 
@@ -228,14 +236,16 @@ def test_fix_candidates_default_state_is_open(monkeypatch):
     assert args[args.index("--state") + 1] == "open"
 
 
-def test_fix_candidates_entries_carry_mergedat(monkeypatch):
+def test_fix_candidates_entries_carry_mergedat(monkeypatch: pytest.MonkeyPatch) -> None:
     # mergedAt flows through on every emitted entry — null on open PRs.
     out = stub_prs(monkeypatch)
     entry = next(e for e in out[509] if e["pr"] == 541)
     assert entry["mergedAt"] is None
 
 
-def test_sync_populates_fix_candidates_frontmatter(tmp_path, monkeypatch):
+def test_sync_populates_fix_candidates_frontmatter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     run_sync(tmp_path, monkeypatch)
     fm, _body = frontmatter_and_body(tmp_path / "ISSUE-549.md")
     prs = [e["pr"] for e in fm["fix_candidates"]]
@@ -244,7 +254,7 @@ def test_sync_populates_fix_candidates_frontmatter(tmp_path, monkeypatch):
     assert entry["link"] == "confirmed"
 
 
-def test_shadow_schema_fields(tmp_path, monkeypatch):
+def test_shadow_schema_fields(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run_sync(tmp_path, monkeypatch)
     fm, _body = frontmatter_and_body(tmp_path / "ISSUE-549.md")
     assert set(fm.keys()) == {
@@ -294,7 +304,7 @@ def test_shadow_schema_fields(tmp_path, monkeypatch):
     }
 
 
-def test_shadow_body_sections(tmp_path, monkeypatch):
+def test_shadow_body_sections(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run_sync(tmp_path, monkeypatch)
     _fm, body = frontmatter_and_body(tmp_path / "ISSUE-549.md")
     headings = [
@@ -310,12 +320,12 @@ def test_shadow_body_sections(tmp_path, monkeypatch):
     assert idx == sorted(idx)
 
 
-def test_shadow_upstream_text_fenced(tmp_path, monkeypatch):
+def test_shadow_upstream_text_fenced(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run_sync(tmp_path, monkeypatch)
     _fm, body = frontmatter_and_body(tmp_path / "ISSUE-549.md")
     issue = next(r for r in load_fixture("gh_issue_list.json") if r["number"] == 549)
     title = issue["title"]
-    body_line = next(l for l in (issue.get("body") or "").splitlines() if l.strip())
+    body_line = next(line for line in (issue.get("body") or "").splitlines() if line.strip())
     report_idx = body.index("## Upstream Report")
     scenario_idx = body.index("## Normalized Scenario")
     upstream_region = body[report_idx:scenario_idx]
@@ -327,7 +337,7 @@ def test_shadow_upstream_text_fenced(tmp_path, monkeypatch):
     assert body_line not in body[scenario_idx:]
 
 
-def test_shadow_normalized_scenario_table(tmp_path, monkeypatch):
+def test_shadow_normalized_scenario_table(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run_sync(tmp_path, monkeypatch)
     _fm, body = frontmatter_and_body(tmp_path / "ISSUE-549.md")
     section = body.split("## Normalized Scenario", 1)[1].split("## ", 1)[0]
@@ -337,33 +347,37 @@ def test_shadow_normalized_scenario_table(tmp_path, monkeypatch):
     assert "src/test/java/shortestpath/scenarios/" in section
 
 
-def test_list_outputs_status_lines(tmp_path, monkeypatch, capsys):
+def test_list_outputs_status_lines(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     run_sync(tmp_path, monkeypatch)
     capsys.readouterr()  # discard sync output
     rc = ii.main(["list", "--output-dir", str(tmp_path)])
     assert rc == 0
-    lines = [l for l in capsys.readouterr().out.splitlines() if l.strip()]
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.strip()]
     issues = load_fixture("gh_issue_list.json")
     assert len(lines) == len(issues)
-    numbers = [int(l.split()[0].split("-")[1]) for l in lines]
+    numbers = [int(line.split()[0].split("-")[1]) for line in lines]
     assert numbers == sorted(numbers)
-    assert any(l.startswith("ISSUE-549") and "reported" in l for l in lines)
+    assert any(line.startswith("ISSUE-549") and "reported" in line for line in lines)
 
 
-def test_list_outputs_verdict_column(tmp_path, capsys):
+def test_list_outputs_verdict_column(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     # The verdict column sits between status and title; a file without a
     # triage block renders "-", a verdicted one renders the enum token.
     make_shadow(tmp_path, 1, status="reported", fm_extra={"triage": None})
     make_shadow(tmp_path, 2, status="reported", fm_extra={"triage": {"verdict": "data-gap"}})
     rc = ii.main(["list", "--output-dir", str(tmp_path)])
     assert rc == 0
-    lines = [l for l in capsys.readouterr().out.splitlines() if l.strip()]
-    by_stem = {l.split()[0]: l for l in lines}
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.strip()]
+    by_stem = {line.split()[0]: line for line in lines}
     parts = by_stem["ISSUE-1"].split()
-    assert parts[0] == "ISSUE-1" and parts[1] == "reported"
+    assert parts[0] == "ISSUE-1"
+    assert parts[1] == "reported"
     assert parts[2] == "-"
     parts = by_stem["ISSUE-2"].split()
-    assert parts[0] == "ISSUE-2" and parts[1] == "reported"
+    assert parts[0] == "ISSUE-2"
+    assert parts[1] == "reported"
     assert parts[2] == "data-gap"
 
 
@@ -373,12 +387,12 @@ def test_list_outputs_verdict_column(tmp_path, capsys):
 
 
 def make_shadow(
-    tmp_path,
-    number,
-    status="reported",
-    fm_extra=None,
-    body_text="\n## Triage Notes\n\nmaintainer note\n",
-):
+    tmp_path: Path,
+    number: int,
+    status: str = "reported",
+    fm_extra: dict[str, Any] | None = None,
+    body_text: str = "\n## Triage Notes\n\nmaintainer note\n",
+) -> Path:
     """Write a minimal valid shadow file and return its path."""
     fm = {
         "upstream": f"Skretzo/shortest-path#{number}",
@@ -416,18 +430,20 @@ def make_shadow(
         },
         "history": [{"at": "2026-01-01T00:00:00Z", "event": "imported", "by": "import_issues.py"}],
     }
-    if fm_extra:
+    if fm_extra is not None:
         fm.update(fm_extra)
     path = tmp_path / f"ISSUE-{number}.md"
     path.write_text("---\n" + yaml.safe_dump(fm, sort_keys=False) + "---\n" + body_text)
     return path
 
 
-def run_status(tmp_path, *argv):
+def run_status(tmp_path: Path, *argv: str) -> int:
     return ii.main(["status", "--output-dir", str(tmp_path), *argv])
 
 
-def test_status_transition_appends_history(tmp_path, capsys):
+def test_status_transition_appends_history(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     path = make_shadow(tmp_path, 1, status="reported")
     before = path.read_text()
     rc = run_status(tmp_path, "1", "triaged", "--by", "tester")
@@ -445,7 +461,7 @@ def test_status_transition_appends_history(tmp_path, capsys):
     assert body == before.split("---", 2)[2]
 
 
-def test_status_note_appends_to_event(tmp_path):
+def test_status_note_appends_to_event(tmp_path: Path) -> None:
     path = make_shadow(tmp_path, 10, status="reported")
     rc = run_status(tmp_path, "10", "needs_info", "--note", "asked reporter")
     assert rc == 0
@@ -453,7 +469,7 @@ def test_status_note_appends_to_event(tmp_path):
     assert fm["history"][-1]["event"].endswith("— asked reporter")
 
 
-def test_status_rejects_unknown_status(tmp_path, capsys):
+def test_status_rejects_unknown_status(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     path = make_shadow(tmp_path, 2, status="reported")
     before = path.read_text()
     rc = run_status(tmp_path, "2", "bogus")
@@ -462,7 +478,7 @@ def test_status_rejects_unknown_status(tmp_path, capsys):
     assert path.read_text() == before
 
 
-def test_status_rejects_invalid_transition(tmp_path):
+def test_status_rejects_invalid_transition(tmp_path: Path) -> None:
     path = make_shadow(tmp_path, 3, status="reported")
     before = path.read_text()
     assert run_status(tmp_path, "3", "verified") != 0
@@ -470,7 +486,9 @@ def test_status_rejects_invalid_transition(tmp_path):
     assert path.read_text() == before
 
 
-def test_status_verified_rejected_use_verify(tmp_path, capsys):
+def test_status_verified_rejected_use_verify(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # fixed -> verified looks plausible in the map but evidence-bearing
     # verification is a separate gate, so `status` must always refuse it.
     path = make_shadow(tmp_path, 4, status="fixed")
@@ -481,7 +499,7 @@ def test_status_verified_rejected_use_verify(tmp_path, capsys):
     assert path.read_text() == before
 
 
-def test_status_phase_linked_requires_phase(tmp_path):
+def test_status_phase_linked_requires_phase(tmp_path: Path) -> None:
     path = make_shadow(tmp_path, 5, status="triaged")
     before = path.read_text()
     assert run_status(tmp_path, "5", "phase_linked") != 0
@@ -492,7 +510,7 @@ def test_status_phase_linked_requires_phase(tmp_path):
     assert fm["phase"] == "phases/xyz"
 
 
-def test_status_reopened_from_terminal(tmp_path):
+def test_status_reopened_from_terminal(tmp_path: Path) -> None:
     for n, status in ((6, "closed"), (7, "wontfix"), (8, "duplicate")):
         make_shadow(tmp_path, n, status=status)
         assert run_status(tmp_path, str(n), "reopened") == 0
@@ -500,20 +518,22 @@ def test_status_reopened_from_terminal(tmp_path):
         assert fm["status"] == "reopened"
 
 
-def test_status_blocked_returns_to_active(tmp_path):
+def test_status_blocked_returns_to_active(tmp_path: Path) -> None:
     make_shadow(tmp_path, 9, status="blocked")
     assert run_status(tmp_path, "9", "in_progress") == 0
     fm, _body = frontmatter_and_body(tmp_path / "ISSUE-9.md")
     assert fm["status"] == "in_progress"
 
 
-def test_status_missing_file(tmp_path, capsys):
+def test_status_missing_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     rc = run_status(tmp_path, "999", "triaged")
     assert rc != 0
     assert "ISSUE-999.md" in capsys.readouterr().err
 
 
-def test_status_user_fallback_when_getuser_raises(tmp_path, monkeypatch):
+def test_status_user_fallback_when_getuser_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # Minimal environments (containers, CI) can lack USER/LOGNAME and a
     # passwd entry — attribution falls back instead of crashing.
     monkeypatch.setattr(ii.getpass, "getuser", lambda: (_ for _ in ()).throw(OSError()))
@@ -523,7 +543,9 @@ def test_status_user_fallback_when_getuser_raises(tmp_path, monkeypatch):
     assert fm["history"][-1]["by"] == "unknown"
 
 
-def test_status_non_scalar_status_fails_closed(tmp_path, capsys):
+def test_status_non_scalar_status_fails_closed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # status: [triaged] is unhashable — the map lookup must degrade to
     # the invalid-transition error, never TypeError mid-command.
     path = make_shadow(tmp_path, 41, fm_extra={"status": ["triaged"]})
@@ -534,7 +556,7 @@ def test_status_non_scalar_status_fails_closed(tmp_path, capsys):
     assert path.read_text() == before
 
 
-def test_status_non_scalar_status_reconciles_upstream_closed(tmp_path):
+def test_status_non_scalar_status_reconciles_upstream_closed(tmp_path: Path) -> None:
     # A corrupt status is itself bookkeeping drift — on an upstream-
     # closed file the reconcile hop must still correct it to closed.
     path = make_shadow(
@@ -552,7 +574,7 @@ def test_status_non_scalar_status_reconciles_upstream_closed(tmp_path):
     assert fm["status"] == "closed"
 
 
-def test_status_malformed_history_normalized(tmp_path):
+def test_status_malformed_history_normalized(tmp_path: Path) -> None:
     # history: 5 is not a list of events — a transition must normalize
     # to a fresh log, not TypeError or splice a string per-character.
     path = make_shadow(tmp_path, 43, status="reported", fm_extra={"history": 5})
@@ -575,8 +597,8 @@ PRD_BODY = (
 )
 
 
-def make_scenarios_csv(tmp_path, rows):
-    """A saved scenario index holding ``rows`` (name, category) in one suite."""
+def make_scenarios_csv(tmp_path: Path, rows: list[tuple[str, str]]) -> Path:
+    """Write a saved scenario index holding ``rows`` (name, category) in one suite."""
     path = tmp_path / "scenario-index.json"
     path.write_text(
         json.dumps(
@@ -597,19 +619,21 @@ def make_scenarios_csv(tmp_path, rows):
     return path
 
 
-def scenario_row(name="alpha scenario", category="collision-issue-1"):
+def scenario_row(
+    name: str = "alpha scenario", category: str = "collision-issue-1"
+) -> tuple[str, str]:
     return (name, category)
 
 
-def run_check(tmp_path):
+def run_check(tmp_path: Path) -> int:
     index = tmp_path / "scenario-index.json"
     if not index.exists():
         index.write_text("{}")
     return ii.main(["check", "--output-dir", str(tmp_path), "--scenario-index", str(index)])
 
 
-def triage_block(**overrides):
-    """A lint-clean ``triage:`` block (prose-only ``invalid`` verdict).
+def triage_block(**overrides: object) -> dict[str, Any]:
+    """Build a lint-clean ``triage:`` block (prose-only ``invalid`` verdict).
 
     ``verdict: invalid`` is not row-backed, so the fixture needs no
     scenario rows; ``unblock_conditions`` and ``evidence.pin_sha`` are
@@ -629,7 +653,7 @@ def triage_block(**overrides):
     return block
 
 
-def test_check_clean_store_passes(tmp_path, capsys):
+def test_check_clean_store_passes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     make_shadow(tmp_path, 1, status="triaged", body_text=PRD_BODY)
     make_scenarios_csv(tmp_path, [scenario_row()])
     rc = run_check(tmp_path)
@@ -637,22 +661,26 @@ def test_check_clean_store_passes(tmp_path, capsys):
     assert "check: clean" in capsys.readouterr().out
 
 
-def test_check_flags_bad_status_enum(tmp_path, capsys):
+def test_check_flags_bad_status_enum(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     make_shadow(tmp_path, 2, status="bogus")
     rc = run_check(tmp_path)
     assert rc != 0
     out = capsys.readouterr().out
-    assert "ISSUE-2.md" in out and "status" in out
+    assert "ISSUE-2.md" in out
+    assert "status" in out
 
 
-def test_check_flags_missing_prd_sections_when_triaged(tmp_path, capsys):
+def test_check_flags_missing_prd_sections_when_triaged(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # The default helper body has no Requirements/Acceptance Criteria/
     # Canonical References sections — fine at `reported`, flagged at
     # `triaged` or later.
     make_shadow(tmp_path, 3, status="triaged")
     assert run_check(tmp_path) != 0
     out = capsys.readouterr().out
-    assert "ISSUE-3.md" in out and "Requirements" in out
+    assert "ISSUE-3.md" in out
+    assert "Requirements" in out
 
     sub = tmp_path / "second"
     sub.mkdir()
@@ -660,17 +688,20 @@ def test_check_flags_missing_prd_sections_when_triaged(tmp_path, capsys):
     assert run_check(sub) == 0
 
 
-def test_check_flags_verified_without_verification(tmp_path, capsys):
+def test_check_flags_verified_without_verification(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     for n, status in ((4, "verified"), (5, "closed")):
         make_shadow(tmp_path, n, status=status, body_text=PRD_BODY)
     rc = run_check(tmp_path)
     assert rc != 0
     out = capsys.readouterr().out
-    assert "ISSUE-4.md" in out and "ISSUE-5.md" in out
+    assert "ISSUE-4.md" in out
+    assert "ISSUE-5.md" in out
     assert "verification" in out
 
 
-def test_check_scenario_rows_crossref(tmp_path, capsys):
+def test_check_scenario_rows_crossref(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     # A shadow file's scenario_rows entry must name a committed scenario.
     make_shadow(
         tmp_path, 1, status="triaged", body_text=PRD_BODY, fm_extra={"scenario_rows": ["ghost row"]}
@@ -683,7 +714,9 @@ def test_check_scenario_rows_crossref(tmp_path, capsys):
     assert "not a committed scenario" in out
 
 
-def test_check_scenario_rows_category_convention(tmp_path, capsys):
+def test_check_scenario_rows_category_convention(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # A referenced scenario's category names its issue or marks a control.
     make_shadow(
         tmp_path, 1, status="triaged", body_text=PRD_BODY, fm_extra={"scenario_rows": ["walk"]}
@@ -696,7 +729,9 @@ def test_check_scenario_rows_category_convention(tmp_path, capsys):
 # --- triage verdict gate: coverage + evidence-shape rules ---------------
 
 
-def test_check_open_issue_without_verdict_fails_coverage(tmp_path, capsys):
+def test_check_open_issue_without_verdict_fails_coverage(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # Every upstream-open file must carry a six-way verdict — a missing
     # or null verdict is a coverage error, not a silent pass.
     make_shadow(tmp_path, 50, status="reported", fm_extra={"triage": None})
@@ -705,7 +740,9 @@ def test_check_open_issue_without_verdict_fails_coverage(tmp_path, capsys):
     assert "lacks a valid triage.verdict" in capsys.readouterr().out
 
 
-def test_check_open_issue_null_verdict_fails_coverage(tmp_path, capsys):
+def test_check_open_issue_null_verdict_fails_coverage(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # A skeleton `triage:` block with verdict: null (what a fresh sync
     # emits) must fail coverage exactly like a missing block.
     make_shadow(tmp_path, 59, status="reported", fm_extra={"triage": triage_block(verdict=None)})
@@ -713,13 +750,17 @@ def test_check_open_issue_null_verdict_fails_coverage(tmp_path, capsys):
     assert "lacks a valid triage.verdict" in capsys.readouterr().out
 
 
-def test_check_verdict_must_be_known_enum(tmp_path, capsys):
+def test_check_verdict_must_be_known_enum(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     make_shadow(tmp_path, 51, status="reported", fm_extra={"triage": triage_block(verdict="bogus")})
     assert run_check(tmp_path) != 0
     assert "lacks a valid triage.verdict" in capsys.readouterr().out
 
 
-def test_check_unhashable_verdict_lints_not_crashes(tmp_path, capsys):
+def test_check_unhashable_verdict_lints_not_crashes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # A non-string verdict (`[fixed]`, `{a: b}`, `5`) must produce a
     # coverage error, never a TypeError — the lint exists to catch
     # exactly this class of malformed YAML.
@@ -733,7 +774,9 @@ def test_check_unhashable_verdict_lints_not_crashes(tmp_path, capsys):
     assert out.count("lacks a valid triage.verdict") == 3
 
 
-def test_check_scenario_rows_must_be_list(tmp_path, capsys):
+def test_check_scenario_rows_must_be_list(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # scenario_rows is consumed as a list — a truthy string previously
     # satisfied the row-backed gate and then emitted one cross-ref error
     # per character, while an int crashed the iteration with TypeError.
@@ -747,7 +790,9 @@ def test_check_scenario_rows_must_be_list(tmp_path, capsys):
     assert "entry 'a'" not in out
 
 
-def test_check_non_fixed_verdict_requires_unblock_conditions(tmp_path, capsys):
+def test_check_non_fixed_verdict_requires_unblock_conditions(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     make_shadow(
         tmp_path,
         52,
@@ -765,7 +810,9 @@ def test_check_non_fixed_verdict_requires_unblock_conditions(tmp_path, capsys):
     assert "unblock_conditions" in capsys.readouterr().out
 
 
-def test_check_row_backed_verdict_requires_rows_or_unexpressible(tmp_path, capsys):
+def test_check_row_backed_verdict_requires_rows_or_unexpressible(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # `fixed` needs no unblock_conditions but is row-backed: without
     # scenario_rows it must declare expressible: false.
     make_shadow(
@@ -779,7 +826,9 @@ def test_check_row_backed_verdict_requires_rows_or_unexpressible(tmp_path, capsy
     assert "scenario_rows" in out or "expressible" in out
 
 
-def test_check_unexpressible_requires_blocked_on(tmp_path, capsys):
+def test_check_unexpressible_requires_blocked_on(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     make_shadow(
         tmp_path,
         54,
@@ -790,7 +839,9 @@ def test_check_unexpressible_requires_blocked_on(tmp_path, capsys):
     assert "blocked_on" in capsys.readouterr().out
 
 
-def test_check_unexpressible_row_backed_verdict_clean(tmp_path, capsys):
+def test_check_unexpressible_row_backed_verdict_clean(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # expressible: false + blocked_on is the lint escape for a
     # row-backed verdict with no scenario rows.
     make_shadow(
@@ -806,7 +857,9 @@ def test_check_unexpressible_row_backed_verdict_clean(tmp_path, capsys):
     assert "check: clean" in capsys.readouterr().out
 
 
-def test_check_feature_verdict_requires_feature_size(tmp_path, capsys):
+def test_check_feature_verdict_requires_feature_size(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     make_shadow(
         tmp_path, 56, status="reported", fm_extra={"triage": triage_block(verdict="feature")}
     )
@@ -824,7 +877,9 @@ def test_check_feature_verdict_requires_feature_size(tmp_path, capsys):
     assert run_check(sub) == 0
 
 
-def test_check_verdict_requires_evidence_pin_sha(tmp_path, capsys):
+def test_check_verdict_requires_evidence_pin_sha(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # Presence gate only — the pin is recorded at verdict time and may
     # legitimately move afterwards, so it is never compared to live HEAD.
     make_shadow(
@@ -837,7 +892,9 @@ def test_check_verdict_requires_evidence_pin_sha(tmp_path, capsys):
     assert "pin_sha" in capsys.readouterr().out
 
 
-def test_check_closed_upstream_skips_verdict_coverage(tmp_path, capsys):
+def test_check_closed_upstream_skips_verdict_coverage(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # Closed-upstream files are exempt from the coverage gate — once
     # upstream closes an issue it leaves the ratchet.
     make_shadow(
@@ -848,12 +905,15 @@ def test_check_closed_upstream_skips_verdict_coverage(tmp_path, capsys):
     assert "triage" not in capsys.readouterr().out
 
 
-def test_check_missing_upstream_state_fails_closed(tmp_path, capsys):
+def test_check_missing_upstream_state_fails_closed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # upstream_state keys the verdict-coverage gate — a file that never
     # recorded it (hand-authored or written by another tool) must fail
     # closed, not lint clean without a verdict.
     path = make_shadow(tmp_path, 71, status="reported")
     fm, body = ii.load_shadow(path)
+    assert fm is not None
     del fm["upstream_state"]
     path.write_text("---\n" + yaml.safe_dump(fm, sort_keys=False) + "---\n" + body)
     make_shadow(tmp_path, 72, status="reported", fm_extra={"upstream_state": None})
@@ -865,7 +925,9 @@ def test_check_missing_upstream_state_fails_closed(tmp_path, capsys):
     assert "triage.verdict" not in out
 
 
-def test_check_fixed_verdict_with_rows_clean(tmp_path, capsys):
+def test_check_fixed_verdict_with_rows_clean(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # `fixed` is the only verdict exempt from unblock_conditions — the
     # upstream fix already landed; the paired scenario rows are the
     # evidence it stays fixed.
@@ -884,7 +946,9 @@ def test_check_fixed_verdict_with_rows_clean(tmp_path, capsys):
     assert "check: clean" in capsys.readouterr().out
 
 
-def test_check_plugin_bug_with_rows_clean(tmp_path, capsys):
+def test_check_plugin_bug_with_rows_clean(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     make_shadow(
         tmp_path,
         61,
@@ -900,7 +964,7 @@ def test_check_plugin_bug_with_rows_clean(tmp_path, capsys):
     assert "check: clean" in capsys.readouterr().out
 
 
-def test_check_feature_size_large_clean(tmp_path, capsys):
+def test_check_feature_size_large_clean(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     make_shadow(
         tmp_path,
         62,
@@ -922,7 +986,7 @@ WORKING_CSV_HEADER = (
 )
 
 
-def make_working_csv(tmp_path, names):
+def make_working_csv(tmp_path: Path, names: list[str]) -> Path:
     """Write a working-dataset ``scenarios.csv`` holding one row per name.
 
     Mirrors the real file's shape: the header line, a ``#`` comment
@@ -937,7 +1001,9 @@ def make_working_csv(tmp_path, names):
     return path
 
 
-def test_check_csv_only_name_warns_not_errors(tmp_path, capsys):
+def test_check_csv_only_name_warns_not_errors(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # A scenario_rows name absent from the committed index but present
     # in the working scenarios.csv is a deferred-promotion ledger entry:
     # WARN, counted in the summary, never a failure.
@@ -954,7 +1020,7 @@ def test_check_csv_only_name_warns_not_errors(tmp_path, capsys):
     assert "(1 warning)" in out
 
 
-def test_check_nowhere_name_stays_error(tmp_path, capsys):
+def test_check_nowhere_name_stays_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     # A name found in neither index nor working CSV stays an ERROR —
     # the WARN tier must not mask the fail-closed classification.
     make_shadow(
@@ -973,7 +1039,9 @@ def test_check_nowhere_name_stays_error(tmp_path, capsys):
     assert "not a committed scenario" in out
 
 
-def test_check_index_membership_wins_over_csv(tmp_path, capsys):
+def test_check_index_membership_wins_over_csv(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # A name in BOTH the committed index and the working CSV resolves
     # via the index — adjacency resolved, no WARN for it.
     make_shadow(
@@ -992,7 +1060,9 @@ def test_check_index_membership_wins_over_csv(tmp_path, capsys):
     assert "check: clean" in out
 
 
-def test_check_two_csv_only_names_both_warn_counted(tmp_path, capsys):
+def test_check_two_csv_only_names_both_warn_counted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     make_shadow(
         tmp_path,
         1,
@@ -1008,7 +1078,9 @@ def test_check_two_csv_only_names_both_warn_counted(tmp_path, capsys):
     assert "2 warnings" in out
 
 
-def test_check_absent_csv_degrades_to_error_only(tmp_path, capsys):
+def test_check_absent_csv_degrades_to_error_only(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # No scenarios.csv in the output dir — the WARN tier is skipped and
     # unmatched names stay ERRORs, identical to pre-tier behavior.
     make_shadow(
@@ -1021,7 +1093,9 @@ def test_check_absent_csv_degrades_to_error_only(tmp_path, capsys):
     assert "WARN" not in out
 
 
-def test_check_undecodable_csv_degrades_to_error_only(tmp_path, capsys):
+def test_check_undecodable_csv_degrades_to_error_only(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # A scenarios.csv holding non-UTF-8 bytes must degrade the same way —
     # error-only classification, never a UnicodeDecodeError traceback.
     make_shadow(
@@ -1038,7 +1112,9 @@ def test_check_undecodable_csv_degrades_to_error_only(tmp_path, capsys):
     assert "WARN" not in out
 
 
-def test_check_scenario_csv_flag_overrides_default(tmp_path, capsys):
+def test_check_scenario_csv_flag_overrides_default(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # --scenario-csv points the WARN tier at a different CSV location.
     make_shadow(
         tmp_path, 1, status="triaged", body_text=PRD_BODY, fm_extra={"scenario_rows": ["ghost row"]}
@@ -1064,7 +1140,9 @@ def test_check_scenario_csv_flag_overrides_default(tmp_path, capsys):
     assert "ghost row" in out
 
 
-def test_check_warn_lines_precede_errors(tmp_path, capsys):
+def test_check_warn_lines_precede_errors(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # With a mixed set the WARN lines still print (sorted-file order)
     # before the ERROR lines, and only errors drive the exit code.
     make_shadow(
@@ -1086,7 +1164,9 @@ def test_check_warn_lines_precede_errors(tmp_path, capsys):
     assert warn_at < err_at
 
 
-def test_check_data_row_named_name_is_not_dropped(tmp_path, capsys):
+def test_check_data_row_named_name_is_not_dropped(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # Header detection is positional: only the FIRST non-comment line
     # may be the ``name,...`` header.  A data row whose scenario is
     # literally named ``name`` later in the file is a real scenario and
@@ -1103,7 +1183,7 @@ def test_check_data_row_named_name_is_not_dropped(tmp_path, capsys):
     assert "(1 warning)" in out
 
 
-def test_scenario_index_skips_malformed_records(tmp_path):
+def test_scenario_index_skips_malformed_records(tmp_path: Path) -> None:
     # A record lacking a name or category — or carrying non-string
     # shapes — is skipped rather than crashing the index build.
     index = tmp_path / "scenario-index.json"
@@ -1124,7 +1204,7 @@ def test_scenario_index_skips_malformed_records(tmp_path):
     assert ii.scenario_index(index) == {"good row": "collision-issue-1"}
 
 
-def test_scenario_index_unparseable_named_error(tmp_path):
+def test_scenario_index_unparseable_named_error(tmp_path: Path) -> None:
     # A truncated or hand-edited index file must fail with a named
     # error like the report parsers, not a raw JSONDecodeError or a
     # bare AttributeError on a non-object payload.
@@ -1139,7 +1219,7 @@ def test_scenario_index_unparseable_named_error(tmp_path):
     assert "not a suite-name object" in str(exc.value)
 
 
-def test_check_malformed_scenario_index_named_error(tmp_path):
+def test_check_malformed_scenario_index_named_error(tmp_path: Path) -> None:
     # cmd_check surfaces the same named error instead of a traceback
     # when --scenario-index points at an unparseable file.
     make_shadow(tmp_path, 1, status="triaged", body_text=PRD_BODY)
@@ -1153,12 +1233,14 @@ def test_check_malformed_scenario_index_named_error(tmp_path):
 # --- WARN tier: upstream-closed consistency rule ------------------------
 
 
-def closed_upstream_extra(reason="COMPLETED"):
+def closed_upstream_extra(reason: str | None = "COMPLETED") -> dict[str, Any]:
     """``fm_extra`` fragment marking a shadow's upstream side closed."""
     return {"upstream_state": "closed", "upstream_state_reason": reason}
 
 
-def test_check_closed_upstream_nonterminal_status_warns(tmp_path, capsys):
+def test_check_closed_upstream_nonterminal_status_warns(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # Upstream closed but the local status is a real maintainer state —
     # exactly the drift the ledger exists to surface.  A WARN names the
     # reason, the actual status, and the reconcile command; it never
@@ -1176,7 +1258,9 @@ def test_check_closed_upstream_nonterminal_status_warns(tmp_path, capsys):
     assert "(1 warning)" in out
 
 
-def test_check_closed_upstream_reported_stays_silent(tmp_path, capsys):
+def test_check_closed_upstream_reported_stays_silent(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # `reported` on a closed-upstream file is the designed deferred
     # bookkeeping lag, not drift — the scoped rule must not fire on it.
     make_shadow(tmp_path, 1, status="reported", fm_extra=closed_upstream_extra())
@@ -1187,7 +1271,9 @@ def test_check_closed_upstream_reported_stays_silent(tmp_path, capsys):
     assert "WARN" not in out
 
 
-def test_check_closed_upstream_terminal_stays_silent(tmp_path, capsys):
+def test_check_closed_upstream_terminal_stays_silent(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # Terminal agreement needs no nudge — closed/wontfix/duplicate on a
     # closed-upstream file are already reconciled.
     make_shadow(
@@ -1217,7 +1303,9 @@ def test_check_closed_upstream_terminal_stays_silent(tmp_path, capsys):
     assert "check: clean" in out
 
 
-def test_check_closed_upstream_not_planned_suggests_wontfix(tmp_path, capsys):
+def test_check_closed_upstream_not_planned_suggests_wontfix(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # An upstream NOT_PLANNED close maps to the wontfix suggestion —
     # the same conservative mapping upstream_closure_signal uses.
     make_shadow(
@@ -1248,7 +1336,9 @@ def test_check_closed_upstream_not_planned_suggests_wontfix(tmp_path, capsys):
         "reopened",
     ],
 )
-def test_check_not_planned_wontfix_suggestion_is_reachable(tmp_path, capsys, status):
+def test_check_not_planned_wontfix_suggestion_is_reachable(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], status: str
+) -> None:
     # The WARN prescribes `status <N> wontfix` — the command must
     # actually succeed from every status the rule fires on, or the
     # remediation is a dead end.  A wontfix reconcile hop keyed on the
@@ -1272,7 +1362,7 @@ def test_check_not_planned_wontfix_suggestion_is_reachable(tmp_path, capsys, sta
 
 
 @pytest.mark.parametrize("status", ["closed", "duplicate"])
-def test_status_wontfix_reconcile_from_terminal(tmp_path, status):
+def test_status_wontfix_reconcile_from_terminal(tmp_path: Path, status: str) -> None:
     # Upstream NOT_PLANNED makes even a terminal local status drift —
     # closed/duplicate misrecorded the upstream outcome and must be
     # correctable to wontfix in one hop.
@@ -1288,7 +1378,7 @@ def test_status_wontfix_reconcile_from_terminal(tmp_path, status):
     assert fm["status"] == "wontfix"
 
 
-def test_status_wontfix_reconcile_requires_not_planned(tmp_path):
+def test_status_wontfix_reconcile_requires_not_planned(tmp_path: Path) -> None:
     # The wontfix reconcile hop keys on the upstream reason — a
     # COMPLETED close maps to `closed`, and an open upstream has no
     # drift to reconcile, so the strict map still applies.
@@ -1304,7 +1394,7 @@ def test_status_wontfix_reconcile_requires_not_planned(tmp_path):
     assert run_status(tmp_path, "2", "wontfix") != 0
 
 
-def test_status_wontfix_reconcile_self_loop_refused(tmp_path):
+def test_status_wontfix_reconcile_self_loop_refused(tmp_path: Path) -> None:
     # wontfix -> wontfix fabricates history rather than correcting
     # drift — refused even when the upstream reason is NOT_PLANNED.
     path = make_shadow(tmp_path, 1, status="wontfix", fm_extra=closed_upstream_extra("NOT_PLANNED"))
@@ -1313,7 +1403,9 @@ def test_status_wontfix_reconcile_self_loop_refused(tmp_path):
     assert path.read_text() == before
 
 
-def test_check_closed_upstream_reasonless_no_none_render(tmp_path, capsys):
+def test_check_closed_upstream_reasonless_no_none_render(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # An upstream close carrying no stateReason must not render a bare
     # "(None)" — the warn names the missing reason instead.
     make_shadow(
@@ -1328,7 +1420,9 @@ def test_check_closed_upstream_reasonless_no_none_render(tmp_path, capsys):
     assert "status 1 closed" in out
 
 
-def test_check_open_upstream_never_warns(tmp_path, capsys):
+def test_check_open_upstream_never_warns(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # The rule keys on upstream_state: closed — an open-upstream file
     # with the same maintainer status emits nothing.
     make_shadow(tmp_path, 1, status="in_progress", body_text=PRD_BODY)
@@ -1339,7 +1433,9 @@ def test_check_open_upstream_never_warns(tmp_path, capsys):
     assert "WARN" not in out
 
 
-def test_check_unknown_status_errors_not_warns(tmp_path, capsys):
+def test_check_unknown_status_errors_not_warns(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # An unknown status is already a lint_shadow ERROR — the WARN rule
     # must not double-report it, and WARN lines still precede ERRORs.
     make_shadow(tmp_path, 1, status="bogus", fm_extra=closed_upstream_extra())
@@ -1361,7 +1457,7 @@ def test_check_unknown_status_errors_not_warns(tmp_path, capsys):
 # --- triage.residual — the carry-over ledger entries --------------------
 
 
-def test_check_residual_must_be_list(tmp_path, capsys):
+def test_check_residual_must_be_list(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     # `residual` is a list of {what, why, resumes_in} mappings — a scalar
     # or a bare mapping is malformed and must error, not pass silently.
     make_shadow(
@@ -1379,7 +1475,9 @@ def test_check_residual_must_be_list(tmp_path, capsys):
     assert out.count("triage.residual must be a list") == 2
 
 
-def test_check_residual_entry_requires_all_keys(tmp_path, capsys):
+def test_check_residual_entry_requires_all_keys(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # One error per malformed entry — empty strings count as missing, and
     # a non-mapping entry errors instead of crashing on .get().
     make_shadow(
@@ -1402,7 +1500,9 @@ def test_check_residual_entry_requires_all_keys(tmp_path, capsys):
     assert out.count("triage.residual") == 3
 
 
-def test_check_residual_wellformed_lints_clean(tmp_path, capsys):
+def test_check_residual_wellformed_lints_clean(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # A well-formed residual list is opt-in extra metadata — it must not
     # trip any lint rule, on an otherwise-clean file.
     make_shadow(
@@ -1426,7 +1526,9 @@ def test_check_residual_wellformed_lints_clean(tmp_path, capsys):
     assert "check: clean" in capsys.readouterr().out
 
 
-def test_check_residual_survives_closed_upstream(tmp_path, capsys):
+def test_check_residual_survives_closed_upstream(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # Residual shape is checked regardless of the verdict gate — a
     # malformed entry on a closed-upstream file still errors even though
     # that file is exempt from verdict coverage.
@@ -1441,7 +1543,7 @@ def test_check_residual_survives_closed_upstream(tmp_path, capsys):
     assert "triage.residual" in capsys.readouterr().out
 
 
-def test_build_frontmatter_carries_triage_residual():
+def test_build_frontmatter_carries_triage_residual() -> None:
     # `residual` nests inside `triage:` on purpose: the carry-over tuple
     # already copies `triage` wholesale, so the ledger survives a re-sync
     # with no carry-tuple change — this is the property the design
@@ -1464,11 +1566,13 @@ def test_build_frontmatter_carries_triage_residual():
 # --------------------------------------------------------------------------
 
 
-def fixture_issue(name, number):
+def fixture_issue(name: str, number: int) -> dict[str, Any]:
     return next(r for r in load_fixture(name) if r["number"] == number)
 
 
-def test_resync_updates_upstream_preserves_maintainer(tmp_path, monkeypatch):
+def test_resync_updates_upstream_preserves_maintainer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     issues = load_fixture("gh_issue_list_all.json")
     run_sync(tmp_path, monkeypatch, issues, extra_args=["--no-digest"])
     path = tmp_path / "ISSUE-549.md"
@@ -1500,7 +1604,8 @@ def test_resync_updates_upstream_preserves_maintainer(tmp_path, monkeypatch):
     assert fm["scenario_rows"] == ["alpha scenario"]
     assert fm["verification"]["command"] == "./gradlew dashboard"
     events = [h["event"] for h in fm["history"]]
-    assert "imported" in events and "re-synced" in events
+    assert "imported" in events
+    assert "re-synced" in events
     for section, marker in (
         ("Triage Notes", "my root-cause theory"),
         ("Requirements", "- fix it"),
@@ -1510,7 +1615,7 @@ def test_resync_updates_upstream_preserves_maintainer(tmp_path, monkeypatch):
         assert marker in upstream[section]
 
 
-def test_resync_preserves_triage(tmp_path, monkeypatch):
+def test_resync_preserves_triage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # A recorded verdict must survive re-sync verbatim — `triage` sits in
     # the carry-over tuple alongside the other maintainer-owned fields.
     issues = load_fixture("gh_issue_list_all.json")
@@ -1535,7 +1640,9 @@ def test_resync_preserves_triage(tmp_path, monkeypatch):
     assert fm2["triage"] == fm["triage"]
 
 
-def test_resync_state_reason_suggestions(tmp_path, monkeypatch, capsys):
+def test_resync_state_reason_suggestions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     # NOT_PLANNED -> suggest wontfix + history marker.
     np_issue = fixture_issue("gh_issue_list_all.json", 99996)
     run_sync(tmp_path, monkeypatch, [np_issue], extra_args=["--no-digest"])
@@ -1560,7 +1667,8 @@ def test_resync_state_reason_suggestions(tmp_path, monkeypatch, capsys):
     assert "status: closed -> reopened (upstream)" in [h["event"] for h in fm["history"]]
 
 
-def test_resync_upstream_closed_dedup(tmp_path, monkeypatch, capsys):
+@pytest.mark.usefixtures("capsys")
+def test_resync_upstream_closed_dedup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # While the issue stays closed upstream, re-syncs must not pile up
     # duplicate upstream-closed history events.
     np_issue = fixture_issue("gh_issue_list_all.json", 99996)
@@ -1572,7 +1680,12 @@ def test_resync_upstream_closed_dedup(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("history", [None, 5, "imported", ["imported"]])
-def test_resync_normalizes_malformed_history(tmp_path, monkeypatch, capsys, history):
+def test_resync_normalizes_malformed_history(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    history: object,
+) -> None:
     # history is untrusted frontmatter — a null/scalar/string value
     # must normalize to a fresh event log on re-sync, never crash the
     # closure signal mid-batch or carry per-character junk forward.
@@ -1587,7 +1700,9 @@ def test_resync_normalizes_malformed_history(tmp_path, monkeypatch, capsys, hist
     assert "upstream-closed: NOT_PLANNED" in events
 
 
-def test_resync_title_with_triple_dash_preserves_maintainer(tmp_path, monkeypatch):
+def test_resync_title_with_triple_dash_preserves_maintainer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # yaml.safe_dump emits a scalar containing "---" unquoted; the
     # frontmatter split must be line-anchored or maintainer state is
     # silently destroyed on re-sync.
@@ -1606,7 +1721,9 @@ def test_resync_title_with_triple_dash_preserves_maintainer(tmp_path, monkeypatc
     assert fm["phase"] == "phases/x"
 
 
-def test_resync_corrupt_frontmatter_preserves_body(tmp_path, monkeypatch):
+def test_resync_corrupt_frontmatter_preserves_body(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # Unparseable frontmatter is not a license to drop maintainer work —
     # load_shadow still recovers the body, so re-sync must carry its
     # maintainer sections over instead of re-stamping empty templates.
@@ -1624,7 +1741,7 @@ def test_resync_corrupt_frontmatter_preserves_body(tmp_path, monkeypatch):
     assert "keep this requirement" in sections["Requirements"]
 
 
-def test_status_note_with_triple_dash_roundtrips(tmp_path):
+def test_status_note_with_triple_dash_roundtrips(tmp_path: Path) -> None:
     # A "---" inside a --note lands in the history event string; the file
     # must stay readable afterwards.
     path = make_shadow(tmp_path, 20, status="reported")
@@ -1635,7 +1752,7 @@ def test_status_note_with_triple_dash_roundtrips(tmp_path):
     assert fm["history"][-1]["event"].endswith("check --- ok")
 
 
-def test_upstream_forged_heading_demoted(tmp_path, monkeypatch):
+def test_upstream_forged_heading_demoted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # A `## ` line inside upstream text must not mint a maintainer
     # section — it is demoted to `### ` when rendered.
     issue = dict(fixture_issue("gh_issue_list_all.json", 549))
@@ -1649,7 +1766,7 @@ def test_upstream_forged_heading_demoted(tmp_path, monkeypatch):
     assert "forged requirement" not in sections["Requirements"]
 
 
-def test_maintainer_sections_fence_aware():
+def test_maintainer_sections_fence_aware() -> None:
     # A fenced `## ` line inside a maintainer section is body text, not
     # a heading — the previous naive split cut "Triage Notes" at that
     # line and the canonical-order scan dropped the orphaned tail, so a
@@ -1669,7 +1786,9 @@ def test_maintainer_sections_fence_aware():
     assert "Not A Heading" not in sections
 
 
-def test_existing_forged_section_not_harvested(tmp_path, monkeypatch):
+def test_existing_forged_section_not_harvested(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # Legacy file: forged `## Requirements` inside the comments region
     # with the real maintainer section deleted.  Re-sync must fall back
     # to the template, not adopt the forged text.
@@ -1703,7 +1822,7 @@ def test_existing_forged_section_not_harvested(tmp_path, monkeypatch):
     assert "forged requirement" not in sections["Requirements"]
 
 
-def test_verify_command_with_triple_dash_roundtrips(tmp_path):
+def test_verify_command_with_triple_dash_roundtrips(tmp_path: Path) -> None:
     # record_verification re-reads the file after transition_status; a
     # "---" in --command must not corrupt the frontmatter mid-write.
     make_shadow(tmp_path, 30, status="fixed", fm_extra={"scenario_rows": ["alpha scenario"]})
@@ -1715,7 +1834,7 @@ def test_verify_command_with_triple_dash_roundtrips(tmp_path):
     assert fm["verification"]["command"] == "run --- replay"
 
 
-def test_digest_sentinel_replace(tmp_path):
+def test_digest_sentinel_replace(tmp_path: Path) -> None:
     state = tmp_path / "STATE.md"
     state.write_text(
         "---\nkey: value\n---\n\n## Hand Written\n\nkeep me\n\n"
@@ -1736,7 +1855,7 @@ def test_digest_sentinel_replace(tmp_path):
     assert "two" not in text
 
 
-def test_digest_appends_section_when_missing(tmp_path):
+def test_digest_appends_section_when_missing(tmp_path: Path) -> None:
     state = tmp_path / "STATE.md"
     state.write_text("# Existing state\n")
     files = [(3, {"upstream_state": "open", "title": "three", "status": "reported", "phase": None})]
@@ -1748,7 +1867,9 @@ def test_digest_appends_section_when_missing(tmp_path):
     assert "Skretzo/shortest-path#3" in text
 
 
-def test_digest_malformed_sentinel_order_no_crash(tmp_path, capsys):
+def test_digest_malformed_sentinel_order_no_crash(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # END before START must not crash the unpack — the write is skipped
     # with a warning instead of appending a second digest block.
     state = tmp_path / "STATE.md"
@@ -1760,13 +1881,15 @@ def test_digest_malformed_sentinel_order_no_crash(tmp_path, capsys):
     assert "malformed" in capsys.readouterr().err
 
 
-def test_digest_skips_when_state_file_absent(tmp_path, monkeypatch):
+def test_digest_skips_when_state_file_absent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     out = tmp_path / "issues"
     run_sync(out, monkeypatch, [fixture_issue("gh_issue_list_all.json", 549)])
     assert not (tmp_path / "STATE.md").exists()
 
 
-def test_digest_sanitizes_hostile_title(tmp_path):
+def test_digest_sanitizes_hostile_title(tmp_path: Path) -> None:
     # A title carrying newlines, pipes, or a forged digest sentinel must
     # not break the bounded region or shift the table's columns.
     state = tmp_path / "STATE.md"
@@ -1788,13 +1911,13 @@ def test_digest_sanitizes_hostile_title(tmp_path):
     # stripped from the title before interpolation.
     assert text.count("<!-- issues:digest:start -->") == 1
     assert text.count("<!-- issues:digest:end -->") == 1
-    row = next(l for l in text.splitlines() if "Skretzo/shortest-path#1" in l)
+    row = next(line for line in text.splitlines() if "Skretzo/shortest-path#1" in line)
     assert "\\|" in row  # pipe escaped, columns intact
     assert "injected" in row  # newline collapsed, not line-injected
     assert "UNTRUSTED external content" in text
 
 
-def test_digest_sanitizes_hostile_verdict(tmp_path):
+def test_digest_sanitizes_hostile_verdict(tmp_path: Path) -> None:
     # The verdict cell lands inside the same sentinel-bounded region as
     # the title — a forged digest sentinel, a newline, or a pipe in a
     # free-form verdict must not corrupt the region or shift columns.
@@ -1838,9 +1961,9 @@ def test_digest_sanitizes_hostile_verdict(tmp_path):
     # verdict was stripped before interpolation.
     assert text.count("<!-- issues:digest:start -->") == 1
     assert text.count("<!-- issues:digest:end -->") == 1
-    row1 = next(l for l in text.splitlines() if "#1" in l)
-    row2 = next(l for l in text.splitlines() if "#2" in l)
-    row3 = next(l for l in text.splitlines() if "#3" in l)
+    row1 = next(line for line in text.splitlines() if "#1" in line)
+    row2 = next(line for line in text.splitlines() if "#2" in line)
+    row3 = next(line for line in text.splitlines() if "#3" in line)
     assert "x  y" in row1  # sentinel stripped, newline collapsed
     assert "a\\|b" in row2  # pipe escaped, columns intact
     assert "'fixed'" in row3  # unhashable verdict renders as data
@@ -1852,7 +1975,7 @@ def test_digest_sanitizes_hostile_verdict(tmp_path):
     assert text.count("Skretzo/shortest-path#1") == 1
 
 
-def test_digest_sanitizes_hostile_status_and_phase(tmp_path):
+def test_digest_sanitizes_hostile_status_and_phase(tmp_path: Path) -> None:
     # status/phase are frontmatter cells in the same bounded region —
     # a forged digest sentinel or a newline in either must not split
     # the region, and a pipe must not shift the table's columns.
@@ -1873,12 +1996,12 @@ def test_digest_sanitizes_hostile_status_and_phase(tmp_path):
     text = state.read_text()
     assert text.count("<!-- issues:digest:start -->") == 1
     assert text.count("<!-- issues:digest:end -->") == 1
-    row = next(l for l in text.splitlines() if "Skretzo/shortest-path#1" in l)
+    row = next(line for line in text.splitlines() if "Skretzo/shortest-path#1" in line)
     assert "p\\|2" in row  # pipe escaped, columns intact
     assert "issues:digest:end" not in row.split("#1", 1)[1]
 
 
-def test_list_collapses_newline_verdict(tmp_path, capsys):
+def test_list_collapses_newline_verdict(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     # `list` prints one row per issue — a newline inside a free-form
     # verdict must be collapsed, not written through verbatim.
     make_shadow(
@@ -1886,11 +2009,11 @@ def test_list_collapses_newline_verdict(tmp_path, capsys):
     )
     rc = ii.main(["list", "--output-dir", str(tmp_path)])
     assert rc == 0
-    row = next(l for l in capsys.readouterr().out.splitlines() if "ISSUE-70" in l)
+    row = next(line for line in capsys.readouterr().out.splitlines() if "ISSUE-70" in line)
     assert "a b\\|c" in row
 
 
-def test_digest_lists_only_upstream_open(tmp_path):
+def test_digest_lists_only_upstream_open(tmp_path: Path) -> None:
     state = tmp_path / "STATE.md"
     state.write_text("")
     files = [
@@ -1903,13 +2026,15 @@ def test_digest_lists_only_upstream_open(tmp_path):
     ]
     ii.update_state_digest(state, files)
     text = state.read_text()
-    assert "#1" in text and "#3" in text
-    assert "#2" not in text and "closed one" not in text
+    assert "#1" in text
+    assert "#3" in text
+    assert "#2" not in text
+    assert "closed one" not in text
     assert text.index("#1") < text.index("#3")  # sorted by issue number
     assert "phases/x" in text
 
 
-def test_digest_includes_verdict_column(tmp_path):
+def test_digest_includes_verdict_column(tmp_path: Path) -> None:
     # The digest gains a trailing Verdict column: a verdicted file shows
     # the enum token, a verdictless one the "-" placeholder — including
     # when the triage key is absent or malformed.
@@ -1941,15 +2066,17 @@ def test_digest_includes_verdict_column(tmp_path):
     ii.update_state_digest(state, files)
     text = state.read_text()
     assert "| Verdict |" in text
-    row1 = next(l for l in text.splitlines() if "#1" in l)
-    row2 = next(l for l in text.splitlines() if "#2" in l)
-    row3 = next(l for l in text.splitlines() if "#3" in l)
+    row1 = next(line for line in text.splitlines() if "#1" in line)
+    row2 = next(line for line in text.splitlines() if "#2" in line)
+    row3 = next(line for line in text.splitlines() if "#3" in line)
     assert row1.rstrip().endswith("| data-gap |")
     assert row2.rstrip().endswith("| - |")
     assert row3.rstrip().endswith("| - |")
 
 
-def test_sync_writes_digest_to_derived_state_file(tmp_path, monkeypatch):
+def test_sync_writes_digest_to_derived_state_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     out = tmp_path / "issues"
     state = tmp_path / "STATE.md"
     state.write_text("# State\n")
@@ -1971,14 +2098,15 @@ def test_sync_writes_digest_to_derived_state_file(tmp_path, monkeypatch):
 
 
 def make_report(
-    tmp_path,
-    name="alpha scenario",
-    reached=True,
-    assertion_passed=True,
-    assertion_message=None,
-    expected_reachable=None,
-    filename="report.json",
-):
+    tmp_path: Path,
+    name: str = "alpha scenario",
+    *,
+    reached: bool = True,
+    assertion_passed: bool = True,
+    assertion_message: str | None = None,
+    expected_reachable: bool | None = None,
+    filename: str = "report.json",
+) -> Path:
     """Write a report.json in the DashboardBundlePublisher shape."""
     report = json.loads((FIXTURES / "report.json").read_text())
     run = report["runs"][0]
@@ -1996,11 +2124,11 @@ def make_report(
     return path
 
 
-def run_verify(tmp_path, issue, *argv):
+def run_verify(tmp_path: Path, issue: int, *argv: str) -> int:
     return ii.main(["verify", "--output-dir", str(tmp_path), str(issue), *argv])
 
 
-def test_verification_records_report_evidence(tmp_path):
+def test_verification_records_report_evidence(tmp_path: Path) -> None:
     make_shadow(tmp_path, 1, status="fixed", fm_extra={"scenario_rows": ["alpha scenario"]})
     report = make_report(tmp_path)
     rc = run_verify(
@@ -2031,7 +2159,9 @@ def test_verification_records_report_evidence(tmp_path):
     assert fm["history"][-1]["event"] == "status: fixed -> verified"
 
 
-def test_verification_rejects_unreached_run(tmp_path, capsys):
+def test_verification_rejects_unreached_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     path = make_shadow(tmp_path, 2, status="fixed", fm_extra={"scenario_rows": ["alpha scenario"]})
     before = path.read_text()
     report = make_report(tmp_path, reached=False)
@@ -2041,7 +2171,9 @@ def test_verification_rejects_unreached_run(tmp_path, capsys):
     assert path.read_text() == before
 
 
-def test_verification_rejects_assertion_failure(tmp_path, capsys):
+def test_verification_rejects_assertion_failure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     path = make_shadow(tmp_path, 3, status="fixed", fm_extra={"scenario_rows": ["alpha scenario"]})
     before = path.read_text()
     report = make_report(tmp_path, assertion_passed=False, assertion_message="expected 12, got 20")
@@ -2051,7 +2183,9 @@ def test_verification_rejects_assertion_failure(tmp_path, capsys):
     assert path.read_text() == before
 
 
-def test_verification_rejects_missing_row_name(tmp_path, capsys):
+def test_verification_rejects_missing_row_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     path = make_shadow(
         tmp_path, 4, status="fixed", fm_extra={"scenario_rows": ["alpha scenario", "beta scenario"]}
     )
@@ -2063,7 +2197,9 @@ def test_verification_rejects_missing_row_name(tmp_path, capsys):
     assert path.read_text() == before
 
 
-def test_verification_requires_rows_unless_manual(tmp_path, capsys):
+def test_verification_requires_rows_unless_manual(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     make_shadow(tmp_path, 5, status="fixed")  # empty scenario_rows
     report = make_report(tmp_path)
     rc = run_verify(tmp_path, 5, "--command", "cmd", "--report", str(report))
@@ -2071,7 +2207,7 @@ def test_verification_requires_rows_unless_manual(tmp_path, capsys):
     assert capsys.readouterr().err
 
 
-def test_verification_manual_path(tmp_path):
+def test_verification_manual_path(tmp_path: Path) -> None:
     # The dashboard cannot express every game state — --manual records the
     # escape path with the evidence ref stored in `report`.
     make_shadow(tmp_path, 6, status="fixed")
@@ -2092,7 +2228,9 @@ def test_verification_manual_path(tmp_path):
     assert fm["status"] == "verified"
 
 
-def test_verification_manual_requires_evidence(tmp_path, capsys):
+def test_verification_manual_requires_evidence(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     path = make_shadow(tmp_path, 12, status="fixed")
     before = path.read_text()
     rc = run_verify(tmp_path, 12, "--command", "cmd", "--manual")
@@ -2101,7 +2239,9 @@ def test_verification_manual_requires_evidence(tmp_path, capsys):
     assert path.read_text() == before
 
 
-def test_verification_evidence_requires_manual(tmp_path, capsys):
+def test_verification_evidence_requires_manual(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # --evidence is only consumed by the manual branch — without
     # --manual it is silently ignored, so the combination is refused
     # with a named error instead of falling into "--report required".
@@ -2110,11 +2250,12 @@ def test_verification_evidence_requires_manual(tmp_path, capsys):
     rc = run_verify(tmp_path, 14, "--command", "cmd", "--evidence", "junit: DashboardTest#testFoo")
     assert rc != 0
     err = capsys.readouterr().err
-    assert "--evidence" in err and "--manual" in err
+    assert "--evidence" in err
+    assert "--manual" in err
     assert path.read_text() == before
 
 
-def test_verification_only_from_fixed_states(tmp_path):
+def test_verification_only_from_fixed_states(tmp_path: Path) -> None:
     path = make_shadow(
         tmp_path, 7, status="reported", fm_extra={"scenario_rows": ["alpha scenario"]}
     )
@@ -2126,7 +2267,9 @@ def test_verification_only_from_fixed_states(tmp_path):
 
 
 @pytest.mark.parametrize("rows", [5, "alpha scenario"])
-def test_verification_non_list_scenario_rows_no_crash(tmp_path, capsys, rows):
+def test_verification_non_list_scenario_rows_no_crash(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], rows: object
+) -> None:
     # scenario_rows is untrusted frontmatter — a scalar must not
     # TypeError inside list() and a string must not iterate
     # per-character; both degrade to the named no-rows error.
@@ -2137,7 +2280,7 @@ def test_verification_non_list_scenario_rows_no_crash(tmp_path, capsys, rows):
     assert "no scenario_rows" in capsys.readouterr().err
 
 
-def test_verification_from_in_progress_and_reopened(tmp_path):
+def test_verification_from_in_progress_and_reopened(tmp_path: Path) -> None:
     for n, status in ((8, "in_progress"), (9, "reopened")):
         make_shadow(tmp_path, n, status=status, fm_extra={"scenario_rows": ["alpha scenario"]})
         report = make_report(tmp_path, filename=f"report{n}.json")
@@ -2147,7 +2290,7 @@ def test_verification_from_in_progress_and_reopened(tmp_path):
         assert fm["status"] == "verified"
 
 
-def test_verification_accepts_absent_assertion(tmp_path):
+def test_verification_accepts_absent_assertion(tmp_path: Path) -> None:
     # assertionPassed is legitimately absent when no length assertion was
     # configured — only an explicit `false` is a failure.
     make_shadow(tmp_path, 10, status="fixed", fm_extra={"scenario_rows": ["alpha scenario"]})
@@ -2159,7 +2302,7 @@ def test_verification_accepts_absent_assertion(tmp_path):
     assert rc == 0
 
 
-def test_verification_dataset_rows_override(tmp_path):
+def test_verification_dataset_rows_override(tmp_path: Path) -> None:
     # --dataset-rows overrides (and is written into) scenario_rows.
     make_shadow(tmp_path, 11, status="fixed")
     report = make_report(tmp_path)
@@ -2179,7 +2322,7 @@ def test_verification_dataset_rows_override(tmp_path):
     assert fm["verification"]["dataset_rows"] == ["alpha scenario"]
 
 
-def test_verification_accepts_green_tripwire_run(tmp_path):
+def test_verification_accepts_green_tripwire_run(tmp_path: Path) -> None:
     # An expect_reachable=false row is green when the run stayed
     # unreachable with no failed assertion — the defect-tripwire shape
     # real reports emit (reached=false, expectedReachable=false,
@@ -2193,7 +2336,9 @@ def test_verification_accepts_green_tripwire_run(tmp_path):
     assert fm["verification"]["dataset_rows"] == ["alpha scenario"]
 
 
-def test_verification_rejects_reached_tripwire_run(tmp_path, capsys):
+def test_verification_rejects_reached_tripwire_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # A tripwire row that now reaches means the guard broke — a polarity
     # violation, not a green run.
     path = make_shadow(tmp_path, 14, status="fixed", fm_extra={"scenario_rows": ["alpha scenario"]})
@@ -2207,7 +2352,9 @@ def test_verification_rejects_reached_tripwire_run(tmp_path, capsys):
     assert path.read_text() == before
 
 
-def test_verification_rejects_tripwire_assertion_failure(tmp_path, capsys):
+def test_verification_rejects_tripwire_assertion_failure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # assertionPassed: false fails on either polarity — an
     # expected-unreachable row with a failed assertion still rejects.
     path = make_shadow(tmp_path, 15, status="fixed", fm_extra={"scenario_rows": ["alpha scenario"]})
@@ -2231,7 +2378,7 @@ def test_verification_rejects_tripwire_assertion_failure(tmp_path, capsys):
 # --------------------------------------------------------------------------
 
 
-def test_check_accepts_all_six_verdicts(tmp_path, capsys):
+def test_check_accepts_all_six_verdicts(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     # Every member of the six-way enum must be able to lint clean when its
     # companions are populated — the ratchet is coverage, not a whitelist
     # of the easy verdicts.
@@ -2259,7 +2406,9 @@ def test_check_accepts_all_six_verdicts(tmp_path, capsys):
     assert "check: clean" in capsys.readouterr().out
 
 
-def test_check_verdict_is_case_sensitive(tmp_path, capsys):
+def test_check_verdict_is_case_sensitive(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # The enum is a lowercase vocabulary — a capitalized verdict is an
     # unknown token and fails coverage rather than silently matching.
     make_shadow(tmp_path, 86, status="reported", fm_extra={"triage": triage_block(verdict="Fixed")})
@@ -2267,7 +2416,9 @@ def test_check_verdict_is_case_sensitive(tmp_path, capsys):
     assert "lacks a valid triage.verdict" in capsys.readouterr().out
 
 
-def test_check_upstream_state_gating_is_case_insensitive(tmp_path, capsys):
+def test_check_upstream_state_gating_is_case_insensitive(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # The verdict gate compares upstream_state case-insensitively: a
     # hand-edited "Open" must still trigger coverage, while a "CLOSED"
     # file stays exempt from it.
@@ -2280,11 +2431,14 @@ def test_check_upstream_state_gating_is_case_insensitive(tmp_path, capsys):
     rc = run_check(tmp_path)
     assert rc != 0
     out = capsys.readouterr().out
-    assert "ISSUE-87.md" in out and "lacks a valid triage.verdict" in out
+    assert "ISSUE-87.md" in out
+    assert "lacks a valid triage.verdict" in out
     assert "ISSUE-88.md" not in out
 
 
-def test_check_non_dict_evidence_requires_pin_sha(tmp_path, capsys):
+def test_check_non_dict_evidence_requires_pin_sha(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # A malformed evidence block degrades to the pin_sha error, never a
     # crash — shadow frontmatter is not a trusted schema.
     make_shadow(
@@ -2295,7 +2449,7 @@ def test_check_non_dict_evidence_requires_pin_sha(tmp_path, capsys):
     assert "pin_sha" in capsys.readouterr().out
 
 
-def test_resync_refreshes_fix_candidates(tmp_path, monkeypatch):
+def test_resync_refreshes_fix_candidates(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # fix_candidates is upstream-owned: a re-sync rebuilds it from the
     # latest fetch (new candidates appear, stale ones drop) while
     # maintainer-owned triage carries over untouched.
@@ -2317,7 +2471,7 @@ def test_resync_refreshes_fix_candidates(tmp_path, monkeypatch):
             "link": "confirmed",
         }
     ]
-    monkeypatch.setattr(ii, "fetch_fix_candidates", lambda *a, **k: {549: new_candidates})
+    monkeypatch.setattr(ii, "fetch_fix_candidates", lambda *_a, **_k: {549: new_candidates})
     changed = dict(fixture_issue("gh_issue_list_all.json", 549))
     changed["title"] = "Retitled upstream report"
     run_sync(tmp_path, monkeypatch, [changed], extra_args=["--no-digest"])
@@ -2326,7 +2480,9 @@ def test_resync_refreshes_fix_candidates(tmp_path, monkeypatch):
     assert fm2["triage"]["verdict"] == "plugin-bug"
 
 
-def test_fix_candidate_reference_without_repo_data_not_confirmed(tmp_path, monkeypatch):
+def test_fix_candidate_reference_without_repo_data_not_confirmed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # closingIssuesReferences only earns "confirmed" when the reference
     # resolves into the upstream repo itself — entries with missing
     # repository data, a foreign owner, or a foreign repo name are
@@ -2354,12 +2510,14 @@ def test_fix_candidate_reference_without_repo_data_not_confirmed(tmp_path, monke
             "updatedAt": "2026-01-01T00:00:00Z",
         }
     ]
-    monkeypatch.setattr(ii, "gh_json", lambda args: prs)
+    monkeypatch.setattr(ii, "gh_json", lambda _args: prs)
     out = ii.fetch_fix_candidates()
-    assert 77 not in out and 78 not in out and 79 not in out
+    assert 77 not in out
+    assert 78 not in out
+    assert 79 not in out
 
 
-def test_fix_candidates_missing_number_skipped(tmp_path, monkeypatch):
+def test_fix_candidates_missing_number_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
     # An upstream API payload missing `number`/`url` (or a
     # closingIssuesReferences entry missing `number`) is data from a
     # shape the schema didn't promise — degrade by skipping, never
@@ -2382,12 +2540,14 @@ def test_fix_candidates_missing_number_skipped(tmp_path, monkeypatch):
             "updatedAt": "2026-01-01T00:00:00Z",
         }
     ]
-    monkeypatch.setattr(ii, "gh_json", lambda args: prs)
+    monkeypatch.setattr(ii, "gh_json", lambda _args: prs)
     out = ii.fetch_fix_candidates()
     assert 504 not in out
 
 
-def test_resync_closed_with_unmapped_reason_stays_silent(tmp_path, monkeypatch, capsys):
+def test_resync_closed_with_unmapped_reason_stays_silent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     # The closure-signal mapping is deliberately conservative: a closed
     # upstream issue whose stateReason is neither NOT_PLANNED nor
     # COMPLETED produces no suggestion and no history event.
@@ -2405,17 +2565,19 @@ def test_resync_closed_with_unmapped_reason_stays_silent(tmp_path, monkeypatch, 
     assert not any(e.startswith("upstream-closed") for e in events)
 
 
-def test_list_status_filter(tmp_path, capsys):
+def test_list_status_filter(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     make_shadow(tmp_path, 33, status="reported")
     make_shadow(tmp_path, 34, status="triaged", body_text=PRD_BODY)
     rc = ii.main(["list", "--output-dir", str(tmp_path), "--status", "triaged"])
     assert rc == 0
-    lines = [l for l in capsys.readouterr().out.splitlines() if l.strip()]
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.strip()]
     assert len(lines) == 1
     assert lines[0].startswith("ISSUE-34")
 
 
-def test_list_skips_unparseable_frontmatter(tmp_path, capsys):
+def test_list_skips_unparseable_frontmatter(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # A shadow file whose frontmatter cannot be parsed is omitted from
     # the listing rather than crashing it — `check` is the tool that
     # reports malformed files.
@@ -2423,11 +2585,13 @@ def test_list_skips_unparseable_frontmatter(tmp_path, capsys):
     (tmp_path / "ISSUE-36.md").write_text("---\nbad: [unclosed\n---\nbody\n")
     rc = ii.main(["list", "--output-dir", str(tmp_path)])
     assert rc == 0
-    lines = [l for l in capsys.readouterr().out.splitlines() if l.strip()]
-    assert [l.split()[0] for l in lines] == ["ISSUE-35"]
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.strip()]
+    assert [line.split()[0] for line in lines] == ["ISSUE-35"]
 
 
-def test_sync_no_digest_leaves_state_file_untouched(tmp_path, monkeypatch):
+def test_sync_no_digest_leaves_state_file_untouched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     state = tmp_path / "STATE.md"
     state.write_text("# keep me\n")
     rc = run_sync(
@@ -2440,7 +2604,7 @@ def test_sync_no_digest_leaves_state_file_untouched(tmp_path, monkeypatch):
     assert state.read_text() == "# keep me\n"
 
 
-def test_sync_state_file_override(tmp_path, monkeypatch):
+def test_sync_state_file_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # --state-file redirects the digest; the default sibling location is
     # left alone.
     default_state = tmp_path / "STATE.md"
@@ -2458,7 +2622,7 @@ def test_sync_state_file_override(tmp_path, monkeypatch):
     assert default_state.read_text() == "# default\n"
 
 
-def test_digest_excludes_missing_upstream_state(tmp_path):
+def test_digest_excludes_missing_upstream_state(tmp_path: Path) -> None:
     # A file that never recorded upstream_state cannot be known-open, so
     # it stays out of the digest — matching the fail-closed lint that
     # flags the same file rather than silently exempting it.
@@ -2474,7 +2638,9 @@ def test_digest_excludes_missing_upstream_state(tmp_path):
     assert "#2" in text
 
 
-def test_verification_rejects_unparseable_report(tmp_path, capsys):
+def test_verification_rejects_unparseable_report(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     path = make_shadow(tmp_path, 21, status="fixed", fm_extra={"scenario_rows": ["alpha scenario"]})
     before = path.read_text()
     report = tmp_path / "report.json"
@@ -2485,13 +2651,15 @@ def test_verification_rejects_unparseable_report(tmp_path, capsys):
     assert path.read_text() == before
 
 
-def test_verification_missing_file(tmp_path, capsys):
+def test_verification_missing_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     rc = run_verify(tmp_path, 99, "--command", "cmd", "--report", "report.json")
     assert rc != 0
     assert "file not found" in capsys.readouterr().err
 
 
-def test_verify_manual_and_report_rejected(tmp_path, capsys):
+def test_verify_manual_and_report_rejected(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # --manual stores its evidence ref in `report`, so combining it with
     # a --report path would silently discard the user's report — the
     # combination is refused with a named error, never ignored.
@@ -2510,11 +2678,14 @@ def test_verify_manual_and_report_rejected(tmp_path, capsys):
     )
     assert rc != 0
     err = capsys.readouterr().err
-    assert "--manual" in err and "--report" in err
+    assert "--manual" in err
+    assert "--report" in err
     assert path.read_text() == before
 
 
-def test_verify_unicode_report_fails_cleanly(tmp_path, capsys):
+def test_verify_unicode_report_fails_cleanly(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # A report file that is not valid UTF-8 raises UnicodeDecodeError on
     # read — it joins the named `cannot parse` family, never a traceback.
     path = make_shadow(tmp_path, 17, status="fixed", fm_extra={"scenario_rows": ["alpha scenario"]})
@@ -2532,11 +2703,11 @@ def test_verify_unicode_report_fails_cleanly(tmp_path, capsys):
 # --------------------------------------------------------------------------
 
 
-def test_gh_run_returns_completed_process(monkeypatch):
+def test_gh_run_returns_completed_process(monkeypatch: pytest.MonkeyPatch) -> None:
     proc = ii.subprocess.CompletedProcess(["gh"], 0, stdout="", stderr="")
     seen = {}
 
-    def fake_run(cmd, **kwargs):
+    def fake_run(cmd: list[str], **kwargs: object) -> ii.subprocess.CompletedProcess[str]:
         seen["cmd"] = cmd
         seen.update(kwargs)
         return proc
@@ -2549,9 +2720,9 @@ def test_gh_run_returns_completed_process(monkeypatch):
     assert seen["text"] is True
 
 
-def test_gh_run_timeout_exits_cleanly(monkeypatch):
-    def fake_run(cmd, **kwargs):
-        raise ii.subprocess.TimeoutExpired(cmd, kwargs.get("timeout"))
+def test_gh_run_timeout_exits_cleanly(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_run(cmd: list[str], *, timeout: float, **_kwargs: object) -> NoReturn:
+        raise ii.subprocess.TimeoutExpired(cmd, timeout)
 
     monkeypatch.setattr(ii.subprocess, "run", fake_run)
     with pytest.raises(SystemExit) as exc:
@@ -2559,8 +2730,8 @@ def test_gh_run_timeout_exits_cleanly(monkeypatch):
     assert "gh issue close" in str(exc.value)
 
 
-def test_gh_run_called_process_error_exits_with_stderr(monkeypatch):
-    def fake_run(cmd, **kwargs):
+def test_gh_run_called_process_error_exits_with_stderr(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_run(cmd: list[str], **_kwargs: object) -> NoReturn:
         raise ii.subprocess.CalledProcessError(2, cmd, stderr="boom details")
 
     monkeypatch.setattr(ii.subprocess, "run", fake_run)
@@ -2569,7 +2740,7 @@ def test_gh_run_called_process_error_exits_with_stderr(monkeypatch):
     assert "boom details" in str(exc.value)
 
 
-def test_gh_timeout_is_systemexit():
+def test_gh_timeout_is_systemexit() -> None:
     # GhTimeout must BE a SystemExit so every existing
     # pytest.raises(SystemExit) fixture still catches it — call sites
     # order `except GhTimeout` (abort) before `except SystemExit`
@@ -2577,8 +2748,8 @@ def test_gh_timeout_is_systemexit():
     assert issubclass(ii.GhTimeout, SystemExit)
 
 
-def test_gh_json_called_process_error_exits_cleanly(monkeypatch):
-    def fake_run(cmd, **kwargs):
+def test_gh_json_called_process_error_exits_cleanly(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_run(cmd: list[str], **_kwargs: object) -> NoReturn:
         raise ii.subprocess.CalledProcessError(2, cmd, stderr="boom details")
 
     monkeypatch.setattr(ii.subprocess, "run", fake_run)
@@ -2587,11 +2758,11 @@ def test_gh_json_called_process_error_exits_cleanly(monkeypatch):
     assert "boom details" in str(exc.value)
 
 
-def test_gh_json_non_json_output_exits_cleanly(monkeypatch):
+def test_gh_json_non_json_output_exits_cleanly(monkeypatch: pytest.MonkeyPatch) -> None:
     class FakeProc:
         stdout = "not json {"
 
-    monkeypatch.setattr(ii.subprocess, "run", lambda cmd, **kwargs: FakeProc())
+    monkeypatch.setattr(ii.subprocess, "run", lambda _cmd, **_kwargs: FakeProc())
     with pytest.raises(SystemExit) as exc:
         ii.gh_json(["issue", "view", "504"])
     assert "non-JSON" in str(exc.value)
@@ -2603,13 +2774,13 @@ def test_gh_json_non_json_output_exits_cleanly(monkeypatch):
 
 
 def fixed_shadow(
-    tmp_path,
-    number=504,
-    fix_pr="https://github.com/Skretzo/shortest-path/pull/539",
-    scenario_rows=None,
-    status="verified",
-):
-    """A close-set shadow: open upstream, verdict fixed, fix_pr set.
+    tmp_path: Path,
+    number: int = 504,
+    fix_pr: str | None = "https://github.com/Skretzo/shortest-path/pull/539",
+    scenario_rows: list[str] | None = None,
+    status: str = "verified",
+) -> Path:
+    """Write a close-set shadow: open upstream, verdict fixed, fix_pr set.
 
     ``status="verified"`` (plus the populated verification block below)
     is what the plan-close eligibility gate checks — the conjunction of
@@ -2637,12 +2808,12 @@ def fixed_shadow(
     )
 
 
-def run_plan_close(tmp_path, *argv):
+def run_plan_close(tmp_path: Path, *argv: str) -> int:
     return ii.main(["plan-close", "--output-dir", str(tmp_path), *argv])
 
 
-def green_report(tmp_path, *names, filename="report.json"):
-    """A bundle report where every named run reached with no failures."""
+def green_report(tmp_path: Path, *names: str, filename: str = "report.json") -> Path:
+    """Write a bundle report where every named run reached with no failures."""
     return make_runs_report(
         tmp_path,
         [{"name": n, "reached": True, "assertionPassed": True} for n in names],
@@ -2650,7 +2821,7 @@ def green_report(tmp_path, *names, filename="report.json"):
     )
 
 
-def replay_entry(issue=504, comment=None):
+def replay_entry(issue: int = 504, comment: str | None = None) -> dict[str, Any]:
     return {
         "issue": issue,
         "kind": "replay",
@@ -2669,13 +2840,13 @@ def replay_entry(issue=504, comment=None):
 
 
 def make_closure_plan(
-    tmp_path,
-    entries,
-    filename="closure-plan.json",
-    command="cmd",
-    report="rep",
-    pin_sha="fixturepin",
-):
+    tmp_path: Path,
+    entries: list[dict[str, Any]],
+    filename: str = "closure-plan.json",
+    command: str | None = "cmd",
+    report: str | None = "rep",
+    pin_sha: str | None = "fixturepin",
+) -> Path:
     plan = {
         "generated_at": "2026-09-28T00:00:00Z",
         "pin_sha": pin_sha,
@@ -2688,11 +2859,11 @@ def make_closure_plan(
     return path
 
 
-def run_close(tmp_path, plan_path, *argv):
+def run_close(tmp_path: Path, plan_path: Path, *argv: str) -> int:
     return ii.main(["close", "--output-dir", str(tmp_path), "--plan", str(plan_path), *argv])
 
 
-def test_plan_close_emits_replay_entry(tmp_path):
+def test_plan_close_emits_replay_entry(tmp_path: Path) -> None:
     fixed_shadow(tmp_path, 504)
     report = green_report(tmp_path, "alpha scenario")
     rc = run_plan_close(tmp_path, "--report", str(report))
@@ -2719,7 +2890,9 @@ def test_plan_close_emits_replay_entry(tmp_path):
     )
 
 
-def test_plan_close_dry_run_writes_nothing(tmp_path, capsys):
+def test_plan_close_dry_run_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     fixed_shadow(tmp_path, 504)
     report = green_report(tmp_path, "alpha scenario")
     rc = run_plan_close(tmp_path, "--report", str(report), "--dry-run")
@@ -2730,7 +2903,9 @@ def test_plan_close_dry_run_writes_nothing(tmp_path, capsys):
     assert "Skretzo/shortest-path#539" in out
 
 
-def test_plan_close_skips_missing_fix_pr(tmp_path, monkeypatch, capsys):
+def test_plan_close_skips_missing_fix_pr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     # verdict fixed but attribution not yet populated — the entry is
     # skipped with the merged-PR candidates listed as a hint, and the
     # empty plan writes nothing.  The eligibility gate already passed
@@ -2753,7 +2928,7 @@ def test_plan_close_skips_missing_fix_pr(tmp_path, monkeypatch, capsys):
             },
         },
     )
-    monkeypatch.setattr(ii, "gh_json", lambda args: load_fixture("gh_pr_list_merged.json"))
+    monkeypatch.setattr(ii, "gh_json", lambda _args: load_fixture("gh_pr_list_merged.json"))
     rc = run_plan_close(tmp_path)
     assert rc != 0
     out = capsys.readouterr().out
@@ -2762,7 +2937,8 @@ def test_plan_close_skips_missing_fix_pr(tmp_path, monkeypatch, capsys):
     assert not (tmp_path / "closure-plan.json").exists()
 
 
-def test_plan_close_skips_non_fixed_and_closed(tmp_path, capsys):
+@pytest.mark.usefixtures("capsys")
+def test_plan_close_skips_non_fixed_and_closed(tmp_path: Path) -> None:
     make_shadow(tmp_path, 1, fm_extra={"triage": triage_block(verdict="data-gap")})
     make_shadow(
         tmp_path,
@@ -2786,7 +2962,7 @@ def test_plan_close_skips_non_fixed_and_closed(tmp_path, capsys):
     assert not (tmp_path / "closure-plan.json").exists()
 
 
-def test_plan_close_explicit_plan_path(tmp_path):
+def test_plan_close_explicit_plan_path(tmp_path: Path) -> None:
     fixed_shadow(tmp_path, 504)
     report = green_report(tmp_path, "alpha scenario")
     plan_path = tmp_path / "nested" / "plan.json"
@@ -2796,10 +2972,12 @@ def test_plan_close_explicit_plan_path(tmp_path):
     assert plan_path.is_file()
 
 
-def test_close_dry_run_never_calls_gh_run(tmp_path, monkeypatch, capsys):
+def test_close_dry_run_never_calls_gh_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     make_shadow(tmp_path, 504)
     plan_path = make_closure_plan(tmp_path, [replay_entry(504)])
-    monkeypatch.setattr(ii, "gh_json", lambda args: {"state": "OPEN", "stateReason": None})
+    monkeypatch.setattr(ii, "gh_json", lambda _args: {"state": "OPEN", "stateReason": None})
     calls = []
     monkeypatch.setattr(ii, "gh_run", lambda args: calls.append(list(args)))
     rc = run_close(tmp_path, plan_path, "--dry-run")
@@ -2813,14 +2991,18 @@ def test_close_dry_run_never_calls_gh_run(tmp_path, monkeypatch, capsys):
     assert fm["verification"]["fix_pr"] is None
 
 
-def test_close_already_closed_completed_writes_back(tmp_path, monkeypatch, capsys):
+def test_close_already_closed_completed_writes_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     # A crash between `gh close` and the shadow write self-heals on
     # re-run: an already-CLOSED+COMPLETED pre-check applies the identical
     # write-back — gh_run is never called, and the reconcile hop
     # legitimizes the bookkeeping correction on the just-written file.
     path = make_shadow(tmp_path, 504)
     plan_path = make_closure_plan(tmp_path, [replay_entry(504)])
-    monkeypatch.setattr(ii, "gh_json", lambda args: load_fixture("gh_issue_view_closed.json"))
+    monkeypatch.setattr(
+        ii, "gh_json", lambda _args: load_fixture_object("gh_issue_view_closed.json")
+    )
     calls = []
     monkeypatch.setattr(ii, "gh_run", lambda args: calls.append(list(args)))
     rc = run_close(tmp_path, plan_path)
@@ -2837,7 +3019,9 @@ def test_close_already_closed_completed_writes_back(tmp_path, monkeypatch, capsy
     assert events.count("status: reported -> closed") == 1
 
 
-def test_close_already_closed_not_planned_flags(tmp_path, monkeypatch, capsys):
+def test_close_already_closed_not_planned_flags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     # An executed-close event can never misrecord a different close
     # reason — a non-COMPLETED already-CLOSED view flags the entry for
     # review and writes nothing.
@@ -2845,7 +3029,7 @@ def test_close_already_closed_not_planned_flags(tmp_path, monkeypatch, capsys):
     before = path.read_text()
     plan_path = make_closure_plan(tmp_path, [replay_entry(504)])
     monkeypatch.setattr(
-        ii, "gh_json", lambda args: {"state": "CLOSED", "stateReason": "NOT_PLANNED"}
+        ii, "gh_json", lambda _args: {"state": "CLOSED", "stateReason": "NOT_PLANNED"}
     )
     calls = []
     monkeypatch.setattr(ii, "gh_run", lambda args: calls.append(list(args)))
@@ -2857,7 +3041,9 @@ def test_close_already_closed_not_planned_flags(tmp_path, monkeypatch, capsys):
     assert path.read_text() == before
 
 
-def test_close_rerun_no_duplicate_events(tmp_path, monkeypatch, capsys):
+def test_close_rerun_no_duplicate_events(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     # A second close run over the same plan appends no duplicate events:
     # the already-CLOSED self-heal re-runs the write-back but history
     # dedupe holds, and the status hop is skipped on an already-terminal
@@ -2867,16 +3053,18 @@ def test_close_rerun_no_duplicate_events(tmp_path, monkeypatch, capsys):
     views = iter(
         [
             {"state": "OPEN", "stateReason": None},
-            dict(load_fixture("gh_issue_view_closed.json")),
+            dict(load_fixture_object("gh_issue_view_closed.json")),
         ]
     )
-    monkeypatch.setattr(ii, "gh_json", lambda args: next(views))
+    monkeypatch.setattr(ii, "gh_json", lambda _args: next(views))
     monkeypatch.setattr(ii, "gh_run", lambda args: ii.subprocess.CompletedProcess(["gh", *args], 0))
     rc = run_close(tmp_path, plan_path)
     assert rc == 0
     # Second run — upstream stays CLOSED+COMPLETED, so the already-
     # CLOSED pre-check re-runs the same write-back idempotently.
-    monkeypatch.setattr(ii, "gh_json", lambda args: load_fixture("gh_issue_view_closed.json"))
+    monkeypatch.setattr(
+        ii, "gh_json", lambda _args: load_fixture_object("gh_issue_view_closed.json")
+    )
     rc = run_close(tmp_path, plan_path)
     assert rc == 0
     assert "ERROR" not in capsys.readouterr().err
@@ -2887,13 +3075,18 @@ def test_close_rerun_no_duplicate_events(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("history", [None, 5, "imported", ["imported"]])
-def test_close_write_back_normalizes_malformed_history(tmp_path, monkeypatch, capsys, history):
+@pytest.mark.usefixtures("capsys")
+def test_close_write_back_normalizes_malformed_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, history: object
+) -> None:
     # The already-CLOSED self-heal write-back must survive malformed
     # history frontmatter — a corrupt file flags as a named ERROR at
     # worst, never an uncaught traceback mid-close-batch.
     path = make_shadow(tmp_path, 504, fm_extra={"history": history})
     plan_path = make_closure_plan(tmp_path, [replay_entry(504)])
-    monkeypatch.setattr(ii, "gh_json", lambda args: load_fixture("gh_issue_view_closed.json"))
+    monkeypatch.setattr(
+        ii, "gh_json", lambda _args: load_fixture_object("gh_issue_view_closed.json")
+    )
     calls = []
     monkeypatch.setattr(ii, "gh_run", lambda args: calls.append(list(args)))
     rc = run_close(tmp_path, plan_path)
@@ -2905,18 +3098,22 @@ def test_close_write_back_normalizes_malformed_history(tmp_path, monkeypatch, ca
     assert "upstream-close: executed (gh)" in events
 
 
-def test_close_write_back_crash_flags_entry_continues(tmp_path, monkeypatch, capsys):
+def test_close_write_back_crash_flags_entry_continues(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     # One corrupt shadow file must never abort a partially-executed
     # batch — the write-back guard flags the entry and the remaining
     # entries still run to completion.
     make_shadow(tmp_path, 504)
     p505 = make_shadow(tmp_path, 505)
     plan_path = make_closure_plan(tmp_path, [replay_entry(504), replay_entry(505)])
-    monkeypatch.setattr(ii, "gh_json", lambda args: load_fixture("gh_issue_view_closed.json"))
+    monkeypatch.setattr(
+        ii, "gh_json", lambda _args: load_fixture_object("gh_issue_view_closed.json")
+    )
     monkeypatch.setattr(ii, "gh_run", lambda args: ii.subprocess.CompletedProcess(["gh", *args], 0))
     real_write_back = ii.write_back_close
 
-    def flaky_write_back(path, entry, plan, now):
+    def flaky_write_back(path: Path, entry: dict[str, Any], plan: dict[str, Any], now: str) -> bool:
         if entry["issue"] == 504:
             raise TypeError("corrupt history")
         return real_write_back(path, entry, plan, now)
@@ -2931,20 +3128,20 @@ def test_close_write_back_crash_flags_entry_continues(tmp_path, monkeypatch, cap
     assert fm["status"] == "closed"
 
 
-def test_close_executes_and_records(tmp_path, monkeypatch):
+def test_close_executes_and_records(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = make_shadow(tmp_path, 504)
     plan_path = make_closure_plan(tmp_path, [replay_entry(504)])
     upstream = {"open": True}
 
-    def fake_gh_json(args):
+    def fake_gh_json(_args: list[str]) -> dict[str, Any]:
         if upstream["open"]:
             upstream["open"] = False
             return {"state": "OPEN", "stateReason": None}
-        return dict(load_fixture("gh_issue_view_closed.json"))
+        return dict(load_fixture_object("gh_issue_view_closed.json"))
 
     gh_run_calls = []
 
-    def fake_gh_run(args):
+    def fake_gh_run(args: list[str]) -> ii.subprocess.CompletedProcess[str]:
         gh_run_calls.append(list(args))
         return ii.subprocess.CompletedProcess(["gh", *args], 0)
 
@@ -2996,7 +3193,9 @@ def test_close_executes_and_records(tmp_path, monkeypatch):
     assert events.count("status: reported -> closed") == 1
 
 
-def test_close_fill_gap_merge_preserves_verification(tmp_path, monkeypatch):
+def test_close_fill_gap_merge_preserves_verification(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # A confirmed close must never overwrite a populated verify-event
     # field — plan/entry values fill ONLY empty slots, so the verify
     # event's audit trail is repudiation-proof.
@@ -3020,10 +3219,10 @@ def test_close_fill_gap_merge_preserves_verification(tmp_path, monkeypatch):
     views = iter(
         [
             {"state": "OPEN", "stateReason": None},
-            dict(load_fixture("gh_issue_view_closed.json")),
+            dict(load_fixture_object("gh_issue_view_closed.json")),
         ]
     )
-    monkeypatch.setattr(ii, "gh_json", lambda args: next(views))
+    monkeypatch.setattr(ii, "gh_json", lambda _args: next(views))
     monkeypatch.setattr(ii, "gh_run", lambda args: ii.subprocess.CompletedProcess(["gh", *args], 0))
     rc = run_close(tmp_path, plan_path)
     assert rc == 0
@@ -3038,7 +3237,7 @@ def test_close_fill_gap_merge_preserves_verification(tmp_path, monkeypatch):
     assert v["verified_at"] == "2026-01-01T00:00:00Z"
 
 
-def test_close_lifecycle_write_back(tmp_path, monkeypatch):
+def test_close_lifecycle_write_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # A confirmed close writes the lifecycle back: the upstream mirror
     # fields and the maintainer status hop through the audited
     # transition path — never a bare fm["status"] assignment.
@@ -3062,10 +3261,10 @@ def test_close_lifecycle_write_back(tmp_path, monkeypatch):
     views = iter(
         [
             {"state": "OPEN", "stateReason": None},
-            dict(load_fixture("gh_issue_view_closed.json")),
+            dict(load_fixture_object("gh_issue_view_closed.json")),
         ]
     )
-    monkeypatch.setattr(ii, "gh_json", lambda args: next(views))
+    monkeypatch.setattr(ii, "gh_json", lambda _args: next(views))
     monkeypatch.setattr(ii, "gh_run", lambda args: ii.subprocess.CompletedProcess(["gh", *args], 0))
     rc = run_close(tmp_path, plan_path)
     assert rc == 0
@@ -3078,21 +3277,23 @@ def test_close_lifecycle_write_back(tmp_path, monkeypatch):
     assert events.count("status: verified -> closed") == 1
 
 
-def test_close_hop_failure_flags_entry(tmp_path, monkeypatch, capsys):
+def test_close_hop_failure_flags_entry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     # The upstream close is real even when the bookkeeping hop fails —
     # flag the entry for review rather than crashing or lying.
-    path = make_shadow(tmp_path, 504)
+    make_shadow(tmp_path, 504)
     plan_path = make_closure_plan(tmp_path, [replay_entry(504)])
     views = iter(
         [
             {"state": "OPEN", "stateReason": None},
-            dict(load_fixture("gh_issue_view_closed.json")),
+            dict(load_fixture_object("gh_issue_view_closed.json")),
         ]
     )
-    monkeypatch.setattr(ii, "gh_json", lambda args: next(views))
+    monkeypatch.setattr(ii, "gh_json", lambda _args: next(views))
     monkeypatch.setattr(ii, "gh_run", lambda args: ii.subprocess.CompletedProcess(["gh", *args], 0))
     monkeypatch.setattr(
-        ii, "transition_status", lambda path, new_status, **kw: (False, "forced fail")
+        ii, "transition_status", lambda _path, _new_status, **_kw: (False, "forced fail")
     )
     rc = run_close(tmp_path, plan_path)
     assert rc != 0
@@ -3100,7 +3301,7 @@ def test_close_hop_failure_flags_entry(tmp_path, monkeypatch, capsys):
     assert "ERROR ISSUE-504" in err
 
 
-def test_status_reconcile_hop_upstream_closed(tmp_path):
+def test_status_reconcile_hop_upstream_closed(tmp_path: Path) -> None:
     # Upstream-closed mirror truth legitimizes the hop from ANY
     # non-closed source status — the file's own upstream_state is the
     # gate, not the TRANSITIONS map.
@@ -3118,7 +3319,7 @@ def test_status_reconcile_hop_upstream_closed(tmp_path):
     assert "status: triaged -> closed" in events
 
 
-def test_status_reconcile_refused_upstream_open(tmp_path):
+def test_status_reconcile_refused_upstream_open(tmp_path: Path) -> None:
     # The map stays strict when the mirror is not closed — the
     # generalized edge cannot silently become a second primary.
     path = make_shadow(tmp_path, 1, status="triaged")
@@ -3128,7 +3329,9 @@ def test_status_reconcile_refused_upstream_open(tmp_path):
     assert path.read_text() == before
 
 
-def test_status_reconcile_refused_self_loop(tmp_path, capsys):
+def test_status_reconcile_refused_self_loop(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # A closed -> closed self-loop fabricates history rather than
     # correcting drift — refused even on upstream-closed files.
     path = make_shadow(
@@ -3144,7 +3347,9 @@ def test_status_reconcile_refused_self_loop(tmp_path, capsys):
     assert path.read_text() == before
 
 
-def test_close_refuses_malformed_plans(tmp_path, monkeypatch, capsys):
+def test_close_refuses_malformed_plans(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     # The plan file is untrusted input: a malformed top level or any
     # malformed entry must fail the run BEFORE a single gh call — one
     # bad entry poisons the whole plan, nothing partial executes.  The
@@ -3206,7 +3411,9 @@ def test_close_refuses_malformed_plans(tmp_path, monkeypatch, capsys):
     assert "ERROR" in capsys.readouterr().err
 
 
-def test_close_empty_plan_is_clean_noop(tmp_path, monkeypatch, capsys):
+def test_close_empty_plan_is_clean_noop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     plan_path = tmp_path / "plan.json"
     plan_path.write_text(json.dumps({"entries": []}))
     calls = []
@@ -3218,7 +3425,9 @@ def test_close_empty_plan_is_clean_noop(tmp_path, monkeypatch, capsys):
     assert "nothing" in capsys.readouterr().out
 
 
-def test_close_flags_unconfirmed_reason(tmp_path, monkeypatch, capsys):
+def test_close_flags_unconfirmed_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     # A bare CLOSED with a non-COMPLETED reason means the close took an
     # unexpected path — flag it for maintainer review and write nothing.
     path = make_shadow(tmp_path, 504)
@@ -3230,7 +3439,7 @@ def test_close_flags_unconfirmed_reason(tmp_path, monkeypatch, capsys):
             {"state": "CLOSED", "stateReason": "NOT_PLANNED"},
         ]
     )
-    monkeypatch.setattr(ii, "gh_json", lambda args: next(views))
+    monkeypatch.setattr(ii, "gh_json", lambda _args: next(views))
     monkeypatch.setattr(ii, "gh_run", lambda args: ii.subprocess.CompletedProcess(["gh", *args], 0))
     rc = run_close(tmp_path, plan_path)
     assert rc != 0
@@ -3239,7 +3448,9 @@ def test_close_flags_unconfirmed_reason(tmp_path, monkeypatch, capsys):
     assert path.read_text() == before
 
 
-def test_close_recheck_failure_continues(tmp_path, monkeypatch, capsys):
+def test_close_recheck_failure_continues(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     # A SystemExit on the pre-close recheck flags ONLY that entry — the
     # read is cheap and doubles as the systemic-outage tripwire, so the
     # batch keeps going to the next entry.
@@ -3249,7 +3460,7 @@ def test_close_recheck_failure_continues(tmp_path, monkeypatch, capsys):
     before505 = p505.read_text()
     plan_path = make_closure_plan(tmp_path, [replay_entry(504), replay_entry(505)])
 
-    def fake_gh_json(args):
+    def fake_gh_json(_args: list[str]) -> NoReturn:
         raise SystemExit("gh issue view failed: boom")
 
     calls = []
@@ -3265,7 +3476,9 @@ def test_close_recheck_failure_continues(tmp_path, monkeypatch, capsys):
     assert p505.read_text() == before505
 
 
-def test_close_write_failure_continues(tmp_path, monkeypatch, capsys):
+def test_close_write_failure_continues(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     # A SystemExit on the `gh issue close` write flags that entry — the
     # close may have landed server-side, so it is fail-closed marked —
     # but the remaining entries are independent and still execute.
@@ -3277,13 +3490,13 @@ def test_close_write_failure_continues(tmp_path, monkeypatch, capsys):
         [
             {"state": "OPEN", "stateReason": None},  # 504 pre-view
             {"state": "OPEN", "stateReason": None},  # 505 pre-view
-            dict(load_fixture("gh_issue_view_closed.json")),  # 505 confirm
+            dict(load_fixture_object("gh_issue_view_closed.json")),  # 505 confirm
         ]
     )
-    monkeypatch.setattr(ii, "gh_json", lambda args: next(views))
+    monkeypatch.setattr(ii, "gh_json", lambda _args: next(views))
     gh_calls = []
 
-    def fake_gh_run(args):
+    def fake_gh_run(args: list[str]) -> ii.subprocess.CompletedProcess[str]:
         gh_calls.append(list(args))
         if len(gh_calls) == 1:
             raise SystemExit("gh issue close failed: boom")
@@ -3300,16 +3513,18 @@ def test_close_write_failure_continues(tmp_path, monkeypatch, capsys):
     assert fm["verification"]["fix_pr"] == replay_entry(505)["fix_pr"]
 
 
-def test_close_confirm_failure_aborts_batch(tmp_path, monkeypatch, capsys):
+def test_close_confirm_failure_aborts_batch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     # A close write that cannot be confirmed means the tool is blind —
     # the batch aborts immediately, remaining entries are never tried.
-    p504 = make_shadow(tmp_path, 504)
+    make_shadow(tmp_path, 504)
     p505 = make_shadow(tmp_path, 505)
     before505 = p505.read_text()
     plan_path = make_closure_plan(tmp_path, [replay_entry(504), replay_entry(505)])
     view_calls = {"n": 0}
 
-    def fake_gh_json(args):
+    def fake_gh_json(_args: list[str]) -> dict[str, Any]:
         view_calls["n"] += 1
         if view_calls["n"] == 1:
             return {"state": "OPEN", "stateReason": None}
@@ -3317,7 +3532,7 @@ def test_close_confirm_failure_aborts_batch(tmp_path, monkeypatch, capsys):
 
     gh_calls = []
 
-    def fake_gh_run(args):
+    def fake_gh_run(args: list[str]) -> ii.subprocess.CompletedProcess[str]:
         gh_calls.append(list(args))
         return ii.subprocess.CompletedProcess(["gh", *args], 0)
 
@@ -3335,7 +3550,9 @@ def test_close_confirm_failure_aborts_batch(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("site", ["view", "close", "confirm"])
-def test_close_timeout_aborts_batch(tmp_path, monkeypatch, capsys, site):
+def test_close_timeout_aborts_batch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], site: str
+) -> None:
     # A gh timeout at ANY call site aborts the batch — a wedged gh means
     # the tool is blind, and mutating while blind is never allowed.
     p504 = make_shadow(tmp_path, 504)
@@ -3345,7 +3562,7 @@ def test_close_timeout_aborts_batch(tmp_path, monkeypatch, capsys, site):
     plan_path = make_closure_plan(tmp_path, [replay_entry(504), replay_entry(505)])
     view_calls = {"n": 0}
 
-    def fake_gh_json(args):
+    def fake_gh_json(_args: list[str]) -> dict[str, Any]:
         view_calls["n"] += 1
         if site == "view":
             raise ii.GhTimeout("gh issue view timed out after 120s")
@@ -3355,7 +3572,7 @@ def test_close_timeout_aborts_batch(tmp_path, monkeypatch, capsys, site):
 
     gh_calls = []
 
-    def fake_gh_run(args):
+    def fake_gh_run(args: list[str]) -> ii.subprocess.CompletedProcess[str]:
         gh_calls.append(list(args))
         if site == "close":
             raise ii.GhTimeout("gh issue close timed out after 120s")
@@ -3377,22 +3594,24 @@ def test_close_timeout_aborts_batch(tmp_path, monkeypatch, capsys, site):
 
 
 # --------------------------------------------------------------------------
-# sweep-report — per-issue verdict × outcome tally over a bundle report
+# sweep-report — per-issue verdict by outcome tally over a bundle report
 # --------------------------------------------------------------------------
 
 
-def make_runs_report(tmp_path, runs, filename="report.json"):
+def make_runs_report(
+    tmp_path: Path, runs: list[dict[str, Any]], filename: str = "report.json"
+) -> Path:
     """Write a report.json carrying the given run records verbatim."""
     path = tmp_path / filename
     path.write_text(json.dumps({"runs": runs}))
     return path
 
 
-def run_sweep_report(tmp_path, report_path, *argv):
+def run_sweep_report(tmp_path: Path, report_path: Path, *argv: str) -> int:
     return ii.main(["sweep-report", "--output-dir", str(tmp_path), str(report_path), *argv])
 
 
-def test_sweep_report_tallies_per_issue(tmp_path, capsys):
+def test_sweep_report_tallies_per_issue(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     make_shadow(
         tmp_path,
         1,
@@ -3422,20 +3641,25 @@ def test_sweep_report_tallies_per_issue(tmp_path, capsys):
     rc = run_sweep_report(tmp_path, report)
     assert rc == 0
     out = capsys.readouterr().out
-    line1 = next(l for l in out.splitlines() if l.startswith("ISSUE-1 "))
+    line1 = next(line for line in out.splitlines() if line.startswith("ISSUE-1 "))
     assert "verdict=fixed" in line1
-    assert "rows=2" in line1 and "green=2" in line1
-    assert "red=0" in line1 and "missing=0" in line1
+    assert "rows=2" in line1
+    assert "green=2" in line1
+    assert "red=0" in line1
+    assert "missing=0" in line1
     assert "GREEN" in line1
-    line2 = next(l for l in out.splitlines() if l.startswith("ISSUE-2 "))
+    line2 = next(line for line in out.splitlines() if line.startswith("ISSUE-2 "))
     assert "verdict=plugin-bug" in line2
-    assert "rows=1" in line2 and "red=1" in line2
+    assert "rows=1" in line2
+    assert "red=1" in line2
     assert "gamma red" in line2  # offending row named inline
     assert "GREEN" not in line2
     assert "issues=2 fully-green=1 has-red=1 has-missing=0" in out
 
 
-def test_sweep_report_missing_run_record(tmp_path, capsys):
+def test_sweep_report_missing_run_record(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # A scenario_rows name with no run in the report surfaces as missing
     # — never silently skipped.
     make_shadow(
@@ -3450,12 +3674,15 @@ def test_sweep_report_missing_run_record(tmp_path, capsys):
     rc = run_sweep_report(tmp_path, report)
     assert rc == 0
     out = capsys.readouterr().out
-    line = next(l for l in out.splitlines() if l.startswith("ISSUE-3 "))
-    assert "missing=1" in line and "staged but absent" in line
+    line = next(line for line in out.splitlines() if line.startswith("ISSUE-3 "))
+    assert "missing=1" in line
+    assert "staged but absent" in line
     assert "has-missing=1" in out
 
 
-def test_sweep_report_rowless_issue_shows_zero_rows(tmp_path, capsys):
+def test_sweep_report_rowless_issue_shows_zero_rows(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # expressible: false files have no rows — the line still prints so
     # the table is a full census, but rows=0 must never read GREEN.
     make_shadow(
@@ -3475,11 +3702,14 @@ def test_sweep_report_rowless_issue_shows_zero_rows(tmp_path, capsys):
     rc = run_sweep_report(tmp_path, report)
     assert rc == 0
     out = capsys.readouterr().out
-    line = next(l for l in out.splitlines() if l.startswith("ISSUE-520 "))
-    assert "rows=0" in line and "GREEN" not in line
+    line = next(line for line in out.splitlines() if line.startswith("ISSUE-520 "))
+    assert "rows=0" in line
+    assert "GREEN" not in line
 
 
-def test_sweep_report_zero_runs_marks_all_missing(tmp_path, capsys):
+def test_sweep_report_zero_runs_marks_all_missing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # A report with zero runs is not a green sweep — every staged row
     # counts as missing.
     make_shadow(
@@ -3494,10 +3724,13 @@ def test_sweep_report_zero_runs_marks_all_missing(tmp_path, capsys):
     rc = run_sweep_report(tmp_path, report)
     assert rc == 0
     out = capsys.readouterr().out
-    assert "missing=1" in out and "has-missing=1" in out
+    assert "missing=1" in out
+    assert "has-missing=1" in out
 
 
-def test_sweep_report_malformed_report_fails(tmp_path, capsys):
+def test_sweep_report_malformed_report_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     make_shadow(tmp_path, 1)
     bad = tmp_path / "report.json"
     bad.write_text("{ not json")
@@ -3505,7 +3738,7 @@ def test_sweep_report_malformed_report_fails(tmp_path, capsys):
     assert "cannot parse" in capsys.readouterr().err
 
 
-def test_sweep_report_sanitizes_verdict(tmp_path, capsys):
+def test_sweep_report_sanitizes_verdict(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     # verdict is hand-editable frontmatter — a newline or pipe in it
     # must collapse into the single ISSUE line, not split the tally
     # across rows or columns.
@@ -3514,12 +3747,13 @@ def test_sweep_report_sanitizes_verdict(tmp_path, capsys):
     rc = run_sweep_report(tmp_path, report)
     assert rc == 0
     out = capsys.readouterr().out
-    line = next(l for l in out.splitlines() if l.startswith("ISSUE-7 "))
+    line = next(line for line in out.splitlines() if line.startswith("ISSUE-7 "))
     assert "verdict=data-gap \\| bogus" in line
-    assert not any(l.startswith("| bogus") for l in out.splitlines())
+    assert not any(line.startswith("| bogus") for line in out.splitlines())
 
 
-def test_sweep_report_writes_nothing(tmp_path, capsys):
+@pytest.mark.usefixtures("capsys")
+def test_sweep_report_writes_nothing(tmp_path: Path) -> None:
     # Read tool: shadow files stay byte-identical.
     path = make_shadow(
         tmp_path,
@@ -3541,7 +3775,9 @@ def test_sweep_report_writes_nothing(tmp_path, capsys):
 # --------------------------------------------------------------------------
 
 
-def test_plan_close_green_gate_skips_red_row(tmp_path, capsys):
+def test_plan_close_green_gate_skips_red_row(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # A red evidence row must never produce a close entry — the green
     # gate is per-row and fail-closed.
     fixed_shadow(tmp_path, 504)
@@ -3557,7 +3793,9 @@ def test_plan_close_green_gate_skips_red_row(tmp_path, capsys):
     assert not (tmp_path / "closure-plan.json").exists()
 
 
-def test_plan_close_green_gate_skips_missing_run(tmp_path, capsys):
+def test_plan_close_green_gate_skips_missing_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # A row name with no run record fails the gate exactly like a red
     # row — silent omission would launder unverified evidence.
     fixed_shadow(tmp_path, 504)
@@ -3569,7 +3807,9 @@ def test_plan_close_green_gate_skips_missing_run(tmp_path, capsys):
     assert "rows not green" in out
 
 
-def test_plan_close_requires_report_for_row_backed(tmp_path, capsys):
+def test_plan_close_requires_report_for_row_backed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # An attributed replay candidate without --report cannot be
     # green-gated, so it is refused rather than emitted unverified.
     fixed_shadow(tmp_path, 504)
@@ -3581,7 +3821,9 @@ def test_plan_close_requires_report_for_row_backed(tmp_path, capsys):
     assert not (tmp_path / "closure-plan.json").exists()
 
 
-def test_plan_close_unparseable_report_fails(tmp_path, capsys):
+def test_plan_close_unparseable_report_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     fixed_shadow(tmp_path, 504)
     bad = tmp_path / "report.json"
     bad.write_text("{ nope")
@@ -3590,7 +3832,8 @@ def test_plan_close_unparseable_report_fails(tmp_path, capsys):
     assert "cannot parse" in capsys.readouterr().err
 
 
-def test_plan_close_fallback_emits_without_fix_pr(tmp_path, capsys):
+@pytest.mark.usefixtures("capsys")
+def test_plan_close_fallback_emits_without_fix_pr(tmp_path: Path) -> None:
     # --fallback is the explicit opt-in for "no fixing PR identified" —
     # the entry emits with fix_pr: null and the documented wording.
     make_shadow(
@@ -3625,7 +3868,8 @@ def test_plan_close_fallback_emits_without_fix_pr(tmp_path, capsys):
     )
 
 
-def test_plan_close_manual_kind_for_unexpressible(tmp_path, capsys):
+@pytest.mark.usefixtures("capsys")
+def test_plan_close_manual_kind_for_unexpressible(tmp_path: Path) -> None:
     # expressible: false + no rows = the manual-verification lane: a
     # `manual` kind entry, still fix_pr-gated, citing pin and blocked_on.
     # --manual stores its evidence ref in `report`, so a real manual
@@ -3667,7 +3911,9 @@ def test_plan_close_manual_kind_for_unexpressible(tmp_path, capsys):
     )
 
 
-def test_plan_close_expressible_without_rows_is_error(tmp_path, capsys):
+def test_plan_close_expressible_without_rows_is_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # expressible: true but zero scenario_rows is a data bug — skip with
     # a named error, never a silent manual entry.
     make_shadow(
@@ -3696,7 +3942,7 @@ def test_plan_close_expressible_without_rows_is_error(tmp_path, capsys):
     assert not (tmp_path / "closure-plan.json").exists()
 
 
-def test_plan_close_refuses_mixed_pins(tmp_path, capsys):
+def test_plan_close_refuses_mixed_pins(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     # Emitted entries spanning different evidence pins would produce a
     # plan citing the wrong replay baseline — refuse, name the divergence.
     for n, pin in ((503, "pin-aaa"), (504, "pin-bbb")):
@@ -3727,11 +3973,12 @@ def test_plan_close_refuses_mixed_pins(tmp_path, capsys):
     assert rc != 0
     err = capsys.readouterr().err
     assert "pin" in err.lower()
-    assert "ISSUE-503" in err and "ISSUE-504" in err
+    assert "ISSUE-503" in err
+    assert "ISSUE-504" in err
     assert not (tmp_path / "closure-plan.json").exists()
 
 
-def test_plan_close_multirow_comment(tmp_path):
+def test_plan_close_multirow_comment(tmp_path: Path) -> None:
     fixed_shadow(tmp_path, 504, scenario_rows=["alpha scenario", "beta scenario"])
     report = green_report(tmp_path, "alpha scenario", "beta scenario")
     rc = run_plan_close(tmp_path, "--report", str(report))
@@ -3746,7 +3993,7 @@ def test_plan_close_multirow_comment(tmp_path):
     )
 
 
-def test_plan_close_command_and_report_recorded(tmp_path):
+def test_plan_close_command_and_report_recorded(tmp_path: Path) -> None:
     # --command carries the verbatim replay command into the plan so
     # `close` can propagate it into verification.command; the top-level
     # report is the path exactly as passed.
@@ -3760,7 +4007,8 @@ def test_plan_close_command_and_report_recorded(tmp_path):
     assert plan["pin_sha"] == "fixturepin"
 
 
-def test_plan_close_closed_upstream_never_emitted(tmp_path, capsys):
+@pytest.mark.usefixtures("capsys")
+def test_plan_close_closed_upstream_never_emitted(tmp_path: Path) -> None:
     # upstream_state: closed at plan time means reconcile, not close —
     # even with fix_pr, rows, and --fallback the issue stays out.
     make_shadow(
@@ -3786,7 +4034,9 @@ def test_plan_close_closed_upstream_never_emitted(tmp_path, capsys):
 
 
 @pytest.mark.parametrize("status", ["reported", "triaged", "fixed", "in_progress"])
-def test_plan_close_skips_unverified_status(tmp_path, capsys, status):
+def test_plan_close_skips_unverified_status(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], status: str
+) -> None:
     # Eligibility requires status `verified` — a label only
     # record_verification can write.  Any earlier lifecycle state is
     # skipped with the remediation spelled out, even when the evidence
@@ -3803,7 +4053,9 @@ def test_plan_close_skips_unverified_status(tmp_path, capsys, status):
 
 
 @pytest.mark.parametrize("field", ["command", "report", "verified_at", "verifier"])
-def test_plan_close_skip_names_failed_verification_field(tmp_path, capsys, field):
+def test_plan_close_skip_names_failed_verification_field(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], field: str
+) -> None:
     # The evidence half of the conjunction: `verified` alone is a
     # forgeable label — every verification field record_verification
     # writes must be populated, and the SKIP names the first empty one.
@@ -3837,7 +4089,9 @@ def test_plan_close_skip_names_failed_verification_field(tmp_path, capsys, field
     assert not (tmp_path / "closure-plan.json").exists()
 
 
-def test_plan_close_dry_run_prints_skips(tmp_path, capsys):
+def test_plan_close_dry_run_prints_skips(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # Gate refusals are visible in preview: the scan runs before the
     # dry-run early return, so a --dry-run approval diff names every
     # ineligible file and its remediation.
@@ -3852,7 +4106,9 @@ def test_plan_close_dry_run_prints_skips(tmp_path, capsys):
     assert not (tmp_path / "closure-plan.json").exists()
 
 
-def test_plan_close_unhashable_frontmatter_no_crash(tmp_path, capsys):
+def test_plan_close_unhashable_frontmatter_no_crash(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # Frontmatter is untrusted — a list-valued pin_sha, command, or
     # report is unhashable and must degrade cleanly through the set
     # builders, never crash the eligibility scan with a TypeError.
@@ -3886,7 +4142,7 @@ def test_plan_close_unhashable_frontmatter_no_crash(tmp_path, capsys):
     assert plan["entries"][0]["issue"] == 504
 
 
-def test_plan_close_nested_plan_path_creates_parents(tmp_path):
+def test_plan_close_nested_plan_path_creates_parents(tmp_path: Path) -> None:
     # --plan accepts a path whose parent directories don't exist yet.
     fixed_shadow(tmp_path, 504)
     report = green_report(tmp_path, "alpha scenario")
@@ -3896,7 +4152,9 @@ def test_plan_close_nested_plan_path_creates_parents(tmp_path):
     assert plan_path.is_file()
 
 
-def test_plan_close_unwritable_plan_path_named_error(tmp_path, capsys):
+def test_plan_close_unwritable_plan_path_named_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # A --plan target that cannot be written (here: an existing
     # directory) fails with a named ERROR, never a traceback.
     fixed_shadow(tmp_path, 504)
@@ -3906,4 +4164,5 @@ def test_plan_close_unwritable_plan_path_named_error(tmp_path, capsys):
     rc = run_plan_close(tmp_path, "--plan", str(plan_dir), "--report", str(report))
     assert rc != 0
     err = capsys.readouterr().err
-    assert "ERROR" in err and "cannot write plan" in err
+    assert "ERROR" in err
+    assert "cannot write plan" in err

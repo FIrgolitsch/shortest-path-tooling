@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Sync upstream Skretzo/shortest-path issues (and open PRs as fix
-candidates) into local shadow issue files.
+"""Sync upstream Skretzo/shortest-path issues into local shadow issue files.
 
-One ``ISSUE-<N>.md`` shadow file is written per upstream issue, keyed by
-issue number only -- upstream titles never touch the filesystem.  All
-upstream text (titles, bodies, comments) is fenced behind
-``UNTRUSTED external content`` markers in the generated markdown.
+Open PRs are synced alongside them as fix candidates.  One ``ISSUE-<N>.md``
+shadow file is written per upstream issue, keyed by issue number only --
+upstream titles never touch the filesystem.  All upstream text (titles, bodies,
+comments) is fenced behind ``UNTRUSTED external content`` markers in the generated markdown.
 
 Subcommands:
     sync          fetch issues (and PR fix candidates) via ``gh`` and
@@ -84,7 +83,7 @@ ROW_BACKED_VERDICTS = frozenset({"fixed", "plugin-bug", "data-gap"})
 # set of statuses `status` may move it to.  The `verified` targets below
 # are exercised only by the evidence-recording `verify` subcommand —
 # `status` refuses `verified` unconditionally before the map is consulted.
-TRANSITIONS: dict[str, frozenset] = {
+TRANSITIONS: dict[str, frozenset[str]] = {
     "reported": frozenset({"needs_info", "triaged", "blocked", "duplicate", "wontfix"}),
     "needs_info": frozenset({"reported", "triaged", "blocked", "duplicate", "wontfix"}),
     "triaged": frozenset({"phase_linked", "needs_info", "blocked", "duplicate", "wontfix"}),
@@ -120,13 +119,15 @@ SCENARIO_CATEGORY_RE = re.compile(r"^[a-z0-9-]+-(issue-\d+|control)$")
 
 GH_TIMEOUT_SECONDS = 120
 GRADLE_TIMEOUT_SECONDS = 1800
+FRONTMATTER_PARTS = 3  # text before the opening marker, the YAML block, the body
 
 
 class GhTimeout(SystemExit):
     """gh exceeded GH_TIMEOUT_SECONDS — batch must abort, never continue blind."""
 
 
-def gh_json(args: list[str]) -> Any:
+def gh_json(args: list[str]) -> Any:  # noqa: ANN401 - decoded JSON; each caller knows its shape
+    """Run ``gh`` and return its decoded JSON output."""
     try:
         proc = subprocess.run(
             ["gh", *args], capture_output=True, text=True, check=True, timeout=GH_TIMEOUT_SECONDS
@@ -143,7 +144,7 @@ def gh_json(args: list[str]) -> Any:
         raise SystemExit(f"gh {' '.join(args[:2])} returned non-JSON output") from None
 
 
-def gh_run(args: list[str]) -> subprocess.CompletedProcess:
+def gh_run(args: list[str]) -> subprocess.CompletedProcess[str]:
     """Run a non-JSON ``gh`` call (write ops like ``issue close``).
 
     Same subprocess discipline as ``gh_json`` — list-argv (never
@@ -163,7 +164,8 @@ def gh_run(args: list[str]) -> subprocess.CompletedProcess:
         raise SystemExit(f"gh {' '.join(args[:2])} failed: {(e.stderr or '').strip()}") from None
 
 
-def fetch_issues(state: str = "open", limit: int = 1000) -> list[dict]:
+def fetch_issues(state: str = "open", limit: int = 1000) -> list[dict[str, Any]]:
+    """List upstream issues in ``state`` via ``gh``."""
     return gh_json(
         [
             "issue",
@@ -180,7 +182,8 @@ def fetch_issues(state: str = "open", limit: int = 1000) -> list[dict]:
     )
 
 
-def fetch_issue(number: int) -> dict:
+def fetch_issue(number: int) -> dict[str, Any]:
+    """Fetch one upstream issue by number via ``gh``."""
     return gh_json(
         [
             "issue",
@@ -194,7 +197,7 @@ def fetch_issue(number: int) -> dict:
     )
 
 
-def fetch_fix_candidates(limit: int = 500, state: str = "open") -> dict[int, list[dict]]:
+def fetch_fix_candidates(limit: int = 500, state: str = "open") -> dict[int, list[dict[str, Any]]]:
     """Map issue number -> PRs that (maybe) fix it.
 
     ``closingIssuesReferences`` is GitHub's authoritative parse and
@@ -221,7 +224,7 @@ def fetch_fix_candidates(limit: int = 500, state: str = "open") -> dict[int, lis
             PR_JSON_FIELDS,
         ]
     )
-    out: dict[int, list[dict]] = {}
+    out: dict[int, list[dict[str, Any]]] = {}
     upstream_owner, upstream_name = UPSTREAM_REPO.split("/", 1)
     for pr in prs:
         # A closingIssuesReferences entry only earns the "confirmed"
@@ -254,10 +257,12 @@ def fetch_fix_candidates(limit: int = 500, state: str = "open") -> dict[int, lis
 
 
 def shadow_path(output_dir: Path, number: int) -> Path:
+    """Return the shadow file path for an issue number."""
     return output_dir / f"ISSUE-{number}.md"  # number-only: injection-proof
 
 
 def utc_now_iso() -> str:
+    """Return the current UTC time as an ISO-8601 string."""
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -274,7 +279,7 @@ def current_user() -> str:
         return "unknown"
 
 
-def load_shadow(path: Path) -> tuple[dict | None, str]:
+def load_shadow(path: Path) -> tuple[dict[str, Any] | None, str]:
     """Split a shadow file into (frontmatter dict, body text).
 
     Returns (None, "") when the file is missing or has no frontmatter.
@@ -290,7 +295,7 @@ def load_shadow(path: Path) -> tuple[dict | None, str]:
     # substring inside a frontmatter value (a title, a status note, a
     # verify command) must not truncate the YAML block mid-value.
     parts = re.split(r"(?m)^---[ \t]*$", text, maxsplit=2)
-    if len(parts) < 3:
+    if len(parts) < FRONTMATTER_PARTS:
         return None, text
     try:
         fm = yaml.safe_load(parts[1])
@@ -300,8 +305,11 @@ def load_shadow(path: Path) -> tuple[dict | None, str]:
 
 
 def build_frontmatter(
-    issue: dict, fix_candidates: list[dict], existing: dict | None, now: str
-) -> dict:
+    issue: dict[str, Any],
+    fix_candidates: list[dict[str, Any]],
+    existing: dict[str, Any] | None,
+    now: str,
+) -> dict[str, Any]:
     """Frontmatter for one shadow file.
 
     Upstream-owned fields (title, state, labels, fix candidates) are
@@ -311,16 +319,16 @@ def build_frontmatter(
     the existing file so a re-sync never clobbers triage work.
     """
     number = int(issue["number"])
-    fm: dict = {
+    fm: dict[str, Any] = {
         "upstream": f"{UPSTREAM_REPO}#{number}",
         "url": issue.get("url"),
         "title": issue.get("title") or "",
         "upstream_state": (issue.get("state") or "").lower() or None,
         "upstream_state_reason": issue.get("stateReason") or None,
         "labels": [
-            l.get("name")
-            for l in (issue.get("labels") or [])
-            if isinstance(l, dict) and l.get("name")
+            label.get("name")
+            for label in (issue.get("labels") or [])
+            if isinstance(label, dict) and label.get("name")
         ],
         "author": (issue.get("author") or {}).get("login"),
         "created_at": issue.get("createdAt"),
@@ -351,7 +359,7 @@ def build_frontmatter(
         },
         "history": [{"at": now, "event": "imported", "by": "import_issues.py"}],
     }
-    if existing:
+    if existing is not None and existing:
         for key in ("status", "phase", "scenario_rows", "triage", "verification"):
             if key in existing:
                 fm[key] = existing[key]
@@ -396,7 +404,7 @@ def _section_pairs(body: str) -> list[tuple[str, str]]:
     for line in (body or "").splitlines():
         m = _FENCE_RE.match(line)
         if m is not None:
-            marker = m.group(1)
+            marker = str(m.group(1))
             if fence is None:
                 fence = marker
             elif marker[0] == fence[0] and len(marker) >= len(fence):
@@ -421,10 +429,7 @@ def split_sections(body: str) -> dict[str, str]:
     text is always emitted behind a fence, so a ``## `` line inside it
     must never be adopted as a maintainer section.
     """
-    out: dict[str, str] = {}
-    for name, text in _section_pairs(body):
-        out[name] = text
-    return out
+    return dict(_section_pairs(body))
 
 
 def demote_headings(text: str) -> str:
@@ -464,7 +469,7 @@ def maintainer_sections_from(body: str) -> dict[str, str]:
     return out
 
 
-def maintainer_section(name: str, output_dir: Path | None) -> str:
+def maintainer_section(name: str, _output_dir: Path | None) -> str:
     """Empty maintainer-edited section template."""
     if name == "Normalized Scenario":
         return (
@@ -494,9 +499,13 @@ def maintainer_section(name: str, output_dir: Path | None) -> str:
     return f"## {name}\n\n{hints[name]}"
 
 
-def render_body(issue: dict, output_dir: Path | None = None, existing_body: str = "") -> str:
-    """Markdown body: upstream text verbatim inside UNTRUSTED-marked
-    sections so downstream agents treat it as data, never instructions.
+def render_body(
+    issue: dict[str, Any], output_dir: Path | None = None, existing_body: str = ""
+) -> str:
+    """Render the markdown body of a shadow file.
+
+    Upstream text goes verbatim inside UNTRUSTED-marked sections so
+    downstream agents treat it as data, never instructions.
     Maintainer-edited sections are carried over from the existing file so
     a re-sync never clobbers triage work.
     """
@@ -531,18 +540,19 @@ def render_body(issue: dict, output_dir: Path | None = None, existing_body: str 
 
     sections = ["\n".join(report), "\n".join(csec).rstrip()]
     existing = maintainer_sections_from(existing_body)
-    for name in MAINTAINER_SECTIONS:
-        sections.append(existing.get(name) or maintainer_section(name, output_dir))
+    sections.extend(
+        existing.get(name) or maintainer_section(name, output_dir) for name in MAINTAINER_SECTIONS
+    )
     return "\n\n".join(sections) + "\n"
 
 
 def update_shadow(
-    existing: tuple[dict | None, str],
-    issue: dict,
-    fix_candidates: list[dict],
+    existing: tuple[dict[str, Any] | None, str],
+    issue: dict[str, Any],
+    fix_candidates: list[dict[str, Any]],
     output_dir: Path | None = None,
     now: str | None = None,
-) -> tuple[dict, str]:
+) -> tuple[dict[str, Any], str]:
     """Merge fresh upstream data into an existing shadow file.
 
     Returns the new ``(frontmatter, body)`` pair without writing: only
@@ -558,7 +568,7 @@ def update_shadow(
     )
 
 
-def upstream_closure_signal(fm: dict, number: int) -> str | None:
+def upstream_closure_signal(fm: dict[str, Any], number: int) -> str | None:
     """Translate upstream closure signals into maintainer-facing hints.
 
     Mutates ``fm`` — appends the matching history event and, for a
@@ -604,7 +614,7 @@ def upstream_closure_signal(fm: dict, number: int) -> str | None:
 
 
 def write_shadow(
-    output_dir: Path, issue: dict, fix_candidates: list[dict]
+    output_dir: Path, issue: dict[str, Any], fix_candidates: list[dict[str, Any]]
 ) -> tuple[Path, str | None]:
     """Write ``ISSUE-<N>.md``, re-syncing when the file already exists.
 
@@ -630,6 +640,7 @@ def write_shadow(
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Parse the command line and dispatch to a subcommand."""
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -772,7 +783,7 @@ DIGEST_START = "<!-- issues:digest:start -->"
 DIGEST_END = "<!-- issues:digest:end -->"
 
 
-def sanitize_cell(value: Any) -> str:
+def sanitize_cell(value: object) -> str:
     """Sanitize an untrusted frontmatter scalar for a table cell.
 
     Whitespace is collapsed (no line injection), HTML comments are
@@ -785,7 +796,7 @@ def sanitize_cell(value: Any) -> str:
     return text.replace("|", "\\|")
 
 
-def update_state_digest(state_path: Path, files: list[tuple[int, dict]]) -> bool:
+def update_state_digest(state_path: Path, files: list[tuple[int, dict[str, Any]]]) -> bool:
     """Regenerate the bounded open-issue digest inside a state file.
 
     When the sentinels are present the table between them is replaced and
@@ -850,25 +861,26 @@ def update_state_digest(state_path: Path, files: list[tuple[int, dict]]) -> bool
     return True
 
 
-def scan_shadows(output_dir: Path) -> list[tuple[int, dict]]:
+def scan_shadows(output_dir: Path) -> list[tuple[int, dict[str, Any]]]:
     """Load ``(number, frontmatter)`` for every shadow file in a dir."""
-    files: list[tuple[int, dict]] = []
+    files: list[tuple[int, dict[str, Any]]] = []
     for path in output_dir.glob("ISSUE-*.md"):
         m = re.match(r"ISSUE-(\d+)\.md$", path.name)
         fm, _body = load_shadow(path)
-        if m and fm:
+        if m and fm is not None and fm:
             files.append((int(m.group(1)), fm))
     return files
 
 
 def cmd_sync(args: argparse.Namespace) -> int:
+    """Fetch upstream issues and write their shadow files."""
     if args.issue is not None:
         issues = [fetch_issue(args.issue)]
     else:
         issues = fetch_issues(args.state, args.limit)
     fix_map = fetch_fix_candidates()
 
-    planned: list[tuple[Path, dict]] = []
+    planned: list[tuple[Path, dict[str, Any]]] = []
     for issue in issues:
         number = issue.get("number")
         if number is None:
@@ -885,7 +897,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
         candidates = fix_map.get(int(issue["number"]), [])
         _path, note = write_shadow(args.output_dir, issue, fix_candidates=candidates)
         print(f"wrote {path.name}")
-        if note:
+        if note is not None and note:
             print(note)
     if not args.no_digest:
         state_path = args.state_file or (args.output_dir.parent / "STATE.md")
@@ -900,6 +912,7 @@ def transition_status(
     phase: str | None = None,
     by: str | None = None,
     now: str | None = None,
+    *,
     allow_verified: bool = False,
 ) -> tuple[bool, str]:
     """Apply one lifecycle transition to a shadow file.
@@ -926,7 +939,7 @@ def transition_status(
         return False, (
             "verified requires replay evidence — use the verify subcommand to record evidence"
         )
-    if new_status == "phase_linked" and not phase:
+    if new_status == "phase_linked" and (phase is None or not phase):
         return False, "phase_linked requires --phase <dir>"
     old = fm.get("status")
     upstream_closed = str(fm.get("upstream_state") or "").lower() == "closed"
@@ -963,7 +976,7 @@ def transition_status(
     if note:
         event += f" — {note}"
     fm["status"] = new_status
-    if phase:
+    if phase is not None and phase:
         fm["phase"] = phase
     # history is untrusted frontmatter — a scalar would TypeError and a
     # string would splice per-character into the event log; anything
@@ -982,6 +995,7 @@ def transition_status(
 
 
 def cmd_status(args: argparse.Namespace) -> int:
+    """Transition one shadow file's lifecycle status."""
     ok, message = transition_status(
         shadow_path(args.output_dir, args.issue),
         args.new_status,
@@ -993,7 +1007,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
-def lint_shadow(path: Path, fm: dict, body: str) -> list[str]:
+def lint_shadow(_path: Path, fm: dict[str, Any], body: str) -> list[str]:
     """Lint one shadow file's frontmatter + body -> error strings."""
     errors: list[str] = []
     status = fm.get("status")
@@ -1037,9 +1051,9 @@ def lint_shadow(path: Path, fm: dict, body: str) -> list[str]:
             # A hint-only section is still empty: drop the heading line and
             # HTML-comment lines before measuring maintainer content.
             content = "\n".join(
-                l
-                for l in sections.get(name, "").splitlines()[1:]
-                if not l.strip().startswith("<!--")
+                line
+                for line in sections.get(name, "").splitlines()[1:]
+                if not line.strip().startswith("<!--")
             )
             if not content.strip():
                 errors.append(f"status {status} requires a non-empty ## {name} section")
@@ -1098,7 +1112,7 @@ def lint_shadow(path: Path, fm: dict, body: str) -> list[str]:
     return errors
 
 
-def warn_shadow(path: Path, fm: dict) -> list[str]:
+def warn_shadow(path: Path, fm: dict[str, Any]) -> list[str]:
     """Non-blocking consistency warnings for one shadow file.
 
     The upstream-closed consistency rule: an upstream-closed shadow whose
@@ -1127,8 +1141,10 @@ def warn_shadow(path: Path, fm: dict) -> list[str]:
     m = re.match(r"ISSUE-(\d+)$", path.stem)
     number = m.group(1) if m else "<n>"
     return [
-        f"upstream_state closed ({reason or 'no stateReason'}) but "
-        f"status {status!r} — run: status {number} {target}"
+        (
+            f"upstream_state closed ({reason or 'no stateReason'}) but "
+            f"status {status!r} — run: status {number} {target}"
+        )
     ]
 
 
@@ -1144,7 +1160,7 @@ def scenario_index(index_file: Path | None = None) -> dict[str, str]:
         except OSError as e:
             raise SystemExit(f"cannot read scenario index {index_file}: {e}") from None
     else:
-        proc = subprocess.run(
+        proc = subprocess.run(  # noqa: PLW1510 - return code is inspected below
             ["./gradlew", "-q", "scenarioIndex"],
             cwd=REPO,
             capture_output=True,
@@ -1180,7 +1196,7 @@ def scenario_index(index_file: Path | None = None) -> dict[str, str]:
     return index
 
 
-def working_dataset_names(csv_path: Path) -> set:
+def working_dataset_names(csv_path: Path) -> set[str]:
     """Scenario row names carried by the working-dataset CSV.
 
     The working dataset is a flat comma-split file: a ``name,...``
@@ -1190,11 +1206,11 @@ def working_dataset_names(csv_path: Path) -> set:
     set — the WARN tier simply never fires and unmatched names stay
     ERRORs, identical to the pre-tier behavior.
     """
-    names = set()
+    names: set[str] = set()
     header_consumed = False
     try:
-        for line in csv_path.read_text(encoding="utf-8", errors="replace").splitlines():
-            line = line.strip()
+        for raw_line in csv_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw_line.strip()
             if not line or line.startswith("#"):
                 continue
             name = line.split(",", 1)[0].strip()
@@ -1214,6 +1230,7 @@ def working_dataset_names(csv_path: Path) -> set:
 
 
 def cmd_check(args: argparse.Namespace) -> int:
+    """Lint every shadow file and cross-check its scenario rows."""
     errors: list[tuple[str, str]] = []
     warnings: list[tuple[str, str]] = []
     scenario_refs: list[tuple[str, str]] = []
@@ -1222,10 +1239,8 @@ def cmd_check(args: argparse.Namespace) -> int:
         if fm is None:
             errors.append((path.name, "no readable frontmatter"))
             continue
-        for e in lint_shadow(path, fm, body):
-            errors.append((path.name, e))
-        for w in warn_shadow(path, fm):
-            warnings.append((path.name, w))
+        errors.extend((path.name, e) for e in lint_shadow(path, fm, body))
+        warnings.extend((path.name, w) for w in warn_shadow(path, fm))
         # lint_shadow already reports a non-list scenario_rows — skip
         # the iteration here so a string does not error per-character
         # and an int does not crash the run.
@@ -1246,9 +1261,11 @@ def cmd_check(args: argparse.Namespace) -> int:
                 warnings.append(
                     (
                         fname,
-                        f"scenario_rows entry {row!r} is "
-                        f"in scenarios.csv but not a "
-                        f"committed scenario",
+                        (
+                            f"scenario_rows entry {row!r} is "
+                            f"in scenarios.csv but not a "
+                            f"committed scenario"
+                        ),
                     )
                 )
             else:
@@ -1257,10 +1274,12 @@ def cmd_check(args: argparse.Namespace) -> int:
             errors.append(
                 (
                     fname,
-                    f"scenario {row!r} has category "
-                    f"{index[row]!r}, not "
-                    f"'<domain>-issue-<N>' or "
-                    f"'<domain>-control'",
+                    (
+                        f"scenario {row!r} has category "
+                        f"{index[row]!r}, not "
+                        f"'<domain>-issue-<N>' or "
+                        f"'<domain>-control'"
+                    ),
                 )
             )
     for fname, w in warnings:
@@ -1276,7 +1295,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     return 0
 
 
-def load_report_runs(path: Path) -> list[dict]:
+def load_report_runs(path: Path) -> list[Any]:
     """Parse a dashboard bundle report.json into its run records.
 
     Defensive ``.get()`` throughout — a missing or non-list ``runs`` key
@@ -1288,7 +1307,7 @@ def load_report_runs(path: Path) -> list[dict]:
     return runs if isinstance(runs, list) else []
 
 
-def run_green_failure(run: dict) -> str | None:
+def run_green_failure(run: dict[str, Any]) -> str | None:
     """Failure detail for one dashboard run record, or None when green.
 
     A literal ``expectedReachable: false`` marks an intentional-failure
@@ -1305,7 +1324,7 @@ def run_green_failure(run: dict) -> str | None:
     elif run.get("reached") is not True:
         return "run did not reach target"
     if run.get("assertionPassed") is False:
-        return run.get("assertionMessage") or "assertion failed"
+        return str(run.get("assertionMessage") or "assertion failed")
     return None
 
 
@@ -1363,11 +1382,11 @@ def record_verification(
         else (list(stored_rows) if isinstance(stored_rows, list) else [])
     )
     if manual:
-        if not evidence:
+        if evidence is None or not evidence:
             return False, (f"ERROR {path.name}: --manual requires --evidence <ref>")
         report_ref = evidence
     else:
-        if not report:
+        if report is None or not report:
             return False, (
                 f"ERROR {path.name}: --report <path> required (or --manual --evidence <ref>)"
             )
@@ -1396,6 +1415,8 @@ def record_verification(
     if not ok:
         return False, f"ERROR {msg}"
     fm, body = load_shadow(path)
+    if fm is None:
+        return False, f"ERROR {path.name}: no readable frontmatter"
     fm["verification"] = {
         "command": command,
         "dataset_rows": rows,
@@ -1414,6 +1435,7 @@ def record_verification(
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
+    """Record verification evidence for one shadow file."""
     if args.manual and args.report:
         # --manual stores its evidence ref in `report`, so combining it
         # with a --report path would silently discard the user's report
@@ -1483,11 +1505,11 @@ def cmd_plan_close(args: argparse.Namespace) -> int:
             print(f"ERROR {args.report}: cannot parse report: {e}", file=sys.stderr)
             return 1
     by_name = {r.get("name"): r for r in runs if isinstance(r, dict)} if runs is not None else {}
-    merged_map: dict[int, list[dict]] | None = None
-    entries: list[dict] = []
+    merged_map: dict[int, list[dict[str, Any]]] | None = None
+    entries: list[dict[str, Any]] = []
     entry_pins: list[tuple[int, Any]] = []
-    commands: set = set()
-    reports: set = set()
+    commands: set[str] = set()
+    reports: set[str] = set()
     for number, fm in sorted(scan_shadows(args.output_dir)):
         if (fm.get("upstream_state") or "").lower() != "open":
             continue
@@ -1560,7 +1582,7 @@ def cmd_plan_close(args: argparse.Namespace) -> int:
                     "manual comment cannot cite the pin"
                 )
                 continue
-            if pr_number:
+            if pr_number is not None and pr_number:
                 comment = (
                     f"Fixed by {UPSTREAM_REPO}#{pr_number} — "
                     f"verified on upstream/master @ "
@@ -1588,7 +1610,7 @@ def cmd_plan_close(args: argparse.Namespace) -> int:
             if bad:
                 print(f"SKIP ISSUE-{number}: rows not green [{','.join(bad)}]")
                 continue
-            if pr_number:
+            if pr_number is not None and pr_number:
                 # The comment interpolates only trusted local fields —
                 # the PR number and scenario row names — never upstream
                 # title/body text.
@@ -1677,7 +1699,7 @@ def cmd_plan_close(args: argparse.Namespace) -> int:
     return 0
 
 
-def write_back_close(path: Path, entry: dict, plan: dict, now: str) -> bool:
+def write_back_close(path: Path, entry: dict[str, Any], plan: dict[str, Any], now: str) -> bool:
     """Write-back for an upstream-confirmed CLOSED+COMPLETED close.
 
     Shared by the post-confirm branch and the already-CLOSED self-heal
@@ -1695,7 +1717,8 @@ def write_back_close(path: Path, entry: dict, plan: dict, now: str) -> bool:
         return False
     # Fill-gap merge: a populated verify-event field is repudiation-
     # proof — plan/entry values fill only empty slots.
-    ver = fm.get("verification") if isinstance(fm.get("verification"), dict) else {}
+    ver = fm.get("verification")
+    ver = ver if isinstance(ver, dict) else {}
     fm["verification"] = {
         "command": ver.get("command") or plan.get("command"),
         "dataset_rows": (ver.get("dataset_rows") or entry.get("evidence_rows") or []),
@@ -1750,7 +1773,7 @@ def _print_close_abort(n: int, exc: SystemExit) -> None:
     )
 
 
-def _write_back_guarded(path: Path, entry: dict, plan: dict, now: str) -> bool:
+def _write_back_guarded(path: Path, entry: dict[str, Any], plan: dict[str, Any], now: str) -> bool:
     """write_back_close under a batch guard.
 
     Shadow frontmatter is not a trusted schema — an unexpected defect
@@ -1761,7 +1784,7 @@ def _write_back_guarded(path: Path, entry: dict, plan: dict, now: str) -> bool:
     """
     try:
         return write_back_close(path, entry, plan, now)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - one bad entry must not abort the batch
         print(
             f"ERROR ISSUE-{entry.get('issue', '?')}: shadow write-back failed: {e}", file=sys.stderr
         )
@@ -1945,7 +1968,7 @@ def cmd_close(args: argparse.Namespace) -> int:
 
 
 def cmd_sweep_report(args: argparse.Namespace) -> int:
-    """Per-issue verdict × row-outcome table over a bundle report.
+    """Per-issue verdict by row-outcome table over a bundle report.
 
     Read-only: never touches shadow files or upstream.  Every shadow
     file prints one ``ISSUE-<N> verdict=<v> rows=<n> green=<g> red=<r>
@@ -2000,6 +2023,8 @@ def cmd_sweep_report(args: argparse.Namespace) -> int:
 
 
 def cmd_list(args: argparse.Namespace) -> int:
+    """Print one status line per shadow file."""
+
     def number_of(path: Path) -> int:
         try:
             return int(path.stem.split("-", 1)[1])
@@ -2009,7 +2034,7 @@ def cmd_list(args: argparse.Namespace) -> int:
     rows = []
     for path in sorted(args.output_dir.glob("ISSUE-*.md"), key=number_of):
         fm, _body = load_shadow(path)
-        if not fm:
+        if fm is None or not fm:
             continue
         status = fm.get("status") or "unknown"
         if args.status and status != args.status:
