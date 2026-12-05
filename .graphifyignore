@@ -1,0 +1,13 @@
+# graphify: paths kept out of the knowledge graph (gitignore syntax).
+# .gitignore already applies; this file can only exclude more.
+
+# Test fixtures are data, not documentation: the semantic (LLM) pass would
+# read them as docs and either waste tokens or return nothing for them.
+shortest-path/src/test/resources/
+tests/fixtures/
+
+# Plugin UI icons carry no project knowledge.
+shortest-path/src/main/resources/shortestpath/*.png
+
+# Ad-hoc PR review checkouts of the plugin next to the submodule.
+shortest-path-review-*/

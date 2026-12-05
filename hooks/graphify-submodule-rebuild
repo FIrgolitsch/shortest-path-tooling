@@ -1,0 +1,68 @@
+#!/bin/sh
+# Rebuild the tooling repo's knowledge graph when the plugin submodule moves.
+#
+# The GSD graphify auto-update hook only fires on git commands run against the
+# tooling repo itself. Commits, merges, rebases and checkouts inside the
+# shortest-path submodule (including `git -C shortest-path ...`) change code the
+# graph indexes but never reach that hook. This git hook closes the gap: it runs
+# in the submodule and starts the same background rebuild from the tooling root
+# (`graphify update .`, then a copy into .planning/graphs/).
+#
+# Install (from the tooling repo root; the four hooks share this script):
+#   for h in post-commit post-merge post-checkout post-rewrite; do
+#     ln -sf ../../../../hooks/graphify-submodule-rebuild .git/modules/shortest-path/hooks/$h
+#   done
+#
+# Skipped: CI, file-only checkouts, checkouts that do not move HEAD, steps in
+# the middle of a rebase (post-rewrite fires once at the end), and the linked
+# worktrees under build/, which share this hooks directory but are not the
+# checkout the graph indexes.
+
+hook=$(basename "$0")
+[ -z "${CI:-}" ] || exit 0
+
+if [ "$hook" = "post-checkout" ]; then
+  [ "${3:-1}" = "1" ] || exit 0
+  [ "${1:-}" != "${2:-}" ] || exit 0
+fi
+
+git_dir=$(git rev-parse --absolute-git-dir 2>/dev/null) || exit 0
+common_dir=$(CDPATH= cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P) || exit 0
+[ "$(CDPATH= cd "$git_dir" && pwd -P)" = "$common_dir" ] || exit 0
+[ -d "$git_dir/rebase-merge" ] || [ -d "$git_dir/rebase-apply" ] && exit 0
+
+root=$(git rev-parse --show-superproject-working-tree 2>/dev/null)
+[ -n "$root" ] || exit 0
+
+# Git exports GIT_DIR, GIT_INDEX_FILE, ... for the submodule while a hook runs;
+# drop them so every git call below (and inside graphify) sees the tooling repo.
+for v in $(git rev-parse --local-env-vars 2>/dev/null); do unset "$v"; done
+cd "$root" || exit 0
+
+python3 - <<'EOF' 2>/dev/null || exit 0
+import json, sys
+g = json.load(open(".planning/config.json")).get("graphify") or {}
+sys.exit(0 if g.get("enabled") is True and g.get("auto_update") is True else 1)
+EOF
+
+graphify_bin=$(command -v graphify 2>/dev/null) || exit 0
+
+mkdir -p .planning/graphs
+lock=.planning/graphs/.rebuild.lock
+if [ -f "$lock" ]; then
+  pid=$(cat "$lock" 2>/dev/null)
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && exit 0
+fi
+
+head_sha=$(git rev-parse HEAD 2>/dev/null)
+ms_start=$(python3 -c 'import time; print(time.time_ns() // 1000000)')
+rebuild="$HOME/.claude/hooks/lib/gsd-graphify-rebuild.sh"
+
+if [ -f "$rebuild" ]; then
+  bash "$rebuild" .planning/graphs/.last-build-status.json "$lock" \
+    "$head_sha" "$ms_start" "$graphify_bin" </dev/null >/dev/null 2>&1 &
+else
+  "$graphify_bin" update . </dev/null >/dev/null 2>&1 &
+fi
+echo "$!" > "$lock"
+exit 0
