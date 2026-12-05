@@ -4,28 +4,29 @@ Conflict classification and resolution are tested on inline strings.  The
 sequencer loop and the one to one map run real git commands on throw-away
 repositories (what they decide is exactly what git reports); the only faked
 git output is `git range-diff`, whose rows are scripted so each only-old /
-only-new case is exact.  The script is loaded via importlib because
-``scripts/`` has no ``__init__.py``.
+only-new case is exact.
 """
 
-import importlib.util
 import json
 import os
 import re
 import subprocess
-import sys
 from pathlib import Path
+from typing import TYPE_CHECKING, Any, NoReturn
 
 import pytest
 
+import chain_repick as cr
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPT_PATH = ROOT / "scripts" / "chain_repick.py"
 MINI = Path(__file__).resolve().parent / "fixtures" / "wildcard_universe_mini.tsv"
 
-spec = importlib.util.spec_from_file_location("chain_repick", SCRIPT_PATH)
-cr = importlib.util.module_from_spec(spec)
-sys.modules["chain_repick"] = cr
-spec.loader.exec_module(cr)
+type PathArg = str | Path
+# The mutable settings box of the `seams` fixture.
+type Box = dict[str, Any]
 
 FOO = (
     "package acme;\n"
@@ -54,19 +55,28 @@ ENV = dict(
 )
 
 
-def g(repo, *args, input=None, env=None):
+def g(
+    repo: PathArg, *args: str, stdin: str | None = None, env: dict[str, str] | None = None
+) -> str:
     p = subprocess.run(
         ["git", "-C", str(repo), *args],
         check=True,
         capture_output=True,
         text=True,
         env=dict(ENV, **(env or {})),
-        input=input,
+        input=stdin,
     )
     return p.stdout.strip()
 
 
-def commit(repo, files, message, author=("Ann", "ann@example.com"), allow_empty=False):
+def commit(
+    repo: PathArg,
+    files: Mapping[str, str],
+    message: str,
+    author: tuple[str, str] = ("Ann", "ann@example.com"),
+    *,
+    allow_empty: bool = False,
+) -> str:
     for name, text in files.items():
         p = Path(repo) / name
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -86,7 +96,7 @@ def commit(repo, files, message, author=("Ann", "ann@example.com"), allow_empty=
 
 
 @pytest.fixture
-def repo(tmp_path):
+def repo(tmp_path: Path) -> Path:
     r = tmp_path / "repo"
     r.mkdir()
     g(r, "init", "-q", "-b", "main")
@@ -97,7 +107,7 @@ def repo(tmp_path):
     return r
 
 
-def pick(repo, rng, log, *extra):
+def pick(repo: Path, rng: str, log: Path, *extra: str) -> int:
     return cr.main(
         [
             "pick",
@@ -132,7 +142,7 @@ CONFLICTED = (
 )
 
 
-def test_conflict_blocks_reads_ours_theirs_and_positions():
+def test_conflict_blocks_reads_ours_theirs_and_positions() -> None:
     (block,) = cr.conflict_blocks(CONFLICTED)
     assert (block["start"], block["end"]) == (2, 7)
     assert block["ours"] == ["import acme.util.*;"]
@@ -140,18 +150,18 @@ def test_conflict_blocks_reads_ours_theirs_and_positions():
     assert block["base"] is None
 
 
-def test_conflict_blocks_reads_a_base_part():
+def test_conflict_blocks_reads_a_base_part() -> None:
     text = CONFLICTED.replace("=======", "||||||| base\nimport acme.util.Alpha;\n=======")
     (block,) = cr.conflict_blocks(text)
     assert block["base"] == ["import acme.util.Alpha;"]
 
 
-def test_an_unclosed_block_is_malformed():
-    with pytest.raises(cr.MalformedConflict):
+def test_an_unclosed_block_is_malformed() -> None:
+    with pytest.raises(cr.MalformedConflictError):
         cr.conflict_blocks("<<<<<<< HEAD\nx\n=======\ny\n")
 
 
-def test_import_section_runs_from_the_package_to_the_first_declaration():
+def test_import_section_runs_from_the_package_to_the_first_declaration() -> None:
     lines = FOO.split("\n")
     assert cr.import_section(lines) == (1, 5)
     documented = [
@@ -170,11 +180,11 @@ def test_import_section_runs_from_the_package_to_the_first_declaration():
     assert (start, end) == (1, 6)
 
 
-def test_import_section_without_a_package_starts_at_the_top():
+def test_import_section_without_a_package_starts_at_the_top() -> None:
     assert cr.import_section(["import a.B;", "", "class X {}", ""]) == (0, 2)
 
 
-def test_import_section_skips_a_leading_licence_comment():
+def test_import_section_skips_a_leading_licence_comment() -> None:
     text = "/*\n * licence\n */\npackage a;\nimport a.B;\nclass X {}\n"
     assert cr.import_section(text.split("\n")) == (4, 5)
 
@@ -182,44 +192,50 @@ def test_import_section_skips_a_leading_licence_comment():
 # ---------- eligibility ----------
 
 
-def test_a_block_of_import_lines_inside_the_import_section_is_eligible():
+def test_a_block_of_import_lines_inside_the_import_section_is_eligible() -> None:
     assert cr.hand_reason(CONFLICTED) is None
 
 
-def test_a_base_part_with_only_imports_is_eligible():
+def test_a_base_part_with_only_imports_is_eligible() -> None:
     text = CONFLICTED.replace("=======", "||||||| base\nimport acme.util.Alpha;\n=======")
     assert cr.hand_reason(text) is None
 
 
-def test_a_block_holding_a_method_line_is_not_eligible():
+def test_a_block_holding_a_method_line_is_not_eligible() -> None:
     text = CONFLICTED.replace("import acme.util.Gamma;", "void f() {}")
-    assert "holds code" in cr.hand_reason(text)
+    reason = cr.hand_reason(text)
+    assert reason is not None
+    assert "holds code" in reason
 
 
-def test_a_block_holding_code_only_in_the_base_part_is_not_eligible():
+def test_a_block_holding_code_only_in_the_base_part_is_not_eligible() -> None:
     text = CONFLICTED.replace("=======", "||||||| base\nint x;\n=======")
-    assert "holds code" in cr.hand_reason(text)
+    reason = cr.hand_reason(text)
+    assert reason is not None
+    assert "holds code" in reason
 
 
-def test_a_block_below_the_first_type_declaration_is_not_eligible():
+def test_a_block_below_the_first_type_declaration_is_not_eligible() -> None:
     text = (
         "package acme;\n\nimport acme.util.Alpha;\n\nclass Foo\n{\n"
         "<<<<<<< HEAD\nimport acme.util.Beta;\n=======\nimport acme.util.Gamma;\n"
         ">>>>>>> x\n}\n"
     )
-    assert "outside the import section" in cr.hand_reason(text)
+    reason = cr.hand_reason(text)
+    assert reason is not None
+    assert "outside the import section" in reason
 
 
-def test_one_ineligible_block_among_eligible_ones_makes_the_file_ineligible():
+def test_one_ineligible_block_among_eligible_ones_makes_the_file_ineligible() -> None:
     text = CONFLICTED + "<<<<<<< HEAD\nint a;\n=======\nint b;\n>>>>>>> x\n"
     assert cr.hand_reason(text) is not None
 
 
-def test_a_file_without_a_block_is_not_eligible():
+def test_a_file_without_a_block_is_not_eligible() -> None:
     assert cr.hand_reason(FOO) is not None
 
 
-def test_modify_delete_and_add_add_stage_sets_are_not_resolved(tmp_path):
+def test_modify_delete_and_add_add_stage_sets_are_not_resolved(tmp_path: Path) -> None:
     for stages in ({1, 2}, {1, 3}, {2, 3}):
         assert (
             cr.try_resolve(
@@ -236,7 +252,7 @@ def test_modify_delete_and_add_add_stage_sets_are_not_resolved(tmp_path):
 # ---------- resolution ----------
 
 
-def test_resolution_takes_the_picks_import_section_and_gits_text_elsewhere():
+def test_resolution_takes_the_picks_import_section_and_gits_text_elsewhere() -> None:
     merged = CONFLICTED.replace("class Foo\n{\n}\n", "class Foo\n{\n\tint merged;\n}\n")
     theirs = (
         "package acme;\n\nimport acme.util.Alpha;\nimport acme.util.Gamma;\n\n"
@@ -249,11 +265,11 @@ def test_resolution_takes_the_picks_import_section_and_gits_text_elsewhere():
     )
 
 
-def universe():
+def universe() -> cr.wi.Universe:
     return cr.wi.load_universe(MINI)
 
 
-def test_a_main_file_is_recanonicalised_and_a_test_file_keeps_the_section():
+def test_a_main_file_is_recanonicalised_and_a_test_file_keeps_the_section() -> None:
     section = "package acme;\n\nimport acme.util.Alpha;\nimport acme.util.Beta;\n\n"
     body = "class X\n{\n\tAlpha a;\n\tBeta b;\n}\n"
     out = cr.canonical_texts(
@@ -271,8 +287,10 @@ def test_a_main_file_is_recanonicalised_and_a_test_file_keeps_the_section():
 # ---------- the sequencer loop, on real repositories ----------
 
 
-def build_import_conflict(repo):
-    """Old chain on `old`: O1 (Bar body), O2 (Foo gains Gamma), O3 (Bar body);
+def build_import_conflict(repo: Path) -> tuple[list[str], str]:
+    """Build the old chain and the wildcard base of the replay.
+
+    Old chain on `old`: O1 (Bar body), O2 (Foo gains Gamma), O3 (Bar body);
     base for the replay on `new`: the wildcard commit.
     """
     g(repo, "branch", "base")
@@ -298,14 +316,18 @@ def build_import_conflict(repo):
     return [o1, o2, o3], w
 
 
-def test_the_cherry_pick_argv_has_the_replay_flags_and_no_trailer_flag(repo, tmp_path, monkeypatch):
+def test_the_cherry_pick_argv_has_the_replay_flags_and_no_trailer_flag(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     olds, _ = build_import_conflict(repo)
     seen = []
     real = cr.git_rc
 
-    def spy(r, *args, **kw):
+    def spy(
+        r: Path, *args: str, stdin: str | None = None, env: dict[str, str] | None = None
+    ) -> tuple[int, str, str]:
         seen.append(args)
-        return real(r, *args, **kw)
+        return real(r, *args, stdin=stdin, env=env)
 
     monkeypatch.setattr(cr, "git_rc", spy)
     assert pick(repo, "base..old", tmp_path / "log.json") == 0
@@ -317,29 +339,35 @@ def test_the_cherry_pick_argv_has_the_replay_flags_and_no_trailer_flag(repo, tmp
         "--allow-empty",
         "--keep-redundant-commits",
     )
-    assert "-x" not in argv and list(argv[5:]) == olds
+    assert "-x" not in argv
+    assert list(argv[5:]) == olds
 
 
-def test_an_import_section_conflict_is_resolved_and_logged(repo, tmp_path):
+def test_an_import_section_conflict_is_resolved_and_logged(repo: Path, tmp_path: Path) -> None:
     olds, w = build_import_conflict(repo)
     log = tmp_path / "log.json"
     assert pick(repo, "base..old", log) == 0
     data = json.loads(log.read_text())
-    assert data["status"] == "complete" and data["onto"] == w
+    assert data["status"] == "complete"
+    assert data["onto"] == w
     assert [p["old"] for p in data["picks"]] == olds
-    assert [p["conflict"] for p in data["picks"]][0] is None
+    assert next(p["conflict"] for p in data["picks"]) is None
     conflict = data["picks"][1]["conflict"]
-    assert conflict["class"] == "import-section" and conflict["files"] == [MAIN_FOO]
+    assert conflict["class"] == "import-section"
+    assert conflict["files"] == [MAIN_FOO]
     assert g(repo, "status", "--porcelain") == ""
     # the wildcard stays, Gamma is used, the body of the pick is there
     text = (repo / MAIN_FOO).read_text()
-    assert "import acme.util.*;" in text and "\tGamma g;" in text
+    assert "import acme.util.*;" in text
+    assert "\tGamma g;" in text
     assert "Alpha;" not in text.split("class Foo")[0]
     assert g(repo, "rev-list", "--count", f"{w}..HEAD") == "3"
 
 
-def test_replayed_commits_keep_author_date_and_message_and_get_no_trailer(repo, tmp_path):
-    olds, w = build_import_conflict(repo)
+def test_replayed_commits_keep_author_date_and_message_and_get_no_trailer(
+    repo: Path, tmp_path: Path
+) -> None:
+    _olds, _w = build_import_conflict(repo)
     log = tmp_path / "log.json"
     pick(repo, "base..old", log)
     for pk in json.loads(log.read_text())["picks"]:
@@ -355,7 +383,7 @@ def test_replayed_commits_keep_author_date_and_message_and_get_no_trailer(repo, 
     )
 
 
-def test_a_pick_that_becomes_empty_is_kept_as_an_empty_commit(repo, tmp_path):
+def test_a_pick_that_becomes_empty_is_kept_as_an_empty_commit(repo: Path, tmp_path: Path) -> None:
     g(repo, "branch", "base")
     g(repo, "checkout", "-q", "-b", "old")
     o1 = commit(repo, {MAIN_BAR: BAR.replace("v = 1", "v = 2")}, "Bar two")
@@ -364,13 +392,14 @@ def test_a_pick_that_becomes_empty_is_kept_as_an_empty_commit(repo, tmp_path):
     log = tmp_path / "log.json"
     assert pick(repo, "base..old", log) == 0
     (pk,) = json.loads(log.read_text())["picks"]
-    assert pk["old"] == o1 and pk["new"] != o1
+    assert pk["old"] == o1
+    assert pk["new"] != o1
     assert g(repo, "rev-parse", f"{pk['new']}^{{tree}}") == g(
         repo, "rev-parse", f"{pk['new']}~1^{{tree}}"
     )
 
 
-def test_an_originally_empty_commit_is_replayed(repo, tmp_path):
+def test_an_originally_empty_commit_is_replayed(repo: Path, tmp_path: Path) -> None:
     g(repo, "branch", "base")
     g(repo, "checkout", "-q", "-b", "old")
     commit(repo, {}, "marker", allow_empty=True)
@@ -381,8 +410,13 @@ def test_an_originally_empty_commit_is_replayed(repo, tmp_path):
     assert g(repo, "log", "-1", "--format=%s", pk["new"]) == "marker"
 
 
-def test_a_conflict_in_a_test_source_keeps_the_picks_section_verbatim(repo, tmp_path):
-    base_test = "package acme;\n\nimport acme.util.Alpha;\nimport acme.util.Beta;\n\nclass FooTest\n{\n\tAlpha a;\n\tBeta b;\n}\n"
+def test_a_conflict_in_a_test_source_keeps_the_picks_section_verbatim(
+    repo: Path, tmp_path: Path
+) -> None:
+    base_test = (
+        "package acme;\n\nimport acme.util.Alpha;\nimport acme.util.Beta;\n\n"
+        "class FooTest\n{\n\tAlpha a;\n\tBeta b;\n}\n"
+    )
     commit(repo, {TEST_FOO: base_test}, "add test")
     g(repo, "branch", "base")
     g(repo, "checkout", "-q", "-b", "old")
@@ -409,7 +443,9 @@ def test_a_conflict_in_a_test_source_keeps_the_picks_section_verbatim(repo, tmp_
     assert pk["conflict"]["class"] == "import-section"
 
 
-def test_a_body_conflict_stops_the_pick_logs_it_and_exits_3(repo, tmp_path, capsys):
+def test_a_body_conflict_stops_the_pick_logs_it_and_exits_3(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     g(repo, "branch", "base")
     g(repo, "checkout", "-q", "-b", "old")
     o1 = commit(repo, {MAIN_BAR: BAR.replace("v = 1", "v = 2")}, "Bar two")
@@ -419,12 +455,15 @@ def test_a_body_conflict_stops_the_pick_logs_it_and_exits_3(repo, tmp_path, caps
     assert pick(repo, "base..old", log) == 3
     assert f"hand resolution needed: {o1} {MAIN_BAR}" in capsys.readouterr().out
     data = json.loads(log.read_text())
-    assert data["status"] == "stopped" and data["stopped"] == {"old": o1, "files": [MAIN_BAR]}
+    assert data["status"] == "stopped"
+    assert data["stopped"] == {"old": o1, "files": [MAIN_BAR]}
     # the worktree is left in the middle of the pick
     assert g(repo, "rev-parse", "-q", "--verify", "CHERRY_PICK_HEAD") == o1
 
 
-def test_a_resolution_the_rewriter_rejects_stops_the_pick_and_keeps_the_log(repo, tmp_path, capsys):
+def test_a_resolution_the_rewriter_rejects_stops_the_pick_and_keeps_the_log(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     # O1's import conflict resolves by itself; O2's import conflict does
     # too but the rewriter refuses its text block.  The pick must stop at O2
     # (exit 3, "stopped" log, O1's conflict kept), not die with a "running" log.
@@ -461,7 +500,8 @@ def test_a_resolution_the_rewriter_rejects_stops_the_pick_and_keeps_the_log(repo
     assert "text blocks are not supported" in captured.err
     data = json.loads(log.read_text())
     assert data["status"] == "stopped"
-    assert data["stopped"]["old"] == o2 and data["stopped"]["files"] == [MAIN_FOO]
+    assert data["stopped"]["old"] == o2
+    assert data["stopped"]["files"] == [MAIN_FOO]
     assert "text blocks are not supported" in data["stopped"]["reason"]
     assert data["conflicts"][o1]["class"] == "import-section"
     assert g(repo, "rev-parse", "-q", "--verify", "CHERRY_PICK_HEAD") == o2
@@ -488,7 +528,7 @@ def test_a_resolution_the_rewriter_rejects_stops_the_pick_and_keeps_the_log(repo
     assert [p["conflict"]["class"] for p in done["picks"]] == ["import-section", "hand"]
 
 
-def test_continue_with_a_verdict_records_it_and_resumes(repo, tmp_path):
+def test_continue_with_a_verdict_records_it_and_resumes(repo: Path, tmp_path: Path) -> None:
     g(repo, "branch", "base")
     g(repo, "checkout", "-q", "-b", "old")
     o1 = commit(repo, {MAIN_BAR: BAR.replace("v = 1", "v = 2")}, "Bar two")
@@ -515,7 +555,8 @@ def test_continue_with_a_verdict_records_it_and_resumes(repo, tmp_path):
     )
     assert rc == 0
     data = json.loads(log.read_text())
-    assert data["status"] == "complete" and [p["old"] for p in data["picks"]] == [o1, o2]
+    assert data["status"] == "complete"
+    assert [p["old"] for p in data["picks"]] == [o1, o2]
     assert data["picks"][0]["conflict"] == {
         "files": [MAIN_BAR],
         "class": "hand",
@@ -525,7 +566,9 @@ def test_continue_with_a_verdict_records_it_and_resumes(repo, tmp_path):
     assert g(repo, "status", "--porcelain") == ""
 
 
-def test_continue_refuses_while_paths_are_still_unmerged(repo, tmp_path, capsys):
+def test_continue_refuses_while_paths_are_still_unmerged(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     g(repo, "branch", "base")
     g(repo, "checkout", "-q", "-b", "old")
     commit(repo, {MAIN_BAR: BAR.replace("v = 1", "v = 2")}, "Bar two")
@@ -547,10 +590,13 @@ def test_continue_refuses_while_paths_are_still_unmerged(repo, tmp_path, capsys)
             str(MINI),
         ]
     )
-    assert rc == 2 and "unmerged paths remain" in capsys.readouterr().err
+    assert rc == 2
+    assert "unmerged paths remain" in capsys.readouterr().err
 
 
-def test_a_dirty_worktree_and_a_merge_in_the_range_exit_2(repo, tmp_path, capsys):
+def test_a_dirty_worktree_and_a_merge_in_the_range_exit_2(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     g(repo, "branch", "base")
     g(repo, "checkout", "-q", "-b", "old")
     commit(repo, {MAIN_BAR: BAR.replace("v = 1", "v = 2")}, "Bar two")
@@ -569,7 +615,11 @@ def test_a_dirty_worktree_and_a_merge_in_the_range_exit_2(repo, tmp_path, capsys
 # ---------- the one to one map ----------
 
 
-def write_log(path, pairs, subjects=None):
+def write_log(
+    path: Path,
+    pairs: Sequence[tuple[str, str, dict[str, Any] | None]],
+    subjects: dict[str, str] | None = None,
+) -> None:
     picks = [
         {"old": o, "new": n, "subject": (subjects or {}).get(o, "s"), "conflict": c}
         for o, n, c in pairs
@@ -577,8 +627,8 @@ def write_log(path, pairs, subjects=None):
     path.write_text(json.dumps({"range": "x", "onto": "y", "status": "complete", "picks": picks}))
 
 
-def test_a_real_replay_maps_with_no_unexplained_pair(repo, tmp_path):
-    olds, w = build_import_conflict(repo)
+def test_a_real_replay_maps_with_no_unexplained_pair(repo: Path, tmp_path: Path) -> None:
+    _, w = build_import_conflict(repo)
     log = tmp_path / "log.json"
     pick(repo, "base..old", log)
     out = tmp_path / "map.json"
@@ -602,10 +652,16 @@ def test_a_real_replay_maps_with_no_unexplained_pair(repo, tmp_path):
     assert [p["class"] for p in doc["pairs"]] == ["identical", "import-or-whitespace", "identical"]
     assert doc["pairs"][1]["conflict"] == "import-section"
     assert doc["counts"] == {"identical": 2, "import-or-whitespace": 1}
-    assert doc["errors"] == [] and doc["range_diff_accepted"] == []
+    assert doc["errors"] == []
+    assert doc["range_diff_accepted"] == []
 
 
-def two_chains(repo, old_change, new_change, new_subject="Bar two"):
+def two_chains(
+    repo: Path,
+    old_change: Mapping[str, str],
+    new_change: Mapping[str, str],
+    new_subject: str = "Bar two",
+) -> tuple[str, str]:
     g(repo, "branch", "base")
     g(repo, "checkout", "-q", "-b", "old")
     o = commit(repo, old_change, "Bar two")
@@ -614,7 +670,15 @@ def two_chains(repo, old_change, new_change, new_subject="Bar two"):
     return o, n
 
 
-def run_map(repo, tmp_path, pairs, *extra, old="base..old", new="base..new", log_name="log.json"):
+def run_map(
+    repo: Path,
+    tmp_path: Path,
+    pairs: Sequence[tuple[str, str, dict[str, Any] | None]],
+    *extra: str,
+    old: str = "base..old",
+    new: str = "base..new",
+    log_name: str = "log.json",
+) -> tuple[int, dict[str, Any]]:
     log = tmp_path / log_name
     write_log(log, pairs)
     out = tmp_path / "map.json"
@@ -637,34 +701,41 @@ def run_map(repo, tmp_path, pairs, *extra, old="base..old", new="base..new", log
     return rc, json.loads(out.read_text())
 
 
-def test_equal_patch_ids_classify_identical(repo, tmp_path):
+def test_equal_patch_ids_classify_identical(repo: Path, tmp_path: Path) -> None:
     change = {MAIN_BAR: BAR.replace("v = 1", "v = 2")}
     o, n = two_chains(repo, change, change)
     rc, doc = run_map(repo, tmp_path, [(o, n, None)])
-    assert rc == 0 and doc["pairs"][0]["class"] == "identical"
+    assert rc == 0
+    assert doc["pairs"][0]["class"] == "identical"
 
 
-def test_a_body_change_without_a_log_entry_is_unexplained_and_exits_1(repo, tmp_path, capsys):
+def test_a_body_change_without_a_log_entry_is_unexplained_and_exits_1(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     o, n = two_chains(
         repo, {MAIN_BAR: BAR.replace("v = 1", "v = 2")}, {MAIN_BAR: BAR.replace("v = 1", "v = 3")}
     )
     rc, doc = run_map(repo, tmp_path, [(o, n, None)])
-    assert rc == 1 and doc["pairs"][0]["class"] == "unexplained"
+    assert rc == 1
+    assert doc["pairs"][0]["class"] == "unexplained"
     assert "unexplained difference" in capsys.readouterr().out
 
 
-def test_the_same_difference_with_a_logged_conflict_is_conflict_recorded(repo, tmp_path):
+def test_the_same_difference_with_a_logged_conflict_is_conflict_recorded(
+    repo: Path, tmp_path: Path
+) -> None:
     o, n = two_chains(
         repo, {MAIN_BAR: BAR.replace("v = 1", "v = 2")}, {MAIN_BAR: BAR.replace("v = 1", "v = 3")}
     )
     conflict = {"files": [MAIN_BAR], "class": "hand", "resolution": "chose 3"}
     rc, doc = run_map(repo, tmp_path, [(o, n, conflict)])
-    assert rc == 0 and doc["pairs"][0]["class"] == "conflict-recorded"
+    assert rc == 0
+    assert doc["pairs"][0]["class"] == "conflict-recorded"
 
 
 def test_a_pair_differing_only_in_import_lines_and_whitespace_is_import_or_whitespace(
-    repo, tmp_path, fake_range_diff
-):
+    repo: Path, tmp_path: Path, fake_range_diff: dict[str, str]
+) -> None:
     o, n = two_chains(
         repo,
         {
@@ -676,15 +747,18 @@ def test_a_pair_differing_only_in_import_lines_and_whitespace_is_import_or_white
     )
     fake_range_diff["text"] = f"1:  {o[:7]} ! 1:  {n[:7]} Bar two\n"
     rc, doc = run_map(repo, tmp_path, [(o, n, None)])
-    assert rc == 0 and doc["pairs"][0]["class"] == "import-or-whitespace"
+    assert rc == 0
+    assert doc["pairs"][0]["class"] == "import-or-whitespace"
 
 
 CFG = "src/main/java/acme/Cfg.java"
 
 
-def cfg_text(lines, dirty):
-    """A small interface file; `dirty` marks the blank line at index 3 with a tab
-    (trailing whitespace that a cleanup commit would have removed).
+def cfg_text(lines: Sequence[str], *, dirty: bool) -> str:
+    """Build a small interface file.
+
+    `dirty` marks the blank line at index 3 with a tab (trailing whitespace
+    that a cleanup commit would have removed).
     """
     body = "".join(
         (("\t" if dirty and i == 3 and not line else "") + line) + "\n"
@@ -696,28 +770,40 @@ def cfg_text(lines, dirty):
 CFG_LINES = ["\t@Item(", "\t}", "\t@Item(", "", "\t\tposition = 1,"]
 
 
-def whitespace_apart_chains(repo, old_lines, new_lines, new_last="\t\tposition = 1,"):
-    """The old chain adds Cfg.java with trailing whitespace then changes its
+def whitespace_apart_chains(
+    repo: Path, old_lines: list[str], new_lines: list[str], new_last: str = "\t\tposition = 1,"
+) -> tuple[tuple[str, str], tuple[str, str]]:
+    """Build two chains whose parents differ in whitespace.
+
+    The old chain adds Cfg.java with trailing whitespace then changes its
     lines 1..3; the new chain adds it cleaned, then makes its own change.
     """
     g(repo, "branch", "base")
     g(repo, "checkout", "-q", "-b", "old")
-    ox = commit(repo, {CFG: cfg_text(CFG_LINES, True)}, "Add Cfg")
-    o = commit(repo, {CFG: cfg_text(CFG_LINES[:1] + old_lines + CFG_LINES[4:], True)}, "Change Cfg")
+    ox = commit(repo, {CFG: cfg_text(CFG_LINES, dirty=True)}, "Add Cfg")
+    o = commit(
+        repo, {CFG: cfg_text(CFG_LINES[:1] + old_lines + CFG_LINES[4:], dirty=True)}, "Change Cfg"
+    )
     g(repo, "checkout", "-q", "-b", "new", "base")
-    clean = CFG_LINES[:4] + [new_last]
-    nx = commit(repo, {CFG: cfg_text(clean, False)}, "Add Cfg")
-    n = commit(repo, {CFG: cfg_text(clean[:1] + new_lines + clean[4:], False)}, "Change Cfg")
+    clean = [*CFG_LINES[:4], new_last]
+    nx = commit(repo, {CFG: cfg_text(clean, dirty=False)}, "Add Cfg")
+    n = commit(repo, {CFG: cfg_text(clean[:1] + new_lines + clean[4:], dirty=False)}, "Change Cfg")
     return (ox, nx), (o, n)
 
 
-def patches_of(repo, shas):
+def patches_of(repo: Path, shas: Sequence[str]) -> list[str]:
     return [
         cr.git(repo, "show", "--format=", "--no-color", "--no-renames", "-U0", sha) for sha in shas
     ]
 
 
-def map_whitespace_apart(repo, tmp_path, fake_range_diff, add, change):
+def map_whitespace_apart(
+    repo: Path,
+    tmp_path: Path,
+    fake_range_diff: dict[str, str],
+    add: tuple[str, str],
+    change: tuple[str, str],
+) -> tuple[int, dict[str, Any]]:
     fake_range_diff["text"] = (
         f"1:  {add[0][:7]} = 1:  {add[1][:7]} Add Cfg\n"
         f"2:  {change[0][:7]} ! 2:  {change[1][:7]} Change Cfg\n"
@@ -726,8 +812,8 @@ def map_whitespace_apart(repo, tmp_path, fake_range_diff, add, change):
 
 
 def test_hunks_aligned_differently_by_whitespace_apart_parents_still_map(
-    repo, tmp_path, fake_range_diff
-):
+    repo: Path, tmp_path: Path, fake_range_diff: dict[str, str]
+) -> None:
     add, change = whitespace_apart_chains(repo, [""], [""])
     diffs = patches_of(repo, change)
     # the scenario is real: the positional comparison cannot tell they agree
@@ -739,19 +825,20 @@ def test_hunks_aligned_differently_by_whitespace_apart_parents_still_map(
 
 
 def test_a_real_token_difference_is_still_unexplained_with_whitespace_apart_parents(
-    repo, tmp_path, fake_range_diff
-):
+    repo: Path, tmp_path: Path, fake_range_diff: dict[str, str]
+) -> None:
     add, change = whitespace_apart_chains(repo, [""], ["\t\thidden = true"])
     assert cr.net_changes(patches_of(repo, change)[0]) != cr.net_changes(
         patches_of(repo, change)[1]
     )
     rc, doc = map_whitespace_apart(repo, tmp_path, fake_range_diff, add, change)
-    assert rc == 1 and doc["pairs"][1]["class"] == "unexplained"
+    assert rc == 1
+    assert doc["pairs"][1]["class"] == "unexplained"
 
 
 def test_equal_net_change_but_a_tree_differing_in_a_kept_line_is_unexplained(
-    repo, tmp_path, fake_range_diff
-):
+    repo: Path, tmp_path: Path, fake_range_diff: dict[str, str]
+) -> None:
     # same net lines, hunks aligned differently, but the new tree differs from
     # the old one in a line neither patch touches
     add, change = whitespace_apart_chains(repo, [""], [""], new_last="\t\tposition = 9,")
@@ -759,10 +846,11 @@ def test_equal_net_change_but_a_tree_differing_in_a_kept_line_is_unexplained(
     assert cr.significant_changes(diffs[0]) != cr.significant_changes(diffs[1])
     assert cr.net_changes(diffs[0]) == cr.net_changes(diffs[1])
     rc, doc = map_whitespace_apart(repo, tmp_path, fake_range_diff, add, change)
-    assert rc == 1 and doc["pairs"][1]["class"] == "unexplained"
+    assert rc == 1
+    assert doc["pairs"][1]["class"] == "unexplained"
 
 
-def test_the_same_lines_added_in_another_order_are_unexplained(repo, tmp_path):
+def test_the_same_lines_added_in_another_order_are_unexplained(repo: Path, tmp_path: Path) -> None:
     g(repo, "branch", "base")
     g(repo, "checkout", "-q", "-b", "old")
     o = commit(
@@ -779,10 +867,11 @@ def test_the_same_lines_added_in_another_order_are_unexplained(repo, tmp_path):
     diffs = patches_of(repo, (o, n))
     assert cr.net_changes(diffs[0]) == cr.net_changes(diffs[1])
     rc, doc = run_map(repo, tmp_path, [(o, n, None)])
-    assert rc == 1 and doc["pairs"][0]["class"] == "unexplained"
+    assert rc == 1
+    assert doc["pairs"][0]["class"] == "unexplained"
 
 
-def test_net_changes_ignores_imports_whitespace_and_balanced_lines():
+def test_net_changes_ignores_imports_whitespace_and_balanced_lines() -> None:
     diff = (
         "diff --git a/x/A.java b/x/A.java\n@@ -1,2 +1,2 @@\n"
         "-import a.B;\n-  keep  ;\n+ keep ;\n+int  x;\n"
@@ -790,22 +879,24 @@ def test_net_changes_ignores_imports_whitespace_and_balanced_lines():
     assert cr.net_changes(diff) == {"x/A.java": {"int x;": 1}}
 
 
-def test_a_missing_old_commit_in_the_log_exits_1(repo, tmp_path, capsys):
+@pytest.mark.usefixtures("capsys")
+def test_a_missing_old_commit_in_the_log_exits_1(repo: Path, tmp_path: Path) -> None:
     change = {MAIN_BAR: BAR.replace("v = 1", "v = 2")}
-    o, n = two_chains(repo, change, change)
+    _o, _n = two_chains(repo, change, change)
     rc, doc = run_map(repo, tmp_path, [])
     assert rc == 1
     assert any("old commits differ" in e for e in doc["errors"])
 
 
-def test_a_subject_mismatch_exits_1(repo, tmp_path):
+def test_a_subject_mismatch_exits_1(repo: Path, tmp_path: Path) -> None:
     change = {MAIN_BAR: BAR.replace("v = 1", "v = 2")}
     o, n = two_chains(repo, change, change, new_subject="another subject")
     rc, doc = run_map(repo, tmp_path, [(o, n, None)])
-    assert rc == 1 and any("subject differs" in e for e in doc["errors"])
+    assert rc == 1
+    assert any("subject differs" in e for e in doc["errors"])
 
 
-def test_an_author_mismatch_exits_1(repo, tmp_path):
+def test_an_author_mismatch_exits_1(repo: Path, tmp_path: Path) -> None:
     g(repo, "branch", "base")
     g(repo, "checkout", "-q", "-b", "old")
     change = {MAIN_BAR: BAR.replace("v = 1", "v = 2")}
@@ -813,20 +904,24 @@ def test_an_author_mismatch_exits_1(repo, tmp_path):
     g(repo, "checkout", "-q", "-b", "new", "base")
     n = commit(repo, change, "Bar two", ("Zed", "zed@example.com"))
     rc, doc = run_map(repo, tmp_path, [(o, n, None)])
-    assert rc == 1 and any("author differs" in e for e in doc["errors"])
+    assert rc == 1
+    assert any("author differs" in e for e in doc["errors"])
 
 
-def test_a_new_commit_missing_from_the_range_exits_1(repo, tmp_path):
+def test_a_new_commit_missing_from_the_range_exits_1(repo: Path, tmp_path: Path) -> None:
     change = {MAIN_BAR: BAR.replace("v = 1", "v = 2")}
     o, n = two_chains(repo, change, change)
     extra = commit(repo, {MAIN_FOO: FOO + "// more\n"}, "an extra commit")
     rc, doc = run_map(repo, tmp_path, [(o, n, None)])
-    assert rc == 1 and any("new commits plus the inserted" in e for e in doc["errors"])
+    assert rc == 1
+    assert any("new commits plus the inserted" in e for e in doc["errors"])
     rc, doc = run_map(repo, tmp_path, [(o, n, None)], "--inserted", extra)
     assert rc == 0
 
 
-def test_an_incomplete_log_is_unusable(repo, tmp_path, capsys):
+def test_an_incomplete_log_is_unusable(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     log = tmp_path / "log.json"
     log.write_text(json.dumps({"status": "stopped", "picks": []}))
     rc = cr.main(
@@ -844,7 +939,8 @@ def test_an_incomplete_log_is_unusable(repo, tmp_path, capsys):
             str(tmp_path / "m.json"),
         ]
     )
-    assert rc == 2 and "not complete" in capsys.readouterr().err
+    assert rc == 2
+    assert "not complete" in capsys.readouterr().err
 
 
 # ---------- the range-diff row parser ----------
@@ -859,7 +955,7 @@ RD = """1:  1111111 = 1:  aaaaaaa Bar two
 """
 
 
-def test_parse_range_diff_reads_header_rows_only():
+def test_parse_range_diff_reads_header_rows_only() -> None:
     assert cr.parse_range_diff(RD) == [
         ("=", "1111111", "aaaaaaa"),
         ("!", "2222222", "bbbbbbb"),
@@ -871,17 +967,23 @@ def test_parse_range_diff_reads_header_rows_only():
 # ---------- the import-only pairing of range-diff rows ----------
 
 
-def import_only_scene(repo, old_change, new_change, earlier=None):
-    """O: the original (an import-only patch unless `old_change` says more); N:
-    its replay on the wildcard line; both subjects equal.  `earlier` is a
-    commit of the new line before the wildcard commit (a compile fix).
-    Returns (O, N).
+def import_only_scene(
+    repo: Path,
+    old_change: Mapping[str, str],
+    new_change: Mapping[str, str],
+    earlier: Mapping[str, str] | None = None,
+) -> tuple[str, str]:
+    """Build an original O and its replay N; return (O, N).
+
+    O is the original (an import-only patch unless `old_change` says more); N
+    is its replay on the wildcard line; both subjects are equal.  `earlier` is
+    a commit of the new line before the wildcard commit (a compile fix).
     """
     g(repo, "branch", "base")
     g(repo, "checkout", "-q", "-b", "old")
     o = commit(repo, old_change, "Foo imports")
     g(repo, "checkout", "-q", "-b", "new", "base")
-    if earlier:
+    if earlier is not None:
         commit(repo, earlier, "earlier change on the new line")
     commit(repo, {MAIN_FOO: FOO_WILD}, "refactor: use wildcard imports")
     n = commit(repo, new_change, "Foo imports", allow_empty=not new_change)
@@ -896,25 +998,29 @@ GAMMA_IMPORT = {
 
 
 @pytest.fixture
-def fake_range_diff(monkeypatch):
+def fake_range_diff(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     """Script `git range-diff`; every other git call is the real one."""
     box = {"text": ""}
     real = cr.git
 
-    def fake(r, *args, **kw):
+    def fake(
+        r: Path, *args: str, stdin: str | None = None, env: dict[str, str] | None = None
+    ) -> str:
         if args and args[0] == "range-diff":
             return box["text"]
-        return real(r, *args, **kw)
+        return real(r, *args, stdin=stdin, env=env)
 
     monkeypatch.setattr(cr, "git", fake)
     return box
 
 
-def rows(o, n):
+def rows(o: str, n: str) -> str:
     return f"1:  {o[:7]} < -:  ------- Foo imports\n-:  ------- > 1:  {n[:7]} Foo imports\n"
 
 
-def map_pair(repo, tmp_path, o, n, *extra, joined_new=None):
+def map_pair(
+    repo: Path, tmp_path: Path, o: str, n: str, *extra: str, joined_new: str | None = None
+) -> tuple[int, dict[str, Any]]:
     log = tmp_path / "log.json"
     write_log(log, [(o, joined_new or n, None)], {o: "Foo imports"})
     out = tmp_path / "map.json"
@@ -938,7 +1044,9 @@ def map_pair(repo, tmp_path, o, n, *extra, joined_new=None):
     return rc, json.loads(out.read_text())
 
 
-def test_range_diff_import_only_pair_accepted(repo, tmp_path, fake_range_diff):
+def test_range_diff_import_only_pair_accepted(
+    repo: Path, tmp_path: Path, fake_range_diff: dict[str, str]
+) -> None:
     o, n = import_only_scene(repo, GAMMA_IMPORT, {})
     fake_range_diff["text"] = rows(o, n)
     rc, doc = map_pair(repo, tmp_path, o, n)
@@ -946,10 +1054,13 @@ def test_range_diff_import_only_pair_accepted(repo, tmp_path, fake_range_diff):
     assert doc["range_diff_accepted"] == [
         {"old": o, "new": n, "old_patch": "imports-or-whitespace", "tree": "equal-outside-imports"}
     ]
-    assert doc["range_diff"]["<"] == 1 and doc["range_diff"][">"] == 1
+    assert doc["range_diff"]["<"] == 1
+    assert doc["range_diff"][">"] == 1
 
 
-def test_range_diff_import_only_pair_accepted_with_a_fix_patch(repo, tmp_path, fake_range_diff):
+def test_range_diff_import_only_pair_accepted_with_a_fix_patch(
+    repo: Path, tmp_path: Path, fake_range_diff: dict[str, str]
+) -> None:
     o, n = import_only_scene(
         repo, GAMMA_IMPORT, {}, earlier={MAIN_BAR: BAR.replace("v = 1", "v = 4")}
     )
@@ -965,42 +1076,45 @@ def test_range_diff_import_only_pair_accepted_with_a_fix_patch(repo, tmp_path, f
 
 
 def test_range_diff_import_only_pair_rejected_when_the_old_patch_changes_a_non_import_line(
-    repo, tmp_path, fake_range_diff
-):
+    repo: Path, tmp_path: Path, fake_range_diff: dict[str, str]
+) -> None:
     old_change = {MAIN_FOO: GAMMA_IMPORT[MAIN_FOO].replace("\tBeta b;\n", "\tBeta b;\n\tint x;\n")}
     o, n = import_only_scene(
         repo, old_change, {MAIN_FOO: FOO_WILD.replace("\tBeta b;\n", "\tBeta b;\n\tint x;\n")}
     )
     fake_range_diff["text"] = rows(o, n)
     rc, doc = map_pair(repo, tmp_path, o, n)
-    assert rc == 1 and doc["range_diff_accepted"] == []
+    assert rc == 1
+    assert doc["range_diff_accepted"] == []
     assert any("not an accepted import-only pairing" in e for e in doc["errors"])
 
 
 def test_range_diff_import_only_pair_rejected_when_the_old_patch_touches_a_non_java_file(
-    repo, tmp_path, fake_range_diff
-):
+    repo: Path, tmp_path: Path, fake_range_diff: dict[str, str]
+) -> None:
     o, n = import_only_scene(repo, {**GAMMA_IMPORT, "data.tsv": "a\tb\n"}, {"data.tsv": "a\tb\n"})
     fake_range_diff["text"] = rows(o, n)
     rc, doc = map_pair(repo, tmp_path, o, n)
-    assert rc == 1 and doc["range_diff_accepted"] == []
+    assert rc == 1
+    assert doc["range_diff_accepted"] == []
 
 
 def test_range_diff_import_only_pair_rejected_when_the_new_tree_differs_in_a_non_import_line(
-    repo, tmp_path, fake_range_diff
-):
+    repo: Path, tmp_path: Path, fake_range_diff: dict[str, str]
+) -> None:
     o, n = import_only_scene(
         repo, GAMMA_IMPORT, {}, earlier={MAIN_BAR: BAR.replace("v = 1", "v = 4")}
     )
     fake_range_diff["text"] = rows(o, n)
     rc, doc = map_pair(repo, tmp_path, o, n)
-    assert rc == 1 and doc["range_diff_accepted"] == []
+    assert rc == 1
+    assert doc["range_diff_accepted"] == []
     assert doc["pairs"][0]["class"] == "import-or-whitespace"
 
 
 def test_range_diff_import_only_pair_rejected_when_the_log_joins_another_sha(
-    repo, tmp_path, fake_range_diff
-):
+    repo: Path, tmp_path: Path, fake_range_diff: dict[str, str]
+) -> None:
     o, n = import_only_scene(repo, GAMMA_IMPORT, {})
     other = commit(repo, {MAIN_FOO: FOO_WILD + "// other\n"}, "Foo imports")
     fake_range_diff["text"] = rows(o, n)
@@ -1023,12 +1137,13 @@ def test_range_diff_import_only_pair_rejected_when_the_log_joins_another_sha(
         ]
     )
     doc = json.loads(out.read_text())
-    assert rc == 1 and doc["range_diff_accepted"] == []
+    assert rc == 1
+    assert doc["range_diff_accepted"] == []
 
 
 def test_range_diff_import_only_pair_rejected_when_the_fix_patch_does_not_apply(
-    repo, tmp_path, fake_range_diff
-):
+    repo: Path, tmp_path: Path, fake_range_diff: dict[str, str]
+) -> None:
     o, n = import_only_scene(repo, GAMMA_IMPORT, {})
     fix = tmp_path / "fix.patch"
     fix.write_text(
@@ -1037,16 +1152,20 @@ def test_range_diff_import_only_pair_rejected_when_the_fix_patch_does_not_apply(
     )
     fake_range_diff["text"] = rows(o, n)
     rc, doc = map_pair(repo, tmp_path, o, n, "--fix-patch", str(fix))
-    assert rc == 1 and doc["range_diff_accepted"] == []
+    assert rc == 1
+    assert doc["range_diff_accepted"] == []
 
 
-def test_an_only_new_row_beyond_the_inserted_commits_exits_1(repo, tmp_path, fake_range_diff):
+def test_an_only_new_row_beyond_the_inserted_commits_exits_1(
+    repo: Path, tmp_path: Path, fake_range_diff: dict[str, str]
+) -> None:
     o, n = import_only_scene(repo, GAMMA_IMPORT, {})
     fake_range_diff["text"] = (
         f"1:  {o[:7]} = 1:  {n[:7]} Foo imports\n-:  ------- > 2:  {'f' * 7} surplus\n"
     )
     rc, doc = map_pair(repo, tmp_path, o, n)
-    assert rc == 1 and any("only-new rows" in e for e in doc["errors"])
+    assert rc == 1
+    assert any("only-new rows" in e for e in doc["errors"])
     fake_range_diff["text"] = (
         f"1:  {o[:7]} = 1:  {n[:7]} Foo imports\n-:  ------- > 2:  {n[:7]} surplus\n"
     )
@@ -1054,7 +1173,9 @@ def test_an_only_new_row_beyond_the_inserted_commits_exits_1(repo, tmp_path, fak
     assert rc == 1  # the inserted commit is also a logged replay: set mismatch
 
 
-def test_an_inserted_commit_accounts_for_its_only_new_row(repo, tmp_path, fake_range_diff):
+def test_an_inserted_commit_accounts_for_its_only_new_row(
+    repo: Path, tmp_path: Path, fake_range_diff: dict[str, str]
+) -> None:
     change = {MAIN_BAR: BAR.replace("v = 1", "v = 2")}
     o, n = two_chains(repo, change, change)
     ins = commit(repo, {MAIN_FOO: FOO + "// more\n"}, "inserted")
@@ -1069,12 +1190,14 @@ def test_an_inserted_commit_accounts_for_its_only_new_row(repo, tmp_path, fake_r
 
 
 def test_patched_tree_prints_the_tree_and_exits_2_when_the_patch_does_not_apply(
-    repo, tmp_path, capsys
-):
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     (repo / MAIN_BAR).write_text(BAR.replace("v = 1", "v = 5"))
     patch = tmp_path / "p.patch"
     patch.write_text(
-        subprocess.run(["git", "-C", str(repo), "diff"], capture_output=True, text=True).stdout
+        subprocess.run(
+            ["git", "-C", str(repo), "diff"], capture_output=True, text=True, check=False
+        ).stdout
     )
     g(repo, "checkout", "-q", "--", MAIN_BAR)
     head = g(repo, "rev-parse", "HEAD")
@@ -1115,23 +1238,42 @@ MAINTAINER = ("Mae", "mae@example.com")
 
 
 class Scene:
-    pass
+    """The commits and paths of one rebuilt-tag scene, set by `gate_scene`."""
+
+    repo: Path
+    prev: str
+    old_pick: str
+    old: str
+    fix: str
+    fix_patch: Path
+    cleanup: str
+    wildcard: str
+    foreign: str
+    new: str
+    inserted: list[str]
+    classpath: Path
+    tags_before: Path
+    out: Path
+    worktree: Path
 
 
 def gate_scene(
-    tmp_path,
-    fix_author=RSBFOX,
-    fix_message="fix shortest path (#929)",
-    cleanup_files=None,
-    wildcard_files=None,
-    cleanup_message=CLEANUP_SUBJECT,
-    foreign=False,
-    marker_author=MAINTAINER,
-    old_pick=False,
-    base_files=None,
-):
-    """A tiny rebuilt .2: P -> OLD(marker) on the old line; P -> FIX -> CLEANUP -> WILDCARD
-    -> MARKER on the new line.
+    tmp_path: Path,
+    fix_author: tuple[str, str] = RSBFOX,
+    fix_message: str = "fix shortest path (#929)",
+    cleanup_files: Mapping[str, str] | None = None,
+    wildcard_files: Mapping[str, str] | None = None,
+    cleanup_message: str = CLEANUP_SUBJECT,
+    *,
+    foreign: bool = False,
+    marker_author: tuple[str, str] = MAINTAINER,
+    old_pick: bool = False,
+    base_files: Mapping[str, str] | None = None,
+) -> Scene:
+    """Build a tiny rebuilt .2 scene.
+
+    P -> OLD(marker) on the old line; P -> FIX -> CLEANUP -> WILDCARD -> MARKER
+    on the new line.
     """
     s = Scene()
     tmp_path.mkdir(parents=True, exist_ok=True)
@@ -1191,9 +1333,9 @@ def gate_scene(
 
 
 @pytest.fixture
-def seams(monkeypatch):
+def seams(monkeypatch: pytest.MonkeyPatch) -> Box:
     """Fake the slow and the remote seams; each can be tuned through the box."""
-    box = {
+    box: Box = {
         "gradle_rc": 0,
         "tests": 12,
         "deps": "+--- net.runelite:client:latest.release -> 1.13.6\n",
@@ -1205,30 +1347,34 @@ def seams(monkeypatch):
         "calls": [],
     }
 
-    def gradle(worktree, *tasks):
+    def gradle(worktree: PathArg, *tasks: str) -> tuple[str, int]:
         box["calls"].append(tasks)
         if tasks[0] == "dependencies":
-            return box["deps"], 0
+            return str(box["deps"]), 0
         d = Path(worktree) / "build/test-results/test"
         d.mkdir(parents=True, exist_ok=True)
         (d / "TEST-a.xml").write_text(f'<testsuite name="a" tests="{box["tests"]}"/>')
-        return "BUILD", box["gradle_rc"]
+        return "BUILD", int(box["gradle_rc"])
 
-    def tokens(repo, refs):
+    def tokens(_repo: PathArg, refs: Sequence[str]) -> tuple[str, int]:
         # the first ref is OLD (largest), the last NEW (smallest)
         totals = box["totals"] or {ref: 1000 - 10 * i for i, ref in enumerate(refs)}
         out = "".join(f"# ref {ref}\n\nTOTAL\t{totals[ref]} tokens\t3 files\n" for ref in refs)
         return out, 0
 
-    def bytecode(repo, base, head, classpath, work):
-        return box["bytecode_rc"], "identical" if box["bytecode_rc"] == 0 else "class files differ"
+    def bytecode(
+        _repo: PathArg, _base: str, _head: str, _classpath: PathArg, _work: PathArg
+    ) -> tuple[int, str]:
+        return int(box["bytecode_rc"]), (
+            "identical" if box["bytecode_rc"] == 0 else "class files differ"
+        )
 
-    def remote(repo, name, *patterns):
+    def remote(_repo: PathArg, _name: str, *patterns: str) -> tuple[int, str, str]:
         if box["remote_rc"]:
-            return box["remote_rc"], "", "network down"
+            return int(box["remote_rc"]), "", "network down"
         if "--heads" in patterns:
-            return 0, box["rebuild_branches"], ""
-        return 0, box["remote"], ""
+            return 0, str(box["rebuild_branches"]), ""
+        return 0, str(box["remote"]), ""
 
     monkeypatch.setattr(cr, "gradle_run", gradle)
     monkeypatch.setattr(cr, "measure_tokens", tokens)
@@ -1238,27 +1384,27 @@ def seams(monkeypatch):
     return box
 
 
-def ctx_of(s, **over):
-    args = dict(
-        repo=s.repo,
-        worktree=s.worktree,
-        tag="v1.22.2",
-        old=s.old,
-        new=s.new,
-        prev_old=s.prev,
-        prev_new=s.prev,
-        inserted=s.inserted,
-        fix_patch=s.fix_patch,
-        classpath_file=s.classpath,
-        tags_before=s.tags_before,
-        out=s.out,
-        logs=[],
-    )
+def ctx_of(s: Scene, **over: object) -> cr.Ctx:
+    args: dict[str, Any] = {
+        "repo": s.repo,
+        "worktree": s.worktree,
+        "tag": "v1.22.2",
+        "old": s.old,
+        "new": s.new,
+        "prev_old": s.prev,
+        "prev_new": s.prev,
+        "inserted": s.inserted,
+        "fix_patch": s.fix_patch,
+        "classpath_file": s.classpath,
+        "tags_before": s.tags_before,
+        "out": s.out,
+        "logs": [],
+    }
     args.update(over)
     return cr.Ctx(**args)
 
 
-def gate_argv(s, *extra):
+def gate_argv(s: Scene, *extra: str) -> list[str]:
     return [
         "gate",
         "--repo",
@@ -1289,25 +1435,34 @@ def gate_argv(s, *extra):
     ]
 
 
-def test_gate_passes_all_eight_gates_and_writes_gate_json(tmp_path, seams, capsys):
+@pytest.mark.usefixtures("seams")
+def test_gate_passes_all_eight_gates_and_writes_gate_json(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     s = gate_scene(tmp_path)
     assert cr.main(gate_argv(s)) == 0
     doc = json.loads((s.out / "gate.json").read_text())
     assert list(doc["gates"]) == ["G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8"]
     assert all(v["pass"] for v in doc["gates"].values()), doc["gates"]
-    assert doc["tag"] == "v1.22.2" and doc["old"] == s.old and doc["new"] == s.new
-    assert doc["inserted"] == s.inserted and doc["pass"] is True
+    assert doc["tag"] == "v1.22.2"
+    assert doc["old"] == s.old
+    assert doc["new"] == s.new
+    assert doc["inserted"] == s.inserted
+    assert doc["pass"] is True
     g1 = doc["gates"]["G1"]["detail"]
-    assert g1["tests"] == 12 and g1["runelite_client"] == "1.13.6"
+    assert g1["tests"] == 12
+    assert g1["runelite_client"] == "1.13.6"
     assert "all gates pass" in capsys.readouterr().out
 
 
-def test_the_gradle_seam_gets_an_absolute_worktree_path(tmp_path, monkeypatch):
+def test_the_gradle_seam_gets_an_absolute_worktree_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     calls = []
     monkeypatch.setattr(
         cr,
         "run",
-        lambda argv, **kw: calls.append(argv) or subprocess.CompletedProcess(argv, 0, b"", b""),
+        lambda argv, **_kw: calls.append(argv) or subprocess.CompletedProcess(argv, 0, b"", b""),
     )
     monkeypatch.chdir(tmp_path)
     cr.gradle_run(Path("some-wt"), "test")
@@ -1316,8 +1471,10 @@ def test_the_gradle_seam_gets_an_absolute_worktree_path(tmp_path, monkeypatch):
     assert "--no-daemon" in argv
 
 
-def test_a_missing_executable_is_unusable_input_not_a_traceback(monkeypatch):
-    def no_such_binary(argv, **kw):
+def test_a_missing_executable_is_unusable_input_not_a_traceback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def no_such_binary(argv: Sequence[str], **_kw: object) -> NoReturn:
         raise FileNotFoundError(2, "No such file or directory", argv[0])
 
     monkeypatch.setattr(cr.subprocess, "run", no_such_binary)
@@ -1325,16 +1482,17 @@ def test_a_missing_executable_is_unusable_input_not_a_traceback(monkeypatch):
         cr.git(".", "status")
 
 
+@pytest.mark.usefixtures("seams")
 def test_a_gate_that_crashes_is_recorded_and_the_other_gates_and_gate_json_survive(
-    tmp_path, seams, monkeypatch, capsys
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     # an unexpected exception used to abort the run before gate.json
     s = gate_scene(tmp_path)
 
-    def crash(ctx):
+    def crash(_ctx: cr.Ctx) -> NoReturn:
         raise IndexError("malformed TOTAL line")
 
-    def argparse_exit(ctx):
+    def argparse_exit(_ctx: cr.Ctx) -> NoReturn:
         raise SystemExit(2)
 
     monkeypatch.setitem(cr.GATES, "G6", crash)
@@ -1346,27 +1504,29 @@ def test_a_gate_that_crashes_is_recorded_and_the_other_gates_and_gate_json_survi
         "pass": False,
         "detail": {"error": "IndexError: malformed TOTAL line"},
     }
-    assert (
-        doc["gates"]["G3"]["pass"] is False
-        and "SystemExit" in doc["gates"]["G3"]["detail"]["error"]
-    )
-    assert doc["gates"]["G4"]["pass"] is True and doc["pass"] is False
+    assert doc["gates"]["G3"]["pass"] is False
+    assert "SystemExit" in doc["gates"]["G3"]["detail"]["error"]
+    assert doc["gates"]["G4"]["pass"] is True
+    assert doc["pass"] is False
     assert "failed G3, G6" in capsys.readouterr().out
 
 
+@pytest.mark.usefixtures("seams")
 def test_gate_takes_the_fix_author_fix_file_and_release_tags_as_arguments(
-    tmp_path, seams, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # another chain no longer needs a code edit
     s = gate_scene(tmp_path, fix_author=("Zed", "zed@example.com"))
     ok, detail = cr.gate_g2(ctx_of(s))
-    assert not ok and any("not rsbfox" in p for p in detail["problems"])
+    assert not ok
+    assert any("not rsbfox" in p for p in detail["problems"])
     ok, detail = cr.gate_g2(ctx_of(s, fix_author="Zed <zed@example.com>"))
     assert ok, detail
     ok, detail = cr.gate_g2(
         ctx_of(s, fix_author="Zed <zed@example.com>", fix_file="src/main/java/acme/Elsewhere.java")
     )
-    assert ok and "fix_commits" not in detail
+    assert ok
+    assert "fix_commits" not in detail
 
     asked = []
     remote = cr.ls_remote
@@ -1383,13 +1543,15 @@ def test_gate_takes_the_fix_author_fix_file_and_release_tags_as_arguments(
     assert cr.main(gate_argv(s)) == 1  # the default author is still rsbfox
 
 
-def test_gate_g1_runs_the_four_tasks_without_the_daemon(tmp_path, seams):
+def test_gate_g1_runs_the_four_tasks_without_the_daemon(tmp_path: Path, seams: Box) -> None:
     s = gate_scene(tmp_path)
     cr.main(gate_argv(s))
     assert ("compileTestJava", "test", "checkstyleMain", "checkstyleTest") in seams["calls"]
 
 
-def test_a_failing_gate_makes_the_command_exit_1_but_the_others_still_run(tmp_path, seams):
+def test_a_failing_gate_makes_the_command_exit_1_but_the_others_still_run(
+    tmp_path: Path, seams: Box
+) -> None:
     seams["remote"] = "ccc\trefs/tags/v1.22.2\nbbb\trefs/tags/v1.22.3\n"
     s = gate_scene(tmp_path)
     assert cr.main(gate_argv(s)) == 1
@@ -1398,7 +1560,10 @@ def test_a_failing_gate_makes_the_command_exit_1_but_the_others_still_run(tmp_pa
     assert doc["pass"] is False
 
 
-def test_a_dirty_worktree_or_one_not_at_new_exits_2(tmp_path, seams, capsys):
+@pytest.mark.usefixtures("seams")
+def test_a_dirty_worktree_or_one_not_at_new_exits_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     s = gate_scene(tmp_path)
     (s.worktree / "src/main/java/acme/Foo.java").write_text("dirty\n")
     assert cr.main(gate_argv(s)) == 2
@@ -1410,7 +1575,8 @@ def test_a_dirty_worktree_or_one_not_at_new_exits_2(tmp_path, seams, capsys):
     assert not (s.out / "gate.json").exists()
 
 
-def test_a_missing_input_file_exits_2(tmp_path, seams, capsys):
+@pytest.mark.usefixtures("seams")
+def test_a_missing_input_file_exits_2(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     s = gate_scene(tmp_path)
     s.fix_patch.unlink()
     assert cr.main(gate_argv(s)) == 2
@@ -1420,17 +1586,19 @@ def test_a_missing_input_file_exits_2(tmp_path, seams, capsys):
 # ---- G1
 
 
-def test_g1_fails_on_a_red_build_and_on_zero_tests(tmp_path, seams):
+def test_g1_fails_on_a_red_build_and_on_zero_tests(tmp_path: Path, seams: Box) -> None:
     s = gate_scene(tmp_path)
     seams["gradle_rc"] = 1
     ok, detail = cr.gate_g1(ctx_of(s))
-    assert not ok and detail["gradle_exit"] == 1
+    assert not ok
+    assert detail["gradle_exit"] == 1
     seams["gradle_rc"], seams["tests"] = 0, 0
     ok, detail = cr.gate_g1(ctx_of(s))
-    assert not ok and detail["tests"] == 0
+    assert not ok
+    assert detail["tests"] == 0
 
 
-def test_g1_records_the_unpinned_client_version_it_resolved(tmp_path, seams):
+def test_g1_records_the_unpinned_client_version_it_resolved(tmp_path: Path, seams: Box) -> None:
     s = gate_scene(tmp_path)
     seams["deps"] = "+--- net.runelite:client:1.13.7\n"
     assert cr.gate_g1(ctx_of(s))[1]["runelite_client"] == "1.13.7"
@@ -1441,16 +1609,18 @@ def test_g1_records_the_unpinned_client_version_it_resolved(tmp_path, seams):
     assert detail["runelite_client"] == "unresolved"
 
 
-def test_g1_fails_when_the_client_version_cannot_be_read(tmp_path, seams):
+def test_g1_fails_when_the_client_version_cannot_be_read(tmp_path: Path, seams: Box) -> None:
     # an unattributable run must not pass
     s = gate_scene(tmp_path)
     seams["deps"] = "nothing useful\n"
     ok, detail = cr.gate_g1(ctx_of(s))
-    assert not ok and "could not be read" in detail["problem"]
-    assert detail["gradle_exit"] == 0 and detail["tests"] > 0
+    assert not ok
+    assert "could not be read" in detail["problem"]
+    assert detail["gradle_exit"] == 0
+    assert detail["tests"] > 0
 
 
-def test_the_init_script_pin_matches_the_rewriters_pin():
+def test_the_init_script_pin_matches_the_rewriters_pin() -> None:
     # the pin lives in two places; they must not drift apart
     text = (ROOT / "scripts" / "data" / "runelite-1.13.6-classpath.init.gradle").read_text()
     (pin,) = re.findall(r"def pinnedRuneLite = '([^']+)'", text)
@@ -1461,14 +1631,15 @@ def test_the_init_script_pin_matches_the_rewriters_pin():
 # ---- G2
 
 
-def test_g2_passes_on_the_expected_shape(tmp_path, seams):
+@pytest.mark.usefixtures("seams")
+def test_g2_passes_on_the_expected_shape(tmp_path: Path) -> None:
     s = gate_scene(tmp_path)
     ok, detail = cr.gate_g2(ctx_of(s))
     assert ok, detail
     assert detail["fix_commits"] == [s.fix]
 
 
-def _break_fix_patch(s):
+def _break_fix_patch(s: Scene) -> None:
     s.fix_patch.write_text(s.fix_patch.read_text().replace("COL_QUESTPOINTS_OVERRIDE", "OTHER"))
 
 
@@ -1477,58 +1648,64 @@ def _break_fix_patch(s):
 # the former test names without the g2_flags prefix.
 G2_FLAG_CASES = [
     pytest.param(
-        dict(cleanup_message=CLEANUP_SUBJECT + "\n\nCo-Authored-By: Someone <s@x>"),
+        {"cleanup_message": CLEANUP_SUBJECT + "\n\nCo-Authored-By: Someone <s@x>"},
         None,
-        lambda s: ["attribution trailer"],
+        lambda _s: ["attribution trailer"],
         id="an_attribution_trailer_in_an_inserted_commit",
     ),
     pytest.param(
-        dict(cleanup_message=CLEANUP_SUBJECT + "\n\nDone for D" + "-12."),
+        {"cleanup_message": CLEANUP_SUBJECT + "\n\nDone for D" + "-12."},
         None,
-        lambda s: ["planning label"],
+        lambda _s: ["planning label"],
         id="an_internal_planning_label",
     ),
     pytest.param(
-        dict(fix_author=("Ann", "ann@example.com")),
+        {"fix_author": ("Ann", "ann@example.com")},
         None,
-        lambda s: ["authored by Ann"],
+        lambda _s: ["authored by Ann"],
         id="a_compile_fix_with_another_author",
     ),
     pytest.param(
         {},
         _break_fix_patch,
-        lambda s: ["differs from the fix patch"],
+        lambda _s: ["differs from the fix patch"],
         id="a_compile_fix_that_differs_from_the_fix_patch",
     ),
     pytest.param(
-        dict(foreign=True),
+        {"foreign": True},
         None,
         lambda s: [s.foreign],
         id="a_commit_that_is_neither_picked_nor_inserted",
     ),
     pytest.param(
-        dict(marker_author=("Zed", "zed@example.com")),
+        {"marker_author": ("Zed", "zed@example.com")},
         None,
         lambda s: [s.new],
         id="a_tip_that_is_not_an_empty_remark_of_the_old_marker",
     ),
     pytest.param(
-        dict(
-            cleanup_files={
+        {
+            "cleanup_files": {
                 "src/main/java/acme/Foo.java": GATE_FOO_CLEAN,
                 "build.gradle": "plugins { id 'x' }\n",
                 "data.tsv": "a\n",
             }
-        ),
+        },
         None,
-        lambda s: ["build files differ", "non-java files differ"],
+        lambda _s: ["build files differ", "non-java files differ"],
         id="a_change_to_a_gradle_file_and_to_a_non_java_file",
     ),
 ]
 
 
-@pytest.mark.parametrize("scene_args, mutate, expected", G2_FLAG_CASES)
-def test_g2_flags(tmp_path, seams, scene_args, mutate, expected):
+@pytest.mark.parametrize(("scene_args", "mutate", "expected"), G2_FLAG_CASES)
+@pytest.mark.usefixtures("seams")
+def test_g2_flags(
+    tmp_path: Path,
+    scene_args: dict[str, Any],
+    mutate: Callable[[Scene], None] | None,
+    expected: Callable[[Scene], list[str]],
+) -> None:
     s = gate_scene(tmp_path, **scene_args)
     if mutate:
         mutate(s)
@@ -1538,7 +1715,8 @@ def test_g2_flags(tmp_path, seams, scene_args, mutate, expected):
         assert any(needle in p for p in detail["problems"]), needle
 
 
-def test_g2_accepts_logged_picks_between_the_previous_tip_and_the_new_one(tmp_path, seams):
+@pytest.mark.usefixtures("seams")
+def test_g2_accepts_logged_picks_between_the_previous_tip_and_the_new_one(tmp_path: Path) -> None:
     s = gate_scene(tmp_path)
     log = tmp_path / "picks.json"
     write_log(log, [(s.old, s.new, None)])
@@ -1549,13 +1727,16 @@ def test_g2_accepts_logged_picks_between_the_previous_tip_and_the_new_one(tmp_pa
 # ---- G3, G4, G5
 
 
-def test_g3_passes_a_cleanup_that_only_removes_imports_and_whitespace(tmp_path, seams):
+@pytest.mark.usefixtures("seams")
+def test_g3_passes_a_cleanup_that_only_removes_imports_and_whitespace(tmp_path: Path) -> None:
     s = gate_scene(tmp_path)
     ok, detail = cr.gate_g3(ctx_of(s))
-    assert ok and detail["files"] == 1
+    assert ok
+    assert detail["files"] == 1
 
 
-def test_g3_fails_a_cleanup_that_adds_an_import_or_changes_code(tmp_path, seams):
+@pytest.mark.usefixtures("seams")
+def test_g3_fails_a_cleanup_that_adds_an_import_or_changes_code(tmp_path: Path) -> None:
     s = gate_scene(
         tmp_path,
         cleanup_files={
@@ -1565,7 +1746,8 @@ def test_g3_fails_a_cleanup_that_adds_an_import_or_changes_code(tmp_path, seams)
         },
     )
     ok, detail = cr.gate_g3(ctx_of(s))
-    assert not ok and any("adds an import" in o for o in detail["offences"])
+    assert not ok
+    assert any("adds an import" in o for o in detail["offences"])
     s2 = gate_scene(
         tmp_path / "second",
         cleanup_files={"src/main/java/acme/Foo.java": GATE_FOO_CLEAN.replace("Beta b;", "Beta c;")},
@@ -1574,20 +1756,27 @@ def test_g3_fails_a_cleanup_that_adds_an_import_or_changes_code(tmp_path, seams)
     assert not ok
 
 
-def test_g3_needs_exactly_one_style_commit(tmp_path, seams):
+@pytest.mark.usefixtures("seams")
+def test_g3_needs_exactly_one_style_commit(tmp_path: Path) -> None:
     s = gate_scene(tmp_path, cleanup_message="chore: tidy")
     ok, detail = cr.gate_g3(ctx_of(s))
-    assert not ok and "expected one" in detail["error"]
+    assert not ok
+    assert "expected one" in detail["error"]
 
 
-def test_g4_passes_when_the_wildcard_commit_is_the_rewriters_output(tmp_path, seams):
+@pytest.mark.usefixtures("seams")
+def test_g4_passes_when_the_wildcard_commit_is_the_rewriters_output(tmp_path: Path) -> None:
     s = gate_scene(tmp_path)
     ok, detail = cr.gate_g4(ctx_of(s))
     assert ok, detail
-    assert detail["check_exit"] == 0 and detail["bytecode_exit"] == 0
+    assert detail["check_exit"] == 0
+    assert detail["bytecode_exit"] == 0
 
 
-def test_g4_fails_when_the_wildcard_commit_differs_from_the_rewriters_output(tmp_path, seams):
+@pytest.mark.usefixtures("seams")
+def test_g4_fails_when_the_wildcard_commit_differs_from_the_rewriters_output(
+    tmp_path: Path,
+) -> None:
     s = gate_scene(
         tmp_path,
         wildcard_files={
@@ -1601,9 +1790,10 @@ def test_g4_fails_when_the_wildcard_commit_differs_from_the_rewriters_output(tmp
     assert any("not the rewriter's output" in p for p in detail["problems"])
 
 
+@pytest.mark.usefixtures("seams")
 def test_g4_fails_when_the_wildcard_commit_also_touches_a_test_source_or_a_resource(
-    tmp_path, seams
-):
+    tmp_path: Path,
+) -> None:
     # only src/main/java was compared; a stray src/test edit passed G4
     s = gate_scene(
         tmp_path,
@@ -1619,35 +1809,45 @@ def test_g4_fails_when_the_wildcard_commit_also_touches_a_test_source_or_a_resou
     assert any("outside src/main/java" in p and TEST_FOO in p for p in detail["problems"])
 
 
-def test_g4_records_no_stray_file_for_a_wildcard_commit_inside_src_main_java(tmp_path, seams):
+@pytest.mark.usefixtures("seams")
+def test_g4_records_no_stray_file_for_a_wildcard_commit_inside_src_main_java(
+    tmp_path: Path,
+) -> None:
     s = gate_scene(tmp_path)
     ok, detail = cr.gate_g4(ctx_of(s))
-    assert ok and detail["files_outside_src_main"] == []
+    assert ok
+    assert detail["files_outside_src_main"] == []
 
 
-def test_g4_fails_when_new_is_not_canonical(tmp_path, seams):
+@pytest.mark.usefixtures("seams")
+def test_g4_fails_when_new_is_not_canonical(tmp_path: Path) -> None:
     s = gate_scene(
         tmp_path, wildcard_files={"src/main/java/acme/Foo.java": GATE_FOO_CLEAN + "// note\n"}
     )
     ok, detail = cr.gate_g4(ctx_of(s))
-    assert not ok and detail["check_exit"] == 1
+    assert not ok
+    assert detail["check_exit"] == 1
 
 
-def test_g4_fails_when_the_bytecode_differs(tmp_path, seams):
+def test_g4_fails_when_the_bytecode_differs(tmp_path: Path, seams: Box) -> None:
     s = gate_scene(tmp_path)
     seams["bytecode_rc"] = 1
     ok, detail = cr.gate_g4(ctx_of(s))
-    assert not ok and detail["bytecode_exit"] == 1
+    assert not ok
+    assert detail["bytecode_exit"] == 1
 
 
-def test_g5_passes_for_old_plus_the_fix_against_new(tmp_path, seams):
+@pytest.mark.usefixtures("seams")
+def test_g5_passes_for_old_plus_the_fix_against_new(tmp_path: Path) -> None:
     s = gate_scene(tmp_path)
     ok, detail = cr.gate_g5(ctx_of(s))
     assert ok, detail
     assert detail["java_files_differing"] >= 1
 
 
-def test_g5_fails_on_different_bytecode_and_on_a_code_change_in_any_java_file(tmp_path, seams):
+def test_g5_fails_on_different_bytecode_and_on_a_code_change_in_any_java_file(
+    tmp_path: Path, seams: Box
+) -> None:
     s = gate_scene(tmp_path)
     seams["bytecode_rc"] = 1
     assert not cr.gate_g5(ctx_of(s))[0]
@@ -1660,7 +1860,8 @@ def test_g5_fails_on_different_bytecode_and_on_a_code_change_in_any_java_file(tm
         },
     )
     ok, detail = cr.gate_g5(ctx_of(s2))
-    assert not ok and any("FooTest.java" in p for p in detail["problems"])
+    assert not ok
+    assert any("FooTest.java" in p for p in detail["problems"])
 
 
 EDGE_TEST = "src/test/java/shortestpath/PluginDependencyRuleTest.java"
@@ -1668,17 +1869,19 @@ EDGE_TEXT = (
     "package shortestpath;\n\npublic class PluginDependencyRuleTest\n{\n"
     "\tstatic\n\t{\n"
     '\t\tLEAF_EDGES.put("settings -> poh",\n\t\t\t"Settings reads POH config");\n'
-    '\t\tLEAF_EDGES.put("transport -> poh",\n\t\t\t"TransportTypeConfig reads POH-facing config types");\n'
+    '\t\tLEAF_EDGES.put("transport -> poh",\n'
+    '\t\t\t"TransportTypeConfig reads POH-facing config types");\n'
     '\t\tLEAF_EDGES.put("poh -> transport",\n\t\t\t"PohService reads Transport");\n'
     "\t}\n}\n"
 )
 EDGE_WITHOUT = EDGE_TEXT.replace(
-    '\t\tLEAF_EDGES.put("transport -> poh",\n\t\t\t"TransportTypeConfig reads POH-facing config types");\n',
+    '\t\tLEAF_EDGES.put("transport -> poh",\n'
+    '\t\t\t"TransportTypeConfig reads POH-facing config types");\n',
     "",
 )
 
 
-def edge_scene(tmp_path, new_text):
+def edge_scene(tmp_path: Path, new_text: str) -> Scene:
     return gate_scene(
         tmp_path,
         base_files={EDGE_TEST: EDGE_TEXT},
@@ -1686,20 +1889,24 @@ def edge_scene(tmp_path, new_text):
     )
 
 
-def test_g5_fails_on_a_removed_leaf_edge_entry_without_the_allowance(tmp_path, seams):
+@pytest.mark.usefixtures("seams")
+def test_g5_fails_on_a_removed_leaf_edge_entry_without_the_allowance(tmp_path: Path) -> None:
     s = edge_scene(tmp_path, EDGE_WITHOUT)
     ok, detail = cr.gate_g5(ctx_of(s))
-    assert not ok and any("PluginDependencyRuleTest.java" in p for p in detail["problems"])
+    assert not ok
+    assert any("PluginDependencyRuleTest.java" in p for p in detail["problems"])
 
 
-def test_g5_allows_exactly_the_named_leaf_edge_entry_and_records_it(tmp_path, seams):
+@pytest.mark.usefixtures("seams")
+def test_g5_allows_exactly_the_named_leaf_edge_entry_and_records_it(tmp_path: Path) -> None:
     s = edge_scene(tmp_path, EDGE_WITHOUT)
     ok, detail = cr.gate_g5(ctx_of(s, leaf_edge_removals=["transport -> poh"]))
     assert ok, detail
     assert detail["allowed_leaf_edge_removals"] == [{"file": EDGE_TEST, "edge": "transport -> poh"}]
 
 
-def test_g5_rejects_the_allowance_for_another_edge_or_extra_changes(tmp_path, seams):
+@pytest.mark.usefixtures("seams")
+def test_g5_rejects_the_allowance_for_another_edge_or_extra_changes(tmp_path: Path) -> None:
     s = edge_scene(tmp_path, EDGE_WITHOUT)
     # the entry removed is not the one allowed
     assert not cr.gate_g5(ctx_of(s, leaf_edge_removals=["settings -> poh"]))[0]
@@ -1717,7 +1924,8 @@ def test_g5_rejects_the_allowance_for_another_edge_or_extra_changes(tmp_path, se
     assert not cr.gate_g5(ctx_of(s3, leaf_edge_removals=["transport -> poh"]))[0]
 
 
-def test_the_leaf_edge_allowance_covers_no_other_file(tmp_path, seams):
+@pytest.mark.usefixtures("seams")
+def test_the_leaf_edge_allowance_covers_no_other_file(tmp_path: Path) -> None:
     other = "src/test/java/shortestpath/OtherTest.java"
     s = gate_scene(
         tmp_path,
@@ -1727,7 +1935,8 @@ def test_the_leaf_edge_allowance_covers_no_other_file(tmp_path, seams):
     assert not cr.gate_g5(ctx_of(s, leaf_edge_removals=["transport -> poh"]))[0]
 
 
-def test_the_gate_command_takes_the_leaf_edge_allowance(tmp_path, seams):
+@pytest.mark.usefixtures("seams")
+def test_the_gate_command_takes_the_leaf_edge_allowance(tmp_path: Path) -> None:
     # the scene puts the removal into the cleanup commit, so G3 fails whatever
     # G5 says; this only checks that the flag reaches G5 and is recorded
     s = edge_scene(tmp_path, EDGE_WITHOUT)
@@ -1736,9 +1945,8 @@ def test_the_gate_command_takes_the_leaf_edge_allowance(tmp_path, seams):
     s2 = edge_scene(tmp_path / "again", EDGE_WITHOUT)
     cr.main(gate_argv(s2, "--allow-leaf-edge-removal", "transport -> poh"))
     g5 = json.loads((s2.out / "gate.json").read_text())["gates"]["G5"]
-    assert (
-        g5["pass"] and g5["detail"]["allowed_leaf_edge_removals"][0]["edge"] == "transport -> poh"
-    )
+    assert g5["pass"]
+    assert g5["detail"]["allowed_leaf_edge_removals"][0]["edge"] == "transport -> poh"
 
 
 # ---- G7 pairing with replayed deletions
@@ -1746,8 +1954,12 @@ def test_the_gate_command_takes_the_leaf_edge_allowance(tmp_path, seams):
 GONE = "src/main/java/acme/Gone.java"
 
 
-def deletion_scene(repo, old_extra=None, replay_deletes=True):
-    """Base holds an empty Gone.java.  O deletes it (plus `old_extra`, an
+def deletion_scene(
+    repo: Path, old_extra: Mapping[str, str] | None = None, *, replay_deletes: bool = True
+) -> tuple[str, str]:
+    """Build a deletion scene; return (O, N).
+
+    Base holds an empty Gone.java.  O deletes it (plus `old_extra`, an
     import-only change by default); N replays on the wildcard line.
     """
     commit(repo, {GONE: ""}, "add Gone")
@@ -1763,37 +1975,42 @@ def deletion_scene(repo, old_extra=None, replay_deletes=True):
     return o, n
 
 
-def test_range_diff_pair_with_replayed_deletions_is_accepted(repo, tmp_path, fake_range_diff):
+def test_range_diff_pair_with_replayed_deletions_is_accepted(
+    repo: Path, tmp_path: Path, fake_range_diff: dict[str, str]
+) -> None:
     o, n = deletion_scene(repo)
     fake_range_diff["text"] = rows(o, n)
     rc, doc = map_pair(repo, tmp_path, o, n)
     assert rc == 0, doc["errors"]
     (acc,) = doc["range_diff_accepted"]
     assert acc["old_patch"] == "imports-whitespace-and-replayed-deletions"
-    assert acc["deleted"] == [GONE] and acc["tree"] == "equal-outside-imports"
+    assert acc["deleted"] == [GONE]
+    assert acc["tree"] == "equal-outside-imports"
 
 
 def test_range_diff_pair_is_rejected_when_the_replay_keeps_the_deleted_file(
-    repo, tmp_path, fake_range_diff
-):
+    repo: Path, tmp_path: Path, fake_range_diff: dict[str, str]
+) -> None:
     o, n = deletion_scene(repo, replay_deletes=False)
     fake_range_diff["text"] = rows(o, n)
     rc, doc = map_pair(repo, tmp_path, o, n)
-    assert rc == 1 and doc["range_diff_accepted"] == []
+    assert rc == 1
+    assert doc["range_diff_accepted"] == []
 
 
 def test_range_diff_pair_is_rejected_when_the_old_patch_also_changes_content(
-    repo, tmp_path, fake_range_diff
-):
+    repo: Path, tmp_path: Path, fake_range_diff: dict[str, str]
+) -> None:
     o, n = deletion_scene(repo, old_extra={MAIN_BAR: BAR.replace("v = 1", "v = 2")})
     fake_range_diff["text"] = rows(o, n)
     rc, doc = map_pair(repo, tmp_path, o, n)
-    assert rc == 1 and doc["range_diff_accepted"] == []
+    assert rc == 1
+    assert doc["range_diff_accepted"] == []
 
 
 def test_range_diff_pair_is_rejected_when_the_replay_deletes_another_file_only(
-    repo, tmp_path, fake_range_diff
-):
+    repo: Path, tmp_path: Path, fake_range_diff: dict[str, str]
+) -> None:
     # the original deletes Gone.java; the replay deletes Bar.java instead
     commit(repo, {GONE: ""}, "add Gone")
     g(repo, "branch", "base")
@@ -1806,17 +2023,20 @@ def test_range_diff_pair_is_rejected_when_the_replay_deletes_another_file_only(
     n = commit(repo, {}, "Foo imports")
     fake_range_diff["text"] = rows(o, n)
     rc, doc = map_pair(repo, tmp_path, o, n)
-    assert rc == 1 and doc["range_diff_accepted"] == []
+    assert rc == 1
+    assert doc["range_diff_accepted"] == []
 
 
 # ---- G6
 
 
-def test_g6_keys_every_total_by_the_sha_it_was_measured_on(tmp_path, seams):
+@pytest.mark.usefixtures("seams")
+def test_g6_keys_every_total_by_the_sha_it_was_measured_on(tmp_path: Path) -> None:
     s = gate_scene(tmp_path)
     ok, detail = cr.gate_g6(ctx_of(s))
     assert ok
-    assert detail["old_ref"] == s.old and detail["new_ref"] == s.new
+    assert detail["old_ref"] == s.old
+    assert detail["new_ref"] == s.new
     assert set(detail["totals"]) == {s.old, s.fix, s.cleanup, s.wildcard, s.new}
     assert [x["label"].split(":")[0] for x in detail["steps"]] == [
         "old",
@@ -1827,23 +2047,26 @@ def test_g6_keys_every_total_by_the_sha_it_was_measured_on(tmp_path, seams):
     ]
 
 
-def test_g6_fails_when_new_is_not_below_old(tmp_path, seams):
+def test_g6_fails_when_new_is_not_below_old(tmp_path: Path, seams: Box) -> None:
     s = gate_scene(tmp_path)
     seams["totals"] = {s.old: 10, s.fix: 11, s.cleanup: 12, s.wildcard: 13, s.new: 13}
     assert not cr.gate_g6(ctx_of(s))[0]
 
 
-def test_g6_measures_the_previous_tip_only_when_it_differs_from_the_old_one(tmp_path, seams):
+@pytest.mark.usefixtures("seams")
+def test_g6_measures_the_previous_tip_only_when_it_differs_from_the_old_one(tmp_path: Path) -> None:
     s = gate_scene(tmp_path)
     labels = [x["label"] for x in cr.gate_g6(ctx_of(s))[1]["steps"]]
     assert "prev_new" not in labels
-    ok, detail = cr.gate_g6(ctx_of(s, prev_new=s.fix))
+    _ok, detail = cr.gate_g6(ctx_of(s, prev_new=s.fix))
     steps = detail["steps"]
     assert [x["label"] for x in steps][:2] == ["old", "prev_new"]
-    assert steps[1]["ref"] == s.fix and len([x for x in steps if x["ref"] == s.fix]) == 1
+    assert steps[1]["ref"] == s.fix
+    assert len([x for x in steps if x["ref"] == s.fix]) == 1
 
 
-def test_g6_measures_the_last_pick_when_there_are_logs(tmp_path, seams):
+@pytest.mark.usefixtures("seams")
+def test_g6_measures_the_last_pick_when_there_are_logs(tmp_path: Path) -> None:
     s = gate_scene(tmp_path)
     log = tmp_path / "picks.json"
     write_log(log, [(s.old, s.cleanup, None)])
@@ -1854,23 +2077,30 @@ def test_g6_measures_the_last_pick_when_there_are_logs(tmp_path, seams):
 # ---- G7
 
 
-def test_g7_without_picks_wants_exactly_the_inserted_commits_plus_the_marker(tmp_path, seams):
+@pytest.mark.usefixtures("seams")
+def test_g7_without_picks_wants_exactly_the_inserted_commits_plus_the_marker(
+    tmp_path: Path,
+) -> None:
     s = gate_scene(tmp_path)
     assert cr.gate_g7(ctx_of(s))[0]
     s2 = gate_scene(tmp_path / "second", foreign=True)
     ok, detail = cr.gate_g7(ctx_of(s2))
-    assert not ok and any("exactly the inserted" in p for p in detail["problems"])
+    assert not ok
+    assert any("exactly the inserted" in p for p in detail["problems"])
 
 
-def test_g7_without_logs_fails_when_the_old_segment_holds_picks(tmp_path, seams):
+@pytest.mark.usefixtures("seams")
+def test_g7_without_logs_fails_when_the_old_segment_holds_picks(tmp_path: Path) -> None:
     s = gate_scene(tmp_path, old_pick=True)
     ok, detail = cr.gate_g7(ctx_of(s))
-    assert not ok and any("no pick log" in p for p in detail["problems"])
+    assert not ok
+    assert any("no pick log" in p for p in detail["problems"])
 
 
+@pytest.mark.usefixtures("seams")
 def test_g7_with_logs_runs_the_map_and_copies_the_accepted_pairings(
-    tmp_path, seams, fake_range_diff
-):
+    tmp_path: Path, fake_range_diff: dict[str, str]
+) -> None:
     s = gate_scene(tmp_path)
     log = tmp_path / "picks.json"
     write_log(log, [(s.old, s.new, None)], {s.old: MARKER_SUBJECT})
@@ -1879,29 +2109,36 @@ def test_g7_with_logs_runs_the_map_and_copies_the_accepted_pairings(
     )
     ok, detail = cr.gate_g7(ctx_of(s, logs=[str(log)]))
     assert ok, detail
-    assert detail["range_diff_accepted"] == [] and detail["errors"] == []
+    assert detail["range_diff_accepted"] == []
+    assert detail["errors"] == []
     assert (s.out / "map.json").exists()
 
 
 # ---- G8
 
 
-def test_g8_passes_when_the_tags_and_branches_are_untouched(tmp_path, seams):
+@pytest.mark.usefixtures("seams")
+def test_g8_passes_when_the_tags_and_branches_are_untouched(tmp_path: Path) -> None:
     s = gate_scene(tmp_path)
     assert cr.gate_g8(ctx_of(s))[0]
 
 
-def test_g8_fails_when_an_upstream_tag_moved(tmp_path, seams):
+def test_g8_fails_when_an_upstream_tag_moved(tmp_path: Path, seams: Box) -> None:
     seams["remote"] = "zzz\trefs/tags/v1.22.2\nbbb\trefs/tags/v1.22.3\n"
     ok, detail = cr.gate_g8(ctx_of(gate_scene(tmp_path)))
-    assert not ok and "moved" in detail["problems"][0]
+    assert not ok
+    assert "moved" in detail["problems"][0]
 
 
-def test_g8_fails_when_a_rebuild_branch_exists_or_ls_remote_fails(tmp_path, seams):
+def test_g8_fails_when_a_rebuild_branch_exists_or_ls_remote_fails(
+    tmp_path: Path, seams: Box
+) -> None:
     s = gate_scene(tmp_path)
     seams["rebuild_branches"] = "ddd\trefs/heads/rebuild/wildcards\n"
     ok, detail = cr.gate_g8(ctx_of(s))
-    assert not ok and any("rebuild/" in p for p in detail["problems"])
+    assert not ok
+    assert any("rebuild/" in p for p in detail["problems"])
     seams["rebuild_branches"], seams["remote_rc"] = "", 128
     ok, detail = cr.gate_g8(ctx_of(s))
-    assert not ok and "ls-remote" in detail["error"]
+    assert not ok
+    assert "ls-remote" in detail["error"]

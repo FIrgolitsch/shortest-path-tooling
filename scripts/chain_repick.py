@@ -117,7 +117,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import importlib.util
 import io
 import json
 import os
@@ -127,67 +126,80 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import TYPE_CHECKING, Any, TypedDict
+
+import bytecode_identity as bi
+import style_cleanup as sc
+import wildcard_imports as wi
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
 
 SCRIPTS = Path(__file__).resolve().parent
-
-
-def _load(name):
-    """Import a sibling script (scripts/ has no __init__.py); a module already
-    imported under that name is shared, so exception classes stay the same.
-    """
-    if name in sys.modules:
-        return sys.modules[name]
-    spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-sc = _load("style_cleanup")
-wi = _load("wildcard_imports")
-bi = _load("bytecode_identity")
-
 ROOT = SCRIPTS.parent
 
 SRC_MAIN = "src/main/java/"
 PICK_FLAGS = ("-X", "ignore-space-at-eol", "--allow-empty", "--keep-redundant-commits")
 FIELD, RECORD = "\x1f", "\x1e"
+MARKER_LENGTH = len("<<<<<<<")
 
 
-class UnusableInput(Exception):
+type PathArg = str | Path
+# JSON documents (pick logs, gate results) have no fixed shape.
+type JsonDict = dict[str, Any]
+# A gate returns (passed, detail).
+type GateResult = tuple[bool, JsonDict]
+
+
+# The name matches the UnusableInput of the sibling scripts, which callers catch alongside it.
+class UnusableInput(Exception):  # noqa: N818 - shared name across the scripts
     """Input that cannot be processed safely; mapped to exit code 2."""
 
 
 # ---------- seams ----------
 
 
-def run(argv, cwd=None, env=None, input=None):
+def run(
+    argv: Sequence[str],
+    cwd: PathArg | None = None,
+    env: Mapping[str, str] | None = None,
+    stdin: bytes | None = None,
+) -> subprocess.CompletedProcess[bytes]:
     """Run a command given as an argument list; stdout and stderr are bytes."""
     try:
-        return subprocess.run(argv, check=False, capture_output=True, cwd=cwd, env=env, input=input)
+        return subprocess.run(argv, check=False, capture_output=True, cwd=cwd, env=env, input=stdin)
     except OSError as e:
         raise UnusableInput(f"cannot run {argv[0]}: {e}") from e
 
 
-def _text(data):
+def _text(data: bytes | str | None) -> str:
     if isinstance(data, bytes):
         return data.decode("utf-8", errors="surrogateescape")
     return data or ""
 
 
-def git_rc(repo, *args, input=None, env=None):
+def git_rc(
+    repo: PathArg,
+    *args: str,
+    stdin: bytes | str | None = None,
+    env: Mapping[str, str] | None = None,
+) -> tuple[int, str, str]:
     """(returncode, stdout, stderr) of `git -C repo args...`; no exception."""
-    if isinstance(input, str):
-        input = input.encode("utf-8", errors="surrogateescape")
+    if isinstance(stdin, str):
+        stdin = stdin.encode("utf-8", errors="surrogateescape")
     full_env = dict(os.environ, GIT_EDITOR="true", **(env or {}))
-    p = run(["git", "-C", str(repo), *args], env=full_env, input=input)
+    p = run(["git", "-C", str(repo), *args], env=full_env, stdin=stdin)
     return p.returncode, _text(p.stdout), _text(p.stderr)
 
 
-def git(repo, *args, input=None, env=None):
+def git(
+    repo: PathArg,
+    *args: str,
+    stdin: bytes | str | None = None,
+    env: Mapping[str, str] | None = None,
+) -> str:
     """Stdout of `git -C repo args...`; a failing git is unusable input."""
-    rc, out, err = git_rc(repo, *args, input=input, env=env)
+    rc, out, err = git_rc(repo, *args, stdin=stdin, env=env)
     if rc != 0:
         raise UnusableInput(
             f"git -C {repo} {' '.join(args)} failed with exit code {rc}:\n{err.strip()}"
@@ -195,13 +207,14 @@ def git(repo, *args, input=None, env=None):
     return out
 
 
-def rev_list(repo, rng, no_merges=False):
+def rev_list(repo: PathArg, rng: str, *, no_merges: bool = False) -> list[str]:
+    """Return the commits of `rng`, oldest first."""
     args = ["rev-list", "--reverse"] + (["--no-merges"] if no_merges else [])
     return git(repo, *args, rng).split()
 
 
-def commit_info(repo, shas):
-    """Author, author date, subject and message of each sha, in the given order."""
+def commit_info(repo: PathArg, shas: Sequence[str]) -> list[dict[str, str]]:
+    """Return author, author date, subject and message of each sha, in the given order."""
     if not shas:
         return []
     fmt = FIELD.join(["%H", "%an", "%ae", "%aI", "%s", "%B"]) + RECORD
@@ -223,7 +236,7 @@ def commit_info(repo, shas):
     return infos
 
 
-def patched_tree(repo, treeish, patch):
+def patched_tree(repo: PathArg, treeish: str, patch: PathArg) -> str:
     """Tree SHA of `treeish` with `patch` applied through a temporary index."""
     try:
         return sc.patched_tree(repo, treeish, patch)
@@ -231,9 +244,17 @@ def patched_tree(repo, treeish, patch):
         raise UnusableInput(str(e)) from e
 
 
-def check_diff(repo, base, head, imports_subset=False, base_patch=None):
+def check_diff(
+    repo: PathArg,
+    base: str,
+    head: str,
+    *,
+    imports_subset: bool = False,
+    base_patch: PathArg | None = None,
+) -> tuple[list[str], Mapping[str, object]]:
+    """Run `style_cleanup.check_diff`, mapping its unusable input to this module's."""
     try:
-        return sc.check_diff(repo, base, head, imports_subset, base_patch)
+        return sc.check_diff(repo, base, head, imports_subset=imports_subset, base_patch=base_patch)
     except sc.UnusableInput as e:
         raise UnusableInput(str(e)) from e
 
@@ -244,28 +265,44 @@ _MARKER = re.compile(r"^(?:<{7}|>{7}|\|{7})(?: .*)?$|^={7}$")
 _PACKAGE = re.compile(r"^\s*package\s+[A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*\s*;")
 
 
-class MalformedConflict(Exception):
-    pass
+class ConflictBlock(TypedDict):
+    """One conflict block of a merged file."""
+
+    start: int
+    ours: list[str]
+    base: list[str] | None
+    theirs: list[str]
+    end: int
 
 
-def conflict_blocks(text):
-    """The conflict blocks of a merged file: dicts with the 0-based `start` and
-    `end` line indexes (of the opening and closing marker) and the lines of
-    each side: `ours`, `base` (None without a ||||||| part) and `theirs`.
+class MalformedConflictError(Exception):
+    """A merged file whose conflict markers do not nest properly."""
+
+
+def conflict_blocks(text: str) -> list[ConflictBlock]:
+    """Return the conflict blocks of a merged file.
+
+    Each block holds the 0-based `start` and `end` line indexes (of the opening
+    and closing marker) and the lines of each side: `ours`, `base` (None
+    without a ||||||| part) and `theirs`.
     """
     lines = text.split("\n")
-    blocks, current, side = [], None, None
+    blocks: list[ConflictBlock] = []
+    current: ConflictBlock | None = None
+    side = None
     for number, raw in enumerate(lines):
         line = raw.rstrip("\r")
-        if line.startswith("<<<<<<<") and (len(line) == 7 or line[7] == " "):
+        if line.startswith("<<<<<<<") and (
+            len(line) == MARKER_LENGTH or line[MARKER_LENGTH] == " "
+        ):
             if current is not None:
-                raise MalformedConflict(f"line {number + 1}: a conflict block inside one")
-            current = {"start": number, "ours": [], "base": None, "theirs": []}
+                raise MalformedConflictError(f"line {number + 1}: a conflict block inside one")
+            current = {"start": number, "ours": [], "base": None, "theirs": [], "end": -1}
             side = "ours"
         elif (
             current is not None
             and line.startswith("|||||||")
-            and (len(line) == 7 or line[7] == " ")
+            and (len(line) == MARKER_LENGTH or line[MARKER_LENGTH] == " ")
         ):
             current["base"], side = [], "base"
         elif current is not None and line == "=======":
@@ -273,24 +310,30 @@ def conflict_blocks(text):
         elif (
             current is not None
             and line.startswith(">>>>>>>")
-            and (len(line) == 7 or line[7] == " ")
+            and (len(line) == MARKER_LENGTH or line[MARKER_LENGTH] == " ")
         ):
             current["end"] = number
             blocks.append(current)
             current, side = None, None
         elif current is not None:
-            current[side].append(line)
+            if side == "ours":
+                current["ours"].append(line)
+            elif side == "theirs":
+                current["theirs"].append(line)
+            elif current["base"] is not None:
+                current["base"].append(line)
     if current is not None:
-        raise MalformedConflict("a conflict block is never closed")
+        raise MalformedConflictError("a conflict block is never closed")
     return blocks
 
 
-def import_section(lines):
-    """(start, end): the half-open range of line indexes between the package
-    statement and the first declaration.  Blank lines, import statements, `//`
-    comments, `/* */` comments that are not Javadoc and conflict markers belong
-    to it; the first other line (a Javadoc comment, an annotation, a class)
-    ends it.
+def import_section(lines: Sequence[str]) -> tuple[int, int]:
+    """Return (start, end): the half-open range of line indexes of the import section.
+
+    It lies between the package statement and the first declaration.  Blank
+    lines, import statements, `//` comments, `/* */` comments that are not
+    Javadoc and conflict markers belong to it; the first other line (a Javadoc
+    comment, an annotation, a class) ends it.
     """
     n, start, in_block = len(lines), 0, False
     for i, raw in enumerate(lines):
@@ -320,14 +363,16 @@ def import_section(lines):
     return start, end
 
 
-def hand_reason(text):
-    """None when every conflict block of `text` holds only import statements
-    and blank lines on every side and lies inside the import section; else the
-    reason a person has to resolve the file.
+def hand_reason(text: str) -> str | None:
+    """Return None when every conflict block of `text` is an import-only conflict.
+
+    That means it holds only import statements and blank lines on every side
+    and lies inside the import section.  Otherwise return the reason a person
+    has to resolve the file.
     """
     try:
         blocks = conflict_blocks(text)
-    except MalformedConflict as e:
+    except MalformedConflictError as e:
         return f"malformed conflict: {e}"
     if not blocks:
         return "no conflict block in the file"
@@ -345,9 +390,11 @@ def hand_reason(text):
     return None
 
 
-def resolve_import_conflict(merged, theirs):
-    """`merged` with its import section replaced by the one of `theirs` (the
-    version of the commit being picked); the text outside it is git's.
+def resolve_import_conflict(merged: str, theirs: str) -> str:
+    """Return `merged` with its import section replaced by the one of `theirs`.
+
+    `theirs` is the version of the commit being picked; the text outside the
+    import section is git's.
     """
     m_lines, t_lines = merged.split("\n"), theirs.split("\n")
     m_start, m_end = import_section(m_lines)
@@ -358,15 +405,20 @@ def resolve_import_conflict(merged, theirs):
     return out
 
 
-def canonical_texts(tree_texts, resolved, universe):
-    """{path: canonical text} for the resolved src/main/java files, rewritten by
-    the wildcard rewriter against the tree (with the resolved texts in place);
-    other resolved files keep their text.
+def canonical_texts(
+    tree_texts: Mapping[str, str],
+    resolved: Mapping[str, str],
+    universe: wi.Universe,
+) -> dict[str, str]:
+    """Return {path: canonical text} for the resolved src/main/java files.
+
+    They are rewritten by the wildcard rewriter against the tree (with the
+    resolved texts in place); other resolved files keep their text.
     """
     texts = dict(tree_texts)
     texts.update(resolved)
     env = wi.make_env(universe, {p: t for p, t in texts.items() if p.startswith(SRC_MAIN)})
-    out = {}
+    out: dict[str, str] = {}
     for path, text in resolved.items():
         out[path] = wi.rewrite_text(text, path, env).new if path.startswith(SRC_MAIN) else text
     return out
@@ -375,17 +427,17 @@ def canonical_texts(tree_texts, resolved, universe):
 # ---------- the sequencer loop ----------
 
 
-def unmerged_stages(wt):
+def unmerged_stages(wt: PathArg) -> dict[str, set[int]]:
     """{path: set of stages} of the unmerged index entries."""
     out = git(wt, "ls-files", "-u", "-z")
-    stages = {}
+    stages: dict[str, set[int]] = {}
     for entry in filter(None, out.split("\0")):
         meta, _, path = entry.partition("\t")
         stages.setdefault(path, set()).add(int(meta.split()[2]))
     return stages
 
 
-def read_stop(wt):
+def read_stop(wt: PathArg) -> tuple[str, list[str]] | None:
     """(sha being picked, unmerged paths) while a pick is stopped, else None."""
     rc, out, _ = git_rc(wt, "rev-parse", "-q", "--verify", "CHERRY_PICK_HEAD")
     if rc != 0:
@@ -393,9 +445,15 @@ def read_stop(wt):
     return out.strip(), sorted(unmerged_stages(wt))
 
 
-def try_resolve(wt, paths, stages, universe):
-    """Resolve every path as an import-section conflict and stage it; returns
-    the resolution text, or None (nothing touched) when one needs a person.
+def try_resolve(
+    wt: PathArg,
+    paths: Sequence[str],
+    stages: Mapping[str, set[int]],
+    universe: wi.Universe,
+) -> str | None:
+    """Resolve every path as an import-section conflict and stage it.
+
+    Return the resolution text, or None (nothing touched) when one needs a person.
     """
     merged = {}
     for path in paths:
@@ -427,19 +485,21 @@ def try_resolve(wt, paths, stages, universe):
     )
 
 
-def load_log(path):
+def load_log(path: PathArg) -> JsonDict:
+    """Read a pick log."""
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         raise UnusableInput(f"cannot read the pick log {path}: {e}") from e
 
 
-def save_log(path, state):
+def save_log(path: PathArg, state: JsonDict) -> None:
+    """Write a pick log."""
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
 
 
-def finish(wt, state):
+def finish(wt: PathArg, state: JsonDict) -> None:
     """Pair the old commits with the new ones and verify author and message."""
     olds = state["old"]
     news = rev_list(wt, f"{state['onto']}..HEAD")
@@ -449,7 +509,7 @@ def finish(wt, state):
         )
     old_info, new_info = commit_info(wt, olds), commit_info(wt, news)
     picks = []
-    for o, n in zip(old_info, new_info):
+    for o, n in zip(old_info, new_info, strict=False):
         for key in ("author", "date", "message"):
             if o[key] != n[key]:
                 raise UnusableInput(f"{o['sha']} -> {n['sha']}: the {key} was not kept")
@@ -468,7 +528,14 @@ def finish(wt, state):
     state.pop("old", None)
 
 
-def drive(wt, state, log, universe, argv):
+def drive(
+    wt: PathArg,
+    state: JsonDict,
+    log: PathArg,
+    universe: wi.Universe,
+    argv: Sequence[str],
+) -> int:
+    """Run the sequencer command `argv`, resolving import conflicts, until done or stopped."""
     rc, _, err = git_rc(wt, *argv)
     while rc != 0:
         stop = read_stop(wt)
@@ -492,7 +559,7 @@ def drive(wt, state, log, universe, argv):
         if resolution is None:
             state["status"] = "stopped"
             state["stopped"] = {"old": old, "files": paths}
-            if reason:
+            if reason is not None:
                 state["stopped"]["reason"] = reason
                 print(f"{old}: {reason}", file=sys.stderr)
             save_log(log, state)
@@ -514,12 +581,14 @@ def drive(wt, state, log, universe, argv):
     return 0
 
 
-def require_clean(wt):
+def require_clean(wt: PathArg) -> None:
+    """Raise unless the worktree is clean."""
     if git(wt, "status", "--porcelain").strip():
         raise UnusableInput(f"{wt} is not clean")
 
 
-def cmd_pick(args):
+def cmd_pick(args: argparse.Namespace) -> int:
+    """Run the `pick` subcommand."""
     wt = Path(args.worktree)
     universe = wi.load_universe(args.universe or wi.DEFAULT_UNIVERSE)
     if args.continue_:
@@ -570,11 +639,12 @@ _RANGE_ROW = re.compile(
 )
 
 
-def parse_range_diff(text):
-    """[(marker, old abbreviation or None, new abbreviation or None)] of the
-    header rows of `git range-diff` output.
+def parse_range_diff(text: str) -> list[tuple[str, str | None, str | None]]:
+    """Return [(marker, old abbreviation or None, new abbreviation or None)].
+
+    One tuple per header row of `git range-diff` output.
     """
-    rows = []
+    rows: list[tuple[str, str | None, str | None]] = []
     for line in text.split("\n"):
         m = _RANGE_ROW.match(line)
         if m:
@@ -584,22 +654,24 @@ def parse_range_diff(text):
     return rows
 
 
-def patch_id(repo, sha):
+def patch_id(repo: PathArg, sha: str) -> str:
+    """Return the stable patch id of a commit ("" for an empty patch)."""
     out = git(repo, "show", "--format=", "--no-color", "--no-renames", sha)
-    ident = git(repo, "patch-id", "--stable", input=out)
+    ident = git(repo, "patch-id", "--stable", stdin=out)
     return ident.split()[0] if ident.strip() else ""
 
 
-def significant_changes(diff):
-    """{file: (removed text, added text)} of a -U0 diff after dropping import
-    statement lines and whitespace.
+def significant_changes(diff: str) -> dict[str, tuple[str, str]]:
+    """Return {file: (removed text, added text)} of a -U0 diff.
 
-    The changed lines of a file are normalised and joined, then the common
-    beginning and end of the two texts is cut away, so a line that changed
-    only in its whitespace counts as unchanged.  A file with nothing left is
-    omitted.
+    Import statement lines and whitespace are dropped.  The changed lines of a
+    file are normalised and joined, then the common beginning and end of the
+    two texts is cut away, so a line that changed only in its whitespace counts
+    as unchanged.  A file with nothing left is omitted.
     """
-    minus, plus, path, in_hunk = {}, {}, None, False
+    minus: dict[str, str] = {}
+    plus: dict[str, str] = {}
+    path, in_hunk = "", False
     for line in diff.split("\n"):
         if line.startswith("diff --git "):
             path, in_hunk = line.rsplit(" b/", 1)[-1], False
@@ -625,16 +697,17 @@ def significant_changes(diff):
     return out
 
 
-def net_changes(diff):
-    """{file: {normalised line: added minus removed}} of a -U0 diff, import
-    statement lines and whitespace dropped, balanced lines and files omitted.
+def net_changes(diff: str) -> dict[str, dict[str, int]]:
+    """Return {file: {normalised line: added minus removed}} of a -U0 diff.
 
-    The net count of a line is how many more times the line is in the file
+    Import statement lines and whitespace are dropped, balanced lines and
+    files omitted.  The net count of a line is how many more times the line is in the file
     after the commit than before it, so it does not depend on how git aligned
     the hunks: a line that one diff shows as removed and added again (because
     a whitespace-only line next to it differs in the two parents) counts zero.
     """
-    net, path, in_hunk = {}, None, False
+    net: dict[str, dict[str, int]] = {}
+    path, in_hunk = "", False
     for line in diff.split("\n"):
         if line.startswith("diff --git "):
             path, in_hunk = line.rsplit(" b/", 1)[-1], False
@@ -647,16 +720,20 @@ def net_changes(diff):
                 counts[text] = counts.get(text, 0) + (1 if line[0] == "+" else -1)
     out = {}
     for path, counts in net.items():
-        counts = {t: n for t, n in counts.items() if n}
-        if counts:
-            out[path] = counts
+        unbalanced = {t: n for t, n in counts.items() if n}
+        if unbalanced:
+            out[path] = unbalanced
     return out
 
 
-def trees_differ_only_in_imports(repo, old, new, fix_patch=None):
-    """True when NEW's tree equals OLD's tree (plus the fix patch, when there
-    is one) in every .java file apart from import lines and whitespace.  A fix
-    patch that does not apply counts as a difference.
+def trees_differ_only_in_imports(
+    repo: PathArg, old: str, new: str, fix_patch: PathArg | None = None
+) -> bool:
+    """Return True when NEW's tree equals OLD's tree in every .java file but for imports.
+
+    OLD's tree includes the fix patch, when there is one.  Import lines and
+    whitespace are ignored.  A fix patch that does not apply counts as a
+    difference.
     """
     try:
         return not check_diff(repo, old, new, base_patch=fix_patch)[0]
@@ -664,7 +741,13 @@ def trees_differ_only_in_imports(repo, old, new, fix_patch=None):
         return False
 
 
-def classify_pair(repo, old, new, conflict=None, fix_patch=None):
+def classify_pair(
+    repo: PathArg,
+    old: str,
+    new: str,
+    conflict: JsonDict | None = None,
+    fix_patch: PathArg | None = None,
+) -> str:
     """How a replayed commit relates to its original.
 
     "identical": the two patches have the same stable patch id.
@@ -692,32 +775,39 @@ def classify_pair(repo, old, new, conflict=None, fix_patch=None):
         repo, old, new, fix_patch
     ):
         return "import-or-whitespace"
-    if conflict:
+    if conflict is not None:
         return "conflict-recorded"
     return "unexplained"
 
 
-def deleted_java(repo, commit):
-    """The .java paths a commit deletes."""
+def deleted_java(repo: PathArg, commit: str) -> set[str]:
+    """Return the .java paths a commit deletes."""
     base, head = (
         git(repo, "rev-parse", f"{commit}{suffix}^{{tree}}").strip() for suffix in ("^", "")
     )
     return {path for status, path in sc.changed_java(repo, base, head) if status == "D"}
 
 
-def accept_range_diff_pair(repo, old, new, joined, fix_patch=None):
-    """Accept an only-old row for `old` and an only-new row for `new` of the
-    range-diff as one legitimately import-only pick, or return None.
+def accept_range_diff_pair(
+    repo: PathArg,
+    old: str,
+    new: str | None,
+    *,
+    joined: bool,
+    fix_patch: PathArg | None = None,
+) -> JsonDict | None:
+    """Accept an only-old and an only-new range-diff row as one import-only pick, or return None.
 
-    All three must hold: the pick log joins exactly these two commits; the old
-    commit's own patch touches nothing but import lines and whitespace, except
-    that it may delete .java files provided the replay deletes every one of
-    them too; and the new commit's tree equals the old commit's tree plus the
-    fix patch (the old tree as is when there is none) in every .java file apart
-    from import lines and whitespace, and exactly in every other file.  A fix
-    patch that does not apply to the old commit leaves the pair unaccepted.
+    The rows are those for `old` and `new`.  All three must hold: the pick log
+    joins exactly these two commits; the old commit's own patch touches nothing
+    but import lines and whitespace, except that it may delete .java files
+    provided the replay deletes every one of them too; and the new commit's
+    tree equals the old commit's tree plus the fix patch (the old tree as is
+    when there is none) in every .java file apart from import lines and
+    whitespace, and exactly in every other file.  A fix patch that does not
+    apply to the old commit leaves the pair unaccepted.
     """
-    if not joined:
+    if not joined or new is None:
         return None
     rc, _, _ = git_rc(repo, "diff", "--quiet", f"{old}^", old, "--", ".", ":(exclude)*.java")
     if rc != 0:
@@ -752,9 +842,16 @@ def accept_range_diff_pair(repo, old, new, joined, fix_patch=None):
     return accepted
 
 
-def build_map(repo, logs, old_range, new_range, inserted, fix_patch):
-    """The map document; `errors` lists every failed check."""
-    errors = []
+def build_map(
+    repo: PathArg,
+    logs: Sequence[PathArg],
+    old_range: str,
+    new_range: str,
+    inserted: Sequence[str],
+    fix_patch: PathArg | None,
+) -> JsonDict:
+    """Return the map document; `errors` lists every failed check."""
+    errors: list[str] = []
     old_list, new_list = rev_list(repo, old_range), rev_list(repo, new_range)
     picks = []
     for path in logs:
@@ -775,9 +872,11 @@ def build_map(repo, logs, old_range, new_range, inserted, fix_patch):
         if o is None or n is None:
             errors.append(f"{p['old']} -> {p['new']}: a commit cannot be read")
             continue
-        for key in ("subject", "author"):
-            if o[key] != n[key]:
-                errors.append(f"{p['old']} -> {p['new']}: the {key} differs")
+        errors.extend(
+            f"{p['old']} -> {p['new']}: the {key} differs"
+            for key in ("subject", "author")
+            if o[key] != n[key]
+        )
         cls = classify_pair(repo, p["old"], p["new"], p.get("conflict"), fix_patch)
         if cls == "unexplained":
             errors.append(f"{p['old']} -> {p['new']}: unexplained difference")
@@ -797,13 +896,15 @@ def build_map(repo, logs, old_range, new_range, inserted, fix_patch):
     joined = {p["old"]: p["new"] for p in picks}
     accepted, only_new = [], [r[2] for r in rows if r[0] == ">"]
     for marker, old_abbrev, _ in rows:
-        if marker != "<":
+        if marker != "<" or old_abbrev is None:
             continue
         old = next((s for s in old_list if s.startswith(old_abbrev)), None)
         new = joined.get(old)
         in_new = new is not None and any(new.startswith(a) for a in only_new)
-        got = accept_range_diff_pair(repo, old, new, in_new, fix_patch) if old else None
-        if got:
+        got = None
+        if old is not None:
+            got = accept_range_diff_pair(repo, old, new, joined=in_new, fix_patch=fix_patch)
+        if got is not None:
             accepted.append(got)
         else:
             errors.append(
@@ -823,7 +924,8 @@ def build_map(repo, logs, old_range, new_range, inserted, fix_patch):
     }
 
 
-def cmd_map(args):
+def cmd_map(args: argparse.Namespace) -> int:
+    """Run the `map` subcommand."""
     inserted = [s for s in (args.inserted or "").split(",") if s]
     doc = build_map(args.repo, args.log, args.old, args.new, inserted, args.fix_patch)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
@@ -839,7 +941,8 @@ def cmd_map(args):
     return 1 if doc["errors"] else 0
 
 
-def cmd_patched_tree(args):
+def cmd_patched_tree(args: argparse.Namespace) -> int:
+    """Run the `patched-tree` subcommand."""
     print(patched_tree(args.repo, args.treeish, args.patch))
     return 0
 
@@ -871,7 +974,7 @@ PLANNING_LABEL = re.compile(
 UNIVERSE = wi.DEFAULT_UNIVERSE
 
 
-def gradle_run(worktree, *tasks):
+def gradle_run(worktree: PathArg, *tasks: str) -> tuple[str, int]:
     """Run Gradle on `worktree`; a red build is data.  Returns (output, rc)."""
     p = run(
         [str(ROOT / "gradlew"), "-p", str(Path(worktree).resolve()), *tasks, "--no-daemon"],
@@ -880,7 +983,7 @@ def gradle_run(worktree, *tasks):
     return _text(p.stdout) + _text(p.stderr), p.returncode
 
 
-def measure_tokens(repo, refs):
+def measure_tokens(repo: PathArg, refs: Sequence[str]) -> tuple[str, int]:
     """(output, rc) of scripts/measure_tokens.py over the refs."""
     p = run(
         [
@@ -895,7 +998,7 @@ def measure_tokens(repo, refs):
     return _text(p.stdout), p.returncode
 
 
-def quiet(func, *args):
+def quiet(func: Callable[[list[str]], int], *args: list[str]) -> tuple[int, str]:
     """(return value, captured output) of an in-process script call."""
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
@@ -903,7 +1006,9 @@ def quiet(func, *args):
     return rc, buf.getvalue()
 
 
-def bytecode_identity(repo, base, head, classpath_file, work):
+def bytecode_identity(
+    repo: PathArg, base: str, head: str, classpath_file: PathArg, work: PathArg
+) -> tuple[int, str]:
     """(returncode, output) of the bytecode identity proof of two tree-ishes."""
     return quiet(
         bi.main,
@@ -922,11 +1027,13 @@ def bytecode_identity(repo, base, head, classpath_file, work):
     )
 
 
-def wildcard_main(*args):
+def wildcard_main(*args: str) -> tuple[int, str]:
+    """Run the wildcard rewriter's `main` in process."""
     return quiet(wi.main, [*args, "--universe", str(UNIVERSE)])
 
 
-def ls_remote(repo, remote, *patterns):
+def ls_remote(repo: PathArg, remote: str, *patterns: str) -> tuple[int, str, str]:
+    """`git ls-remote` of `remote`; (returncode, stdout, stderr)."""
     return git_rc(repo, "ls-remote", remote, *patterns)
 
 
@@ -935,24 +1042,25 @@ class Ctx:
 
     def __init__(
         self,
-        repo,
-        worktree,
-        tag,
-        old,
-        new,
-        prev_old,
-        prev_new,
-        inserted,
-        fix_patch,
-        classpath_file,
-        tags_before,
-        out,
-        logs,
-        leaf_edge_removals=(),
-        fix_author=FIX_AUTHOR,
-        fix_file=FIX_FILE,
-        release_tags=RELEASE_TAGS,
-    ):
+        repo: PathArg,
+        worktree: PathArg,
+        tag: str,
+        old: str,
+        new: str,
+        prev_old: str,
+        prev_new: str,
+        inserted: Sequence[str],
+        fix_patch: PathArg,
+        classpath_file: PathArg,
+        tags_before: PathArg,
+        out: PathArg,
+        logs: Sequence[PathArg],
+        leaf_edge_removals: Sequence[str] = (),
+        fix_author: str = FIX_AUTHOR,
+        fix_file: str = FIX_FILE,
+        release_tags: Sequence[str] = RELEASE_TAGS,
+    ) -> None:
+        """Hold the inputs of one gate run."""
         self.repo, self.worktree, self.tag = repo, worktree, tag
         self.fix_author, self.fix_file = fix_author, fix_file
         self.release_tags = tuple(release_tags)
@@ -961,9 +1069,10 @@ class Ctx:
         self.inserted, self.fix_patch = list(inserted), fix_patch
         self.classpath_file, self.tags_before, self.out = classpath_file, tags_before, Path(out)
         self.logs = list(logs)
-        self._picks = None
+        self._picks: list[JsonDict] | None = None
 
-    def picks(self):
+    def picks(self) -> list[JsonDict]:
+        """Return the picks of every log, loaded once."""
         if self._picks is None:
             self._picks = []
             for path in self.logs:
@@ -973,12 +1082,13 @@ class Ctx:
                 self._picks += state["picks"]
         return self._picks
 
-    def info(self, sha):
+    def info(self, sha: str) -> dict[str, str]:
+        """Return author, date, subject and message of one commit."""
         return commit_info(self.repo, [sha])[0]
 
-    def inserted_by_kind(self):
+    def inserted_by_kind(self) -> dict[str, list[str]]:
         """{"cleanup": [...], "wildcard": [...], "other": [...]} of the inserted SHAs."""
-        kinds = {"cleanup": [], "wildcard": [], "other": []}
+        kinds: dict[str, list[str]] = {"cleanup": [], "wildcard": [], "other": []}
         for sha in self.inserted:
             subject = self.info(sha)["subject"]
             if subject.startswith(CLEANUP_PREFIX):
@@ -990,8 +1100,8 @@ class Ctx:
         return kinds
 
 
-def is_re_picked_marker(ctx, sha):
-    """The tip as the re-picked marker: empty, with OLD's subject and author."""
+def is_re_picked_marker(ctx: Ctx, sha: str) -> bool:
+    """Return whether `sha` is the re-picked marker: empty, with OLD's subject and author."""
     mine, old = ctx.info(sha), ctx.info(ctx.old)
     empty = (
         git(ctx.repo, "rev-parse", f"{sha}^{{tree}}").strip()
@@ -1000,13 +1110,15 @@ def is_re_picked_marker(ctx, sha):
     return empty and mine["subject"] == old["subject"] and mine["author"] == old["author"]
 
 
-def fix_patch_id(ctx):
-    ident = git(ctx.repo, "patch-id", "--stable", input=Path(ctx.fix_patch).read_text())
+def fix_patch_id(ctx: Ctx) -> str:
+    """Return the stable patch id of the fix patch."""
+    ident = git(ctx.repo, "patch-id", "--stable", stdin=Path(ctx.fix_patch).read_text())
     return ident.split()[0] if ident.strip() else ""
 
 
-def gate_g1(ctx):
-    detail = {}
+def gate_g1(ctx: Ctx) -> GateResult:
+    """G1: the suite and both checkstyle tasks pass."""
+    detail: JsonDict = {}
     shutil.rmtree(Path(ctx.worktree) / "build" / "test-results" / "test", ignore_errors=True)
     out, rc = gradle_run(
         ctx.worktree, "compileTestJava", "test", "checkstyleMain", "checkstyleTest"
@@ -1020,12 +1132,15 @@ def gate_g1(ctx):
     m = re.search(r"net\.runelite:client:(\S+)(?: -> (\S+))?", deps) if deps_rc == 0 else None
     detail["runelite_client"] = (m.group(2) or m.group(1)) if m else "unresolved"
     tests = 0
+    unreadable: list[str] = []
     results = Path(ctx.worktree) / "build" / "test-results" / "test"
     for xml in sorted(results.glob("*.xml")):
         try:
-            tests += int(ET.parse(xml).getroot().get("tests", "0"))
+            tests += int(ET.parse(xml).getroot().get("tests", "0"))  # noqa: S314 - Gradle's own test reports
         except ET.ParseError, ValueError, OSError:
-            detail.setdefault("unreadable_results", []).append(xml.name)
+            unreadable.append(xml.name)
+    if unreadable:
+        detail["unreadable_results"] = unreadable
     detail["tests"] = tests
     # The suite runs against whatever client the plugin's own build resolves
     # (latest.release), so a version other than the pinned one is recorded, not
@@ -1039,8 +1154,10 @@ def gate_g1(ctx):
     ), detail
 
 
-def gate_g2(ctx):
-    problems, detail = [], {}
+def gate_g2(ctx: Ctx) -> GateResult:
+    """G2: only picked, inserted or marker commits, and clean inserted messages."""
+    problems: list[str] = []
+    detail: JsonDict = {}
     changed = git(ctx.repo, "diff", "--name-only", ctx.old, ctx.new, "--", *BUILD_PATHS).split()
     if changed:
         problems.append("build files differ between OLD and NEW: " + ", ".join(changed))
@@ -1060,9 +1177,11 @@ def gate_g2(ctx):
         foreign.append(sha)
     if foreign:
         problems.append("commits that are neither picked nor inserted: " + ", ".join(foreign))
-    for sha in ctx.inserted:
-        if sha not in in_range:
-            problems.append(f"inserted commit {sha} is not in {ctx.prev_new}..{ctx.new}")
+    problems.extend(
+        f"inserted commit {sha} is not in {ctx.prev_new}..{ctx.new}"
+        for sha in ctx.inserted
+        if sha not in in_range
+    )
     fix_id = fix_patch_id(ctx)
     kinds = ctx.inserted_by_kind()
     for sha in ctx.inserted:
@@ -1071,6 +1190,7 @@ def gate_g2(ctx):
             problems.append(f"{sha}: the message carries an attribution trailer")
         if PLANNING_LABEL.search(info["message"]):
             problems.append(f"{sha}: the message carries an internal planning label")
+    fix_commits: list[str] = []
     for sha in kinds["other"]:
         touched = git(ctx.repo, "diff-tree", "--no-commit-id", "--name-only", "-r", sha).split()
         if ctx.fix_file not in touched:
@@ -1082,13 +1202,16 @@ def gate_g2(ctx):
             )
         if patch_id(ctx.repo, sha) != fix_id:
             problems.append(f"{sha}: the compile fix differs from the fix patch")
-        detail.setdefault("fix_commits", []).append(sha)
+        fix_commits.append(sha)
+    if fix_commits:
+        detail["fix_commits"] = fix_commits
     detail["problems"] = problems
     detail["range_commits"] = len(in_range)
     return not problems, detail
 
 
-def gate_g3(ctx):
+def gate_g3(ctx: Ctx) -> GateResult:
+    """G3: the cleanup commit passes `style_cleanup.py check-diff --imports-subset`."""
     cleanup = ctx.inserted_by_kind()["cleanup"]
     if len(cleanup) != 1:
         return False, {"error": f"{len(cleanup)} inserted `style:` commits, expected one"}
@@ -1102,8 +1225,10 @@ def gate_g3(ctx):
     }
 
 
-def gate_g4(ctx):
-    detail, problems = {}, []
+def gate_g4(ctx: Ctx) -> GateResult:
+    """G4: NEW is canonical for the wildcard rewriter and the wildcard commit is exact."""
+    detail: JsonDict = {}
+    problems: list[str] = []
     rc, out = wildcard_main("check", "--repo", str(ctx.repo), "--ref", ctx.new)
     detail["check_exit"] = rc
     if rc != 0:
@@ -1159,7 +1284,7 @@ def gate_g4(ctx):
     return not problems, detail
 
 
-def leaf_edge_statement(edge):
+def leaf_edge_statement(edge: str) -> re.Pattern[str]:
     """Regex of the one `LEAF_EDGES.put("EDGE", "description");` statement."""
     return re.compile(
         r'[ \t]*LEAF_EDGES\.put\(\s*"'
@@ -1168,7 +1293,9 @@ def leaf_edge_statement(edge):
     )
 
 
-def apply_leaf_edge_allowances(ctx, base_tree, offences):
+def apply_leaf_edge_allowances(
+    ctx: Ctx, base_tree: str, offences: Sequence[str]
+) -> tuple[list[str], list[dict[str, str]]]:
     """(remaining offences, allowances used) of G5.
 
     The dependency-rule lint counts import statements as package edges, so the
@@ -1179,7 +1306,8 @@ def apply_leaf_edge_allowances(ctx, base_tree, offences):
     imports and whitespace).  An allowance for another file, another edge, or a
     file that differs in anything else leaves the offence in place.
     """
-    remaining, used = list(offences), []
+    remaining = list(offences)
+    used: list[dict[str, str]] = []
     if not ctx.leaf_edge_removals:
         return remaining, used
     marker = f"{EDGE_TEST_FILE}: changes more than import lines and whitespace"
@@ -1194,14 +1322,16 @@ def apply_leaf_edge_allowances(ctx, base_tree, offences):
             used.append({"file": EDGE_TEST_FILE, "edge": edge})
         else:
             return remaining, []
-    if sc._scan(stripped)[0] != sc._scan(new_text)[0]:
+    if sc.normalise(stripped) != sc.normalise(new_text):
         return remaining, []
     remaining.remove(marker)
     return remaining, used
 
 
-def gate_g5(ctx):
-    detail, problems = {}, []
+def gate_g5(ctx: Ctx) -> GateResult:
+    """G5: OLD plus the fix patch and NEW are equivalent beyond imports and whitespace."""
+    detail: JsonDict = {}
+    problems: list[str] = []
     tree = patched_tree(ctx.repo, ctx.old, ctx.fix_patch)
     detail["old_plus_fix_tree"] = tree
     rc, out = bytecode_identity(
@@ -1222,9 +1352,10 @@ def gate_g5(ctx):
     return not problems, detail
 
 
-def token_totals(output, refs):
+def token_totals(output: str, refs: Sequence[str]) -> dict[str, int]:
     """{ref: total} from measure_tokens output over `refs`."""
-    totals, current = {}, None
+    totals: dict[str, int] = {}
+    current = None
     for line in output.split("\n"):
         if line.startswith("# ref "):
             current = line[len("# ref ") :].strip()
@@ -1234,7 +1365,8 @@ def token_totals(output, refs):
     return totals
 
 
-def gate_g6(ctx):
+def gate_g6(ctx: Ctx) -> GateResult:
+    """G6: NEW has fewer tokens than OLD."""
     steps = [("old", ctx.old)]
     if ctx.prev_new != ctx.prev_old:
         steps.append(("prev_new", ctx.prev_new))
@@ -1265,7 +1397,8 @@ def gate_g6(ctx):
     return totals[new] < totals[old], detail
 
 
-def gate_g7(ctx):
+def gate_g7(ctx: Ctx) -> GateResult:
+    """G7: the one to one map has no error."""
     old_range, new_range = f"{ctx.prev_old}..{ctx.old}", f"{ctx.prev_new}..{ctx.new}"
     if ctx.logs:
         doc = build_map(ctx.repo, ctx.logs, old_range, new_range, ctx.inserted, ctx.fix_patch)
@@ -1277,7 +1410,7 @@ def gate_g7(ctx):
             "range_diff_accepted": doc["range_diff_accepted"],
             "errors": doc["errors"],
         }
-    problems = []
+    problems: list[str] = []
     if rev_list(ctx.repo, old_range) != [ctx.old]:
         problems.append(f"{old_range} holds more than the marker but no pick log was given")
     in_range = rev_list(ctx.repo, new_range)
@@ -1290,12 +1423,15 @@ def gate_g7(ctx):
     return not problems, {"inserted": len(ctx.inserted), "problems": problems}
 
 
-def normalised_refs(text):
+def normalised_refs(text: str) -> list[str]:
+    """Return the non-blank lines of `text` with whitespace collapsed, sorted."""
     return sorted(" ".join(line.split()) for line in text.splitlines() if line.strip())
 
 
-def gate_g8(ctx):
-    problems, detail = [], {}
+def gate_g8(ctx: Ctx) -> GateResult:
+    """G8: the upstream release tags are untouched and no rebuild/ branch exists."""
+    problems: list[str] = []
+    detail: JsonDict = {}
     rc, out, err = ls_remote(ctx.repo, "upstream", *[f"refs/tags/{t}" for t in ctx.release_tags])
     if rc != 0:
         return False, {"error": f"git ls-remote upstream failed: {err.strip()}"}
@@ -1312,7 +1448,7 @@ def gate_g8(ctx):
     return not problems, detail
 
 
-GATES = {
+GATES: dict[str, Callable[[Ctx], GateResult]] = {
     "G1": gate_g1,
     "G2": gate_g2,
     "G3": gate_g3,
@@ -1324,14 +1460,15 @@ GATES = {
 }
 
 
-def run_gates(ctx):
-    results = {}
+def run_gates(ctx: Ctx) -> JsonDict:
+    """Run every gate and return {name: {"pass": bool, "detail": ...}}."""
+    results: JsonDict = {}
     for name in GATE_NAMES:
         try:
             ok, detail = GATES[name](ctx)
         except (UnusableInput, sc.UnusableInput, wi.UnusableInput, bi.UnusableInput) as e:
             ok, detail = False, {"error": str(e)}
-        except (Exception, SystemExit) as e:
+        except (Exception, SystemExit) as e:  # noqa: BLE001 - a crashing gate must not hide the others
             # one gate's crash (a malformed TOTAL line, an argparse exit inside
             # a delegated tool) must not hide the results of the other gates
             ok, detail = False, {"error": f"{type(e).__name__}: {e}"}
@@ -1340,7 +1477,8 @@ def run_gates(ctx):
     return results
 
 
-def cmd_gate(args):
+def cmd_gate(args: argparse.Namespace) -> int:
+    """Run the `gate` subcommand."""
     for label, path in (
         ("fix patch", args.fix_patch),
         ("classpath file", args.classpath_file),
@@ -1354,7 +1492,10 @@ def cmd_gate(args):
     new = git(args.repo, "rev-parse", "--verify", f"{args.new}^{{commit}}").strip()
     if git(wt, "rev-parse", "HEAD").strip() != new:
         raise UnusableInput(f"{wt} is not at {args.new}")
-    resolve = lambda ref: git(args.repo, "rev-parse", "--verify", f"{ref}^{{commit}}").strip()
+
+    def resolve(ref: str) -> str:
+        return git(args.repo, "rev-parse", "--verify", f"{ref}^{{commit}}").strip()
+
     inserted = [resolve(s) for s in (args.inserted or "").split(",") if s]
     ctx = Ctx(
         args.repo,
@@ -1396,7 +1537,8 @@ def cmd_gate(args):
 # ---------- entry point ----------
 
 
-def build_parser():
+def build_parser() -> argparse.ArgumentParser:
+    """Build the command-line parser."""
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -1486,7 +1628,8 @@ def build_parser():
     return p
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the command line; return the exit code."""
     args = build_parser().parse_args(argv)
     try:
         return {
