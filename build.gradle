@@ -49,6 +49,9 @@ tasks.withType(Checkstyle).configureEach {
 // test JVM the same heap the dedicated `dashboard` task provides.
 test {
     jvmArgs = ['-Xms1g', '-Xmx8g']
+    // Test classes run in parallel JVMs. Each fork may grow to the 8g heap above, so the count is
+    // capped well below the core count: half the cores, at most four.
+    maxParallelForks = Math.max(1, Math.min(4, Runtime.runtime.availableProcessors().intdiv(2)))
     // Opt-in cache probes run via `test --tests ... -D<key>=...` — Gradle
     // does not forward -D to the forked test JVM, so pass the probe keys
     // through explicitly.

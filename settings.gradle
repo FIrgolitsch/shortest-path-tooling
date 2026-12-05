@@ -21,6 +21,8 @@ or initialize the default ./shortest-path submodule.""")
 gradle.ext.shortestPathProjectDir = shortestPathProjectDir
 
 includeBuild(shortestPathProjectDir) {
+    // A fixed name keeps its tasks at :shortest-path:<task> whatever the checkout's directory is called.
+    name = 'shortest-path'
     dependencySubstitution {
         substitute module('shortestpath:shortest-path') using project(':')
     }
