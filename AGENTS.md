@@ -41,7 +41,7 @@ around it.
 ## Common commands
 
 ```bash
-./gradlew compileTestJava          # compile gate (what CI runs)
+./gradlew compileTestJava          # compile gate (CI runs it with the tests and checkstyle in one parallel invocation)
 ./gradlew :routing:test            # shared profiles and headless account setup
 ./gradlew test                     # JUnit suite incl. dashboard scenarios (8g heap configured)
 ./gradlew dashboard                # build dashboard → build/reports/pathfinder-dashboard
@@ -169,7 +169,7 @@ belong to the submodule's branch/PR flow, not this repo.
 - Plugin test helpers are shared, not copied: `build.gradle` pulls
   `TestShortestPathConfig.java` straight from `shortest-path/src/test/java`
   into `compileTestJava` (`ConfigParityTest` compares defaults with it).
-- Run submodule tests with `./gradlew -p shortest-path test`.
+- Run submodule tests with `./gradlew :shortest-path:test` (the included build's task, so it shares this build's daemon, parallelism and build cache).
 - Main sources in `routing/` must never depend on plugin test sources.
 
 ## Upstream PR workflow

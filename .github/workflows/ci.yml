@@ -34,52 +34,32 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Compile test sources
-        run: ./gradlew compileTestJava --stacktrace
-        shell: bash
-
-      - name: Test the account model
-        # The account compiler and the canonical accounts.
-        run: ./gradlew :accounts:test --stacktrace
-        shell: bash
-
-      - name: Test shared routing
-        run: ./gradlew :routing:test --stacktrace
-        shell: bash
-
-      - name: Check the scenario suites and profiles
-        # Loads every suite (Java and route data), compiles the Java suites' accounts, and
-        # tests the profiles, the runner's frontends and the CLI.
+      - name: Compile, test and lint
+        # One Gradle invocation, so the projects' test tasks and the plugin's checkstyle run in
+        # parallel (gradle.properties) on one configured build. --tests binds to the task before it.
+        #   :accounts:test, :routing:test   the account model and shared routing
+        #   :test                           the scenario suites, profiles, runner frontends and CLI
+        #   :shortest-path:test             the plugin's three dependency-boundary lints; Gradle
+        #                                   fails a filter that matches no class, so the step
+        #                                   cannot pass vacuously
+        #   :shortest-path:checkstyle*      upstream CI lints the plugin; pin it here too
+        # --continue reports every failing task, not only the first.
         run: >-
-          ./gradlew :test --stacktrace
+          ./gradlew --continue --stacktrace
+          compileTestJava
+          :accounts:test
+          :routing:test
+          :test
           --tests 'shortestpath.scenarios.*' --tests 'shortestpath.profiles.*'
           --tests 'shortestpath.benchmark.*' --tests 'shortestpath.route.*'
           --tests 'shortestpath.dashboard.ConfigParityTest'
           --tests 'shortestpath.pathfinder.TargetReachabilityTest'
-        shell: bash
-
-
-      - name: Dependency boundary lint
-        # All three boundary lints live in the plugin repo's own test
-        # tree, so they ride the submodule suite and are enforceable for
-        # contributors working there directly. CI never runs that whole
-        # suite, so they get their own named --tests filters; Gradle
-        # fails a filter that matches no class, so the step cannot pass
-        # vacuously.
-        run: |
-          ./gradlew -p shortest-path test --stacktrace \
-            --tests 'shortestpath.PluginDependencyRuleTest' \
-            --tests 'shortestpath.requirement.RequirementPackageBoundaryTest' \
-            --tests 'shortestpath.pathfinder.astar.AStarPackageDependencyTest'
-        shell: bash
-
-      - name: Submodule checkstyle
-        # Upstream CI runs `check` (checkstyleMain + checkstyleTest) on the
-        # plugin; the tooling gate compiles but never lints the submodule,
-        # so violations only surface on the upstream PR. Pin it here.
-        run: >-
-          ./gradlew -p shortest-path checkstyleMain checkstyleTest
-          --stacktrace
+          :shortest-path:test
+          --tests 'shortestpath.PluginDependencyRuleTest'
+          --tests 'shortestpath.requirement.RequirementPackageBoundaryTest'
+          --tests 'shortestpath.pathfinder.astar.AStarPackageDependencyTest'
+          :shortest-path:checkstyleMain
+          :shortest-path:checkstyleTest
         shell: bash
 
       - name: Set up uv

@@ -38,8 +38,7 @@ if [ -z "$SKIP_TESTS" ]; then
 fi
 
 if [ -z "$SKIP_COMPILE" ]; then
-    echo "pre-push: ./gradlew compileTestJava"
-    ./gradlew compileTestJava -q
-    echo "pre-push: ./gradlew -p shortest-path checkstyleMain checkstyleTest"
-    ./gradlew -p shortest-path checkstyleMain checkstyleTest -q
+    # One invocation: the compile and the plugin's checkstyle run in parallel.
+    echo "pre-push: ./gradlew compileTestJava :shortest-path:checkstyleMain :shortest-path:checkstyleTest"
+    ./gradlew -q compileTestJava :shortest-path:checkstyleMain :shortest-path:checkstyleTest
 fi
