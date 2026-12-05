@@ -174,7 +174,7 @@ def parse_object(obj_field: str) -> tuple[str, str, str]:
     tokens = obj_field.split()
     if tokens and tokens[-1].isdigit():
         tokens = tokens[:-1]
-        object_id = obj_field.split()[-1]
+        object_id = obj_field.rsplit(maxsplit=1)[-1]
     else:
         object_id = ""
     if len(tokens) >= 2:
@@ -231,7 +231,7 @@ def iter_data_rows(path: Path):
 
 
 def main() -> int:
-    counts = {name: 0 for name in CLASSES}
+    counts = dict.fromkeys(CLASSES, 0)
     rows_written = 0
 
     OUTPUT_TSV.parent.mkdir(parents=True, exist_ok=True)

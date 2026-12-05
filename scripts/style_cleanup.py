@@ -97,7 +97,7 @@ def _text(data):
 
 
 def git(repo, *args, env=None, input=None):
-    """stdout (text) of `git -C repo args...`; a failing git is unusable input."""
+    """Stdout (text) of `git -C repo args...`; a failing git is unusable input."""
     p = run(["git", "-C", str(repo), *args], env=env, input=input)
     if p.returncode != 0:
         raise UnusableInput(
@@ -170,7 +170,8 @@ def scope_of(path):
 
 def _expanded_column(line, index):
     """1-based tab-expanded column of the character at `index`; the column
-    checkstyle puts in the XML report counts a tab as TAB_WIDTH."""
+    checkstyle puts in the XML report counts a tab as TAB_WIDTH.
+    """
     col = 0
     for ch in line[:index]:
         col = (col // TAB_WIDTH + 1) * TAB_WIDTH if ch == "\t" else col + 1
@@ -179,7 +180,8 @@ def _expanded_column(line, index):
 
 def _brace_ends_line(line, column):
     """Index of the `{` that is the last non-whitespace character of `line`
-    and sits at the reported column, else None."""
+    and sits at the reported column, else None.
+    """
     body = line.rstrip(" \t\r")
     if not body.endswith("{") or column is None:
         return None
@@ -190,7 +192,7 @@ def _brace_ends_line(line, column):
 
 
 def _has_trailing_blank(line):
-    body = line[:-1] if line.endswith("\r") else line
+    body = line.removesuffix("\r")
     return body != body.rstrip(" \t")
 
 

@@ -34,7 +34,7 @@ HERE = Path(__file__).resolve().parent
 # Sibling helpers are plain scripts, not a package; the insert keeps
 # the imports working under importlib-spec test loads.
 sys.path.insert(0, str(HERE))
-from collision_zip import CollisionMap, FLAG_COUNT, REGION_SIZE  # noqa: E402
+from collision_zip import FLAG_COUNT, REGION_SIZE, CollisionMap  # noqa: E402
 from verify_seasonal_regions import (  # noqa: E402
     classify_chunk,
     classify_tile,

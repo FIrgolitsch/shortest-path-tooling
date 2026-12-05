@@ -109,7 +109,8 @@ def stripped_size(text):
 
 def _decode(data):
     """Bytes -> str without newline translation; undecodable bytes become
-    U+FFFD instead of aborting the run."""
+    U+FFFD instead of aborting the run.
+    """
     if isinstance(data, bytes):
         return data.decode("utf-8", errors="replace")
     return data or ""

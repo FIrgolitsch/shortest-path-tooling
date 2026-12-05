@@ -103,7 +103,8 @@ class CollisionMap:
 
     def walkable(self, x: int, y: int, z: int) -> bool:
         """A tile is considered walkable if there is any outgoing/incoming
-        movement flag touching it (i.e. the collision map knows about it)."""
+        movement flag touching it (i.e. the collision map knows about it).
+        """
         return self.n(x, y, z) or self.e(x, y, z) or self.s(x, y, z) or self.w(x, y, z)
 
     def is_blocked(self, x: int, y: int, z: int) -> bool:

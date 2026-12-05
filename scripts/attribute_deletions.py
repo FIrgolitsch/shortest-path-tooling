@@ -136,7 +136,8 @@ def parse_blame_porcelain(text):
 
 def segment_index(repo, sha, tags):
     """Index of the earliest tag in ``tags`` containing ``sha``;
-    ``len(tags)`` when no tag contains it (the post-release lane)."""
+    ``len(tags)`` when no tag contains it (the post-release lane).
+    """
     containing = set(git(repo, "tag", "--contains", sha).split())
     for i, t in enumerate(tags):
         if t in containing:
@@ -147,7 +148,8 @@ def segment_index(repo, sha, tags):
 def attribute(repo, commit, tags, post_label):
     """Return [(path, start, end, segment_label)] for a commit's removed
     src/main/java ranges.  A range's segment is the max over its lines'
-    segments — the post-release lane sorts newest."""
+    segments — the post-release lane sorts newest.
+    """
     diff = git(repo, "show", "--format=", "-U0", commit, "--", "src/main/java/**")
     seg_cache = {}
     rows = []

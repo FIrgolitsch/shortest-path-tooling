@@ -26,7 +26,6 @@ and scripts/collision_zip.py on sys.path when --collision-zip is given.
 """
 
 import argparse
-import io
 import json
 import math
 import re
@@ -84,7 +83,8 @@ def changed_names(before_runs, after_runs):
 
 class TileSource:
     """Fetch + cache wiki map tiles; returns a stitched PIL image for a
-    world-tile bounding box."""
+    world-tile bounding box.
+    """
 
     def __init__(self, cache_dir: Path, zoom=NATIVE_ZOOM):
         self.cache_dir = cache_dir
@@ -113,7 +113,8 @@ class TileSource:
 
     def region(self, plane, x0, y0, x1, y1):
         """Image covering world tiles [x0,x1) x [y0,y1); PIL y grows down so
-        the image's top row is y1."""
+        the image's top row is y1.
+        """
         tx0, ty0 = x0 // self.wpt, y0 // self.wpt
         tx1, ty1 = (x1 - 1) // self.wpt, (y1 - 1) // self.wpt
         w, h = (x1 - x0) * self.ppwt, (y1 - y0) * self.ppwt

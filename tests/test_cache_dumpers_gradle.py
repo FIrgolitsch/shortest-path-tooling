@@ -181,7 +181,8 @@ def _spec_blocks(text):
     """Split ``cacheDumperSpecs = [ ... ]`` into its top-level map
     entries via bracket depth.  Assumes no ``[``/``]`` inside spec
     strings or comments — holds for the current table (quoted keys are
-    dotted identifiers, defaults are plain paths)."""
+    dotted identifiers, defaults are plain paths).
+    """
     m = re.search(r"cacheDumperSpecs\s*=\s*\[", text)
     assert m, "cacheDumperSpecs table not found"
     i = m.end()
@@ -210,14 +211,15 @@ def _field(block, name):
 
 
 def _map_inner(block, name):
-    m = re.search(r"\b" + name + r"\s*:\s*\[(.*?)\]", block, re.S)
+    m = re.search(r"\b" + name + r"\s*:\s*\[(.*?)\]", block, re.DOTALL)
     return m.group(1) if m else ""
 
 
 def _specs():
     """Return ``{task_name: {field: value}}`` parsed from the spec
     table.  ``sysProps`` keeps its quoted keys; ``sysPropKeys`` becomes
-    a ``{role: sysprop-key}`` dict."""
+    a ``{role: sysprop-key}`` dict.
+    """
     text = GRADLE_PATH.read_text()
     specs = {}
     for block in _spec_blocks(text):
@@ -245,7 +247,8 @@ def test_all_19_task_names_in_spec():
 def test_probe_task_prop_parity():
     """Every (task, cachePrefix, xteaPrefix, namesProp) tuple in
     maintenance.py must resolve against the spec table unchanged —
-    the -P names are constructed from these prefixes."""
+    the -P names are constructed from these prefixes.
+    """
     specs = _specs()
     tuples = list(mm.PROBE_TASKS) + list(mm.NAMES_FILE_TASKS)
     assert tuples, "maintenance.py probe registries are empty"
@@ -265,7 +268,8 @@ def test_probe_task_prop_parity():
 
 def test_sysprop_keys_verbatim():
     """Each spec emits exactly the -D keys the Java call sites read —
-    a renamed or dropped key silently breaks requiredProperty."""
+    a renamed or dropped key silently breaks requiredProperty.
+    """
     specs = _specs()
     for task, expected in EXPECTED_SYSPROPS.items():
         entry = specs.get(task)
@@ -278,7 +282,8 @@ def test_sysprop_keys_verbatim():
 
 def test_invariants():
     """Fleet-wide invariants live in the one factory body — a leak or
-    a drop applies to all 15 tasks at once."""
+    a drop applies to all 15 tasks at once.
+    """
     text = GRADLE_PATH.read_text()
     assert "outputs.upToDateWhen { false }" in text
     assert "useJUnit()" in text
@@ -291,7 +296,8 @@ def test_invariants():
 def test_no_gstring_systemproperty():
     """No systemProperty emission path may carry an unstringified
     ``${`` interpolation — a GStringImpl in the systemProperties input
-    map fails Gradle fingerprinting before doFirst can run."""
+    map fails Gradle fingerprinting before doFirst can run.
+    """
     text = GRADLE_PATH.read_text()
     for lineno, line in enumerate(text.splitlines(), 1):
         if "systemProperty" not in line or "${" not in line:
@@ -314,7 +320,8 @@ def test_no_gstring_systemproperty():
 def test_guard_checks_existence():
     """The factory doFirst must check path existence (isDirectory for
     the cache dir, isFile for keys/names files) — not mere emptiness —
-    and throw a GradleException that names the task and the -P prop."""
+    and throw a GradleException that names the task and the -P prop.
+    """
     text = GRADLE_PATH.read_text()
     assert "isDirectory()" in text, "cache-dir existence check missing"
     assert "isFile()" in text, "xtea/names-file existence check missing"

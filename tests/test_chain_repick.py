@@ -154,15 +154,24 @@ def test_an_unclosed_block_is_malformed():
 def test_import_section_runs_from_the_package_to_the_first_declaration():
     lines = FOO.split("\n")
     assert cr.import_section(lines) == (1, 5)
-    documented = (
-        "package a;\n\nimport a.B;\n// note\n/* block */\n\n/** doc */\n@Annotation\nclass X {}\n"
-    ).split("\n")
+    documented = [
+        "package a;",
+        "",
+        "import a.B;",
+        "// note",
+        "/* block */",
+        "",
+        "/** doc */",
+        "@Annotation",
+        "class X {}",
+        "",
+    ]
     start, end = cr.import_section(documented)
     assert (start, end) == (1, 6)
 
 
 def test_import_section_without_a_package_starts_at_the_top():
-    assert cr.import_section("import a.B;\n\nclass X {}\n".split("\n")) == (0, 2)
+    assert cr.import_section(["import a.B;", "", "class X {}", ""]) == (0, 2)
 
 
 def test_import_section_skips_a_leading_licence_comment():
@@ -263,8 +272,9 @@ def test_a_main_file_is_recanonicalised_and_a_test_file_keeps_the_section():
 
 
 def build_import_conflict(repo):
-    """old chain on `old`: O1 (Bar body), O2 (Foo gains Gamma), O3 (Bar body);
-    base for the replay on `new`: the wildcard commit."""
+    """Old chain on `old`: O1 (Bar body), O2 (Foo gains Gamma), O3 (Bar body);
+    base for the replay on `new`: the wildcard commit.
+    """
     g(repo, "branch", "base")
     g(repo, "checkout", "-q", "-b", "old")
     o1 = commit(
@@ -674,7 +684,8 @@ CFG = "src/main/java/acme/Cfg.java"
 
 def cfg_text(lines, dirty):
     """A small interface file; `dirty` marks the blank line at index 3 with a tab
-    (trailing whitespace that a cleanup commit would have removed)."""
+    (trailing whitespace that a cleanup commit would have removed).
+    """
     body = "".join(
         (("\t" if dirty and i == 3 and not line else "") + line) + "\n"
         for i, line in enumerate(lines)
@@ -687,7 +698,8 @@ CFG_LINES = ["\t@Item(", "\t}", "\t@Item(", "", "\t\tposition = 1,"]
 
 def whitespace_apart_chains(repo, old_lines, new_lines, new_last="\t\tposition = 1,"):
     """The old chain adds Cfg.java with trailing whitespace then changes its
-    lines 1..3; the new chain adds it cleaned, then makes its own change."""
+    lines 1..3; the new chain adds it cleaned, then makes its own change.
+    """
     g(repo, "branch", "base")
     g(repo, "checkout", "-q", "-b", "old")
     ox = commit(repo, {CFG: cfg_text(CFG_LINES, True)}, "Add Cfg")
@@ -863,7 +875,8 @@ def import_only_scene(repo, old_change, new_change, earlier=None):
     """O: the original (an import-only patch unless `old_change` says more); N:
     its replay on the wildcard line; both subjects equal.  `earlier` is a
     commit of the new line before the wildcard commit (a compile fix).
-    Returns (O, N)."""
+    Returns (O, N).
+    """
     g(repo, "branch", "base")
     g(repo, "checkout", "-q", "-b", "old")
     o = commit(repo, old_change, "Foo imports")
@@ -1118,7 +1131,8 @@ def gate_scene(
     base_files=None,
 ):
     """A tiny rebuilt .2: P -> OLD(marker) on the old line; P -> FIX -> CLEANUP -> WILDCARD
-    -> MARKER on the new line."""
+    -> MARKER on the new line.
+    """
     s = Scene()
     tmp_path.mkdir(parents=True, exist_ok=True)
     r = s.repo = tmp_path / "gate-repo"
@@ -1734,7 +1748,8 @@ GONE = "src/main/java/acme/Gone.java"
 
 def deletion_scene(repo, old_extra=None, replay_deletes=True):
     """Base holds an empty Gone.java.  O deletes it (plus `old_extra`, an
-    import-only change by default); N replays on the wildcard line."""
+    import-only change by default); N replays on the wildcard line.
+    """
     commit(repo, {GONE: ""}, "add Gone")
     g(repo, "branch", "base")
     g(repo, "checkout", "-q", "-b", "old")

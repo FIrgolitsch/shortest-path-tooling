@@ -57,14 +57,13 @@ import csv
 import sys
 from collections import deque
 from pathlib import Path
-from typing import Optional
 
 HERE = Path(__file__).resolve().parent
 # The shared collision reader is a sibling module; the insert keeps the
 # import working under importlib-spec test loads where scripts/ is not
 # already on sys.path.
 sys.path.insert(0, str(HERE))
-from collision_zip import CollisionMap, FLAG_E, FLAG_N, REGION_SIZE  # noqa: E402
+from collision_zip import CollisionMap  # noqa: E402
 
 REPO = HERE.parent
 PLUGIN = REPO / "shortest-path"
@@ -188,8 +187,8 @@ def _orient_stand_tile(
     cmap: CollisionMap,
     size_x: int = 1,
     size_y: int = 1,
-    all_booth_tiles: Optional[set] = None,
-    centroid: Optional[tuple[float, float]] = None,
+    all_booth_tiles: set | None = None,
+    centroid: tuple[float, float] | None = None,
 ) -> tuple[int, int, int]:
     """Pick a walkable customer-side stand tile for a cache placement.
 
@@ -334,8 +333,8 @@ def load_placements():
     return out
 
 
-def nearest_name(x: int, y: int, plane: int, bank_rows) -> tuple[Optional[str], int]:
-    best: Optional[str] = None
+def nearest_name(x: int, y: int, plane: int, bank_rows) -> tuple[str | None, int]:
+    best: str | None = None
     best_d = 10**9
     for bx, by, bp, bn, *_ in bank_rows:
         if bp != plane or not bn:

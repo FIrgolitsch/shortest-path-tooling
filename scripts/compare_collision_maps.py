@@ -15,28 +15,27 @@ import argparse
 import sys
 from collections import Counter
 from pathlib import Path
-from typing import Dict, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from collision_zip import (  # noqa: E402
-    CollisionMap,
+from collision_zip import (
     FLAG_E,
     FLAG_N,
     FLAG_WALL_E,
     FLAG_WALL_N,
     REGION_SIZE,
+    CollisionMap,
 )
 
 FLAGS = (FLAG_N, FLAG_E)
 WALL_FLAGS = (FLAG_WALL_N, FLAG_WALL_E)
 
 
-def region_planes(m: CollisionMap, key: Tuple[int, int]) -> int:
+def region_planes(m: CollisionMap, key: tuple[int, int]) -> int:
     region = m.regions.get(key)
     return region[1] if region else 0
 
 
-def compare_region(old: CollisionMap, new: CollisionMap, key: Tuple[int, int]) -> Dict[str, int]:
+def compare_region(old: CollisionMap, new: CollisionMap, key: tuple[int, int]) -> dict[str, int]:
     rx, ry = key
     pmax = max(region_planes(old, key), region_planes(new, key))
     stats = Counter()
@@ -65,7 +64,7 @@ def compare_region(old: CollisionMap, new: CollisionMap, key: Tuple[int, int]) -
     return stats
 
 
-def probe(maps: Dict[str, CollisionMap], wx: int, wy: int, p: int) -> None:
+def probe(maps: dict[str, CollisionMap], wx: int, wy: int, p: int) -> None:
     for label, m in maps.items():
         print(
             f"{label} ({wx},{wy},{p}): N={int(m.n(wx, wy, p))} "

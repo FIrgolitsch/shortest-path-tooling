@@ -259,7 +259,7 @@ def make_collision_run(
     add_rc=0,
     commit_rc=0,
 ):
-    """fake mm.run for the primary submodule-bump path."""
+    """Fake mm.run for the primary submodule-bump path."""
     remaining = list(heads)
 
     def fake_run(cmd, *, cwd=None, timeout=None, binary=False, stream=False, on_line=None):
@@ -410,7 +410,8 @@ def test_collision_map_no_commit_prints_hint(tmp_path, monkeypatch, capsys):
 
 def local_kind(cmd):
     """Bucket a recorded argv into the local-pipeline step it
-    represents."""
+    represents.
+    """
     if cmd[:4] == ["git", "-C", "shortest-path", "rev-parse"]:
         return "upstream" if "@{u}" in cmd else "branch"
     if cmd[:4] == ["git", "-C", "shortest-path", "status"]:
@@ -466,8 +467,9 @@ def make_local_run(
     components_rc=0,
     diff_stdout="EDGE TOTALS\n",
 ):
-    """fake mm.run for the --local pipeline; fabricates the filesystem
-    effects each step would produce under the tmp repo."""
+    """Fake mm.run for the --local pipeline; fabricates the filesystem
+    effects each step would produce under the tmp repo.
+    """
     runelite = repo / "build" / "runelite-work" / "runelite"
     cache_mod = runelite / "cache"
     download_script = str(repo / "collision-map-update" / "download-latest-cache.sh")
@@ -539,7 +541,8 @@ def prepare_local(
     tmp_path, monkeypatch, *, cache_ready=True, existing_zip=True, new_layout=False, **run_kwargs
 ):
     """Common --local setup: redirected repo, stubbed tool check, fake
-    run seam.  Returns (repo, submodule, calls)."""
+    run seam.  Returns (repo, submodule, calls).
+    """
     repo, submodule = redirect_repo(tmp_path, monkeypatch)
     monkeypatch.setattr(mm, "check_tools", lambda names: None)
     # The pipeline copies real inputs out of collision-map-update/ —
@@ -1074,8 +1077,9 @@ def make_dump_run(
     script_rc=0,
     script_stdout="",
 ):
-    """fake mm.run for the regions/bank subcommands: answers the
-    write-gate git probes and fabricates each dumper's build/ output."""
+    """Fake mm.run for the regions/bank subcommands: answers the
+    write-gate git probes and fabricates each dumper's build/ output.
+    """
 
     def fake_run(cmd, *, cwd=None, timeout=None, binary=False, stream=False, on_line=None):
         calls.append((list(cmd), cwd, timeout))
@@ -1118,7 +1122,8 @@ def prepare_dump_repo(
 ):
     """Common regions/bank setup: redirected repo with cache + keys and
     the submodule's existing leagues/ resource dir.  Returns
-    (repo, submodule, calls)."""
+    (repo, submodule, calls).
+    """
     repo, submodule = redirect_repo(tmp_path, monkeypatch)
     if cache_ready:
         (repo / "cache").mkdir()
@@ -1290,7 +1295,7 @@ def test_transports_path_points_at_submodule():
     expected = os.path.join(
         vsr.REPO, "shortest-path/src/main/resources/transports/seasonal_transports.tsv"
     )
-    assert vsr.TRANSPORTS == expected
+    assert expected == vsr.TRANSPORTS
     assert ".." not in vsr.TRANSPORTS
 
 
@@ -1399,8 +1404,9 @@ def test_seasonal_does_not_require_branch(tmp_path, monkeypatch):
 def make_gate_run(
     calls, *, branch="maint-x", upstream="origin/maint-x", upstream_rc=0, status_out=""
 ):
-    """fake mm.run answering only the write-gate git probes; any other
-    argv fails the test."""
+    """Fake mm.run answering only the write-gate git probes; any other
+    argv fails the test.
+    """
 
     def fake_run(cmd, *, cwd=None, timeout=None, binary=False, stream=False, on_line=None):
         calls.append(list(cmd))
@@ -1426,7 +1432,8 @@ def install_refresh_spies(monkeypatch, results=None):
     mirrors the callee's real arity — do_cache takes zero parameters,
     the rest take the args namespace — so a call site with the wrong
     signature fails instead of being masked.  Returns (events,
-    captured_args)."""
+    captured_args).
+    """
     events = []
     captured = {}
     results = results or {}
@@ -1508,8 +1515,9 @@ def test_refresh_requires_write_branch_up_front(tmp_path, monkeypatch):
 
 
 def make_probe_run(calls, *, fail=()):
-    """fake mm.run for the probes subcommand — records each gradle
-    argv; tasks named in ``fail`` exit 1."""
+    """Fake mm.run for the probes subcommand — records each gradle
+    argv; tasks named in ``fail`` exit 1.
+    """
 
     def fake_run(cmd, *, cwd=None, timeout=None, binary=False, stream=False, on_line=None):
         calls.append((list(cmd), cwd, timeout))
@@ -1670,7 +1678,8 @@ def make_run_record(
     expected_reachable=None,
 ):
     """A report.json run record in the DashboardBundlePublisher
-    shape."""
+    shape.
+    """
     rec = {
         "name": name,
         "reached": reached,
@@ -1827,9 +1836,10 @@ def make_verify_run(
     diff_stdout="EDGE TOTALS\n",
     diff_rc=0,
 ):
-    """fake mm.run for the verify subcommand — answers git ls-files /
+    """Fake mm.run for the verify subcommand — answers git ls-files /
     ls-tree / show, every gradle tier, and the compare script; writes a
-    report.json bundle under build/ for each dashboard run."""
+    report.json bundle under build/ for each dashboard run.
+    """
     if datasets is None:
         datasets = DASHBOARD_CSVS
 
@@ -1881,7 +1891,8 @@ def make_verify_run(
 
 def prepare_verify(tmp_path, monkeypatch, *, new_zip=b"OLDZIP", **run_kwargs):
     """Common verify setup: redirected repo + the submodule's worktree
-    collision-map.zip.  Returns (repo, submodule, calls)."""
+    collision-map.zip.  Returns (repo, submodule, calls).
+    """
     repo, submodule = redirect_repo(tmp_path, monkeypatch)
     resources = submodule / "src" / "main" / "resources"
     resources.mkdir(parents=True)
@@ -2337,12 +2348,13 @@ def make_validate_run(
     seasonal_stdout="Summary: 0 Alacrity\n",
     seasonal_rc=0,
 ):
-    """fake mm.run for the validate subcommand — answers the leaf
+    """Fake mm.run for the validate subcommand — answers the leaf
     checks, the freshness git/curl probes, the drift Gradle task, and
     the season leaf + league probes, all keyed by argv content.
     Defaults produce the happy path: a live-cache timestamp behind the
     last upstream auto-commit and no collision commits ahead of the
-    pin."""
+    pin.
+    """
     check_rc = check_rc or {}
     check_stdout = check_stdout or {}
     if caches is None:
@@ -2392,7 +2404,8 @@ def make_validate_run(
 
 def prepare_validate(tmp_path, monkeypatch, *, marker=False, cache_ready=False, **run_kwargs):
     """Common validate setup: redirected repo + recording fake run.
-    Returns (repo, submodule, calls)."""
+    Returns (repo, submodule, calls).
+    """
     repo, submodule = redirect_repo(tmp_path, monkeypatch)
     # The marker constant binds at module load to the real repo —
     # repoint it at the scratch tree so the committed file can never

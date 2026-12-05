@@ -721,7 +721,7 @@ def test_idempotent(tmp_path):
 
 def test_rewrite_writes_only_changed_files_and_never_src_test(tmp_path):
     files = tree_files()
-    test_file = f"src/test/java/shortestpath/ATest.java"
+    test_file = "src/test/java/shortestpath/ATest.java"
     files[test_file] = java(
         "shortestpath",
         ["import java.awt.Color;", "import java.awt.Dimension;"],

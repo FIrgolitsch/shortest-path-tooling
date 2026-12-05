@@ -33,7 +33,8 @@ def cp(cmd, stdout="", stderr="", rc=0):
 def make_fake_git(listing, blobs, calls=None):
     """argv-bucketing fake for ``mf.git`` — ``ls-tree`` answers the canned
     listing, ``show <ref>:<path>`` answers the blob map, anything else
-    fails loudly."""
+    fails loudly.
+    """
 
     def fake_git(repo, *args):
         if calls is not None:
@@ -52,7 +53,8 @@ def make_fake_git_multi(listings, blobs, calls=None):
     """ref-keyed fake for ``mf.git`` — ``ls-tree`` answers ``listings[ref]``,
     ``show <ref>:<path>`` answers ``blobs[(ref, path)]``, an unknown ref
     raises ``RuntimeError`` like the real ``git`` seam does, anything else
-    fails loudly."""
+    fails loudly.
+    """
 
     def fake_git(repo, *args):
         if calls is not None:

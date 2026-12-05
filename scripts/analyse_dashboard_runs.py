@@ -29,10 +29,9 @@ import json
 import statistics
 import sys
 from pathlib import Path
-from typing import Dict, List, Tuple
 
 
-def load_runs(report_path: Path) -> List[Dict]:
+def load_runs(report_path: Path) -> list[dict]:
     if not report_path.is_file():
         return []
     try:
@@ -44,7 +43,7 @@ def load_runs(report_path: Path) -> List[Dict]:
     return data.get("runs", []) or []
 
 
-def find_bundles(root: Path) -> Dict[str, Path]:
+def find_bundles(root: Path) -> dict[str, Path]:
     # A dashboard output root nests its bundles under bundles/; prefer that
     # real layout when it exists, else accept a bare <bundle>/report.json dir.
     search = root / "bundles"
@@ -56,7 +55,7 @@ def find_bundles(root: Path) -> Dict[str, Path]:
     return out
 
 
-def index_titles(root: Path) -> Dict[str, str]:
+def index_titles(root: Path) -> dict[str, str]:
     """Bundle name -> title map from ``root/bundles/index.json``.
 
     Returns an empty map when the index is absent or unreadable, so callers
@@ -77,7 +76,7 @@ def index_titles(root: Path) -> Dict[str, str]:
     return out
 
 
-def index_by_name(runs: List[Dict]) -> Dict[str, Dict]:
+def index_by_name(runs: list[dict]) -> dict[str, dict]:
     out = {}
     for r in runs:
         name = r.get("name") or ""
@@ -85,7 +84,7 @@ def index_by_name(runs: List[Dict]) -> Dict[str, Dict]:
     return out
 
 
-def elapsed_ms(run: Dict) -> float:
+def elapsed_ms(run: dict) -> float:
     stats = run.get("stats") or {}
     ns = stats.get("elapsedNanos")
     if ns is None:
@@ -93,7 +92,7 @@ def elapsed_ms(run: Dict) -> float:
     return ns / 1_000_000.0
 
 
-def pct(p: float, xs: List[float]) -> float:
+def pct(p: float, xs: list[float]) -> float:
     if not xs:
         return float("nan")
     xs = sorted(xs)
@@ -124,8 +123,8 @@ def fmt_pct(x: float) -> str:
 
 
 def per_route_deltas(
-    baseline_runs: List[Dict], candidate_runs: List[Dict]
-) -> Tuple[List[Tuple[str, float, float, float, bool, bool]], List[str]]:
+    baseline_runs: list[dict], candidate_runs: list[dict]
+) -> tuple[list[tuple[str, float, float, float, bool, bool]], list[str]]:
     """Returns rows of (name, baseline_ms, candidate_ms, pct_change, baseline_reached, candidate_reached) and warnings."""
     b = index_by_name(baseline_runs)
     c = index_by_name(candidate_runs)
@@ -175,8 +174,8 @@ def per_route_deltas(
 
 
 def summarise(
-    rows: List[Tuple[str, float, float, float, bool, bool]], reachable: bool
-) -> Dict[str, float]:
+    rows: list[tuple[str, float, float, float, bool, bool]], reachable: bool
+) -> dict[str, float]:
     sub = [r for r in rows if r[4] == reachable and r[5] == reachable]
     bms = [r[1] for r in sub]
     cms = [r[2] for r in sub]
@@ -196,7 +195,7 @@ def summarise(
 
 
 def emit_dataset(
-    name: str, rows: List[Tuple[str, float, float, float, bool, bool]], lab_b: str, lab_c: str
+    name: str, rows: list[tuple[str, float, float, float, bool, bool]], lab_b: str, lab_c: str
 ) -> str:
     r_reach = summarise(rows, True)
     r_unreach = summarise(rows, False)
@@ -300,7 +299,7 @@ def main() -> int:
         all_rows.extend(rows)
 
     print("### Combined across all bundles")
-    print("")
+    print()
     r_reach = summarise(all_rows, True)
     r_unreach = summarise(all_rows, False)
     print(

@@ -18,7 +18,6 @@ Output: a table of mismatches grouped by relic.
 import os
 import re
 import sys
-from collections import defaultdict
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BBOX_TSV = os.path.join(REPO, "src/test/resources/leagues_regions.tsv")

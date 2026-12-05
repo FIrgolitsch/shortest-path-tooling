@@ -106,13 +106,62 @@ mf = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mf)
 
 JAVA_KEYWORDS = frozenset(
-    """
-abstract assert boolean break byte case catch char class const continue default do
-double else enum extends final finally float for goto if implements import
-instanceof int interface long native new package private protected public return
-short static strictfp super switch synchronized this throw throws transient try
-void volatile while true false null var
-""".split()
+    [
+        "abstract",
+        "assert",
+        "boolean",
+        "break",
+        "byte",
+        "case",
+        "catch",
+        "char",
+        "class",
+        "const",
+        "continue",
+        "default",
+        "do",
+        "double",
+        "else",
+        "enum",
+        "extends",
+        "final",
+        "finally",
+        "float",
+        "for",
+        "goto",
+        "if",
+        "implements",
+        "import",
+        "instanceof",
+        "int",
+        "interface",
+        "long",
+        "native",
+        "new",
+        "package",
+        "private",
+        "protected",
+        "public",
+        "return",
+        "short",
+        "static",
+        "strictfp",
+        "super",
+        "switch",
+        "synchronized",
+        "this",
+        "throw",
+        "throws",
+        "transient",
+        "try",
+        "void",
+        "volatile",
+        "while",
+        "true",
+        "false",
+        "null",
+        "var",
+    ]
 )
 
 IDENT = r"[A-Za-z_$][A-Za-z0-9_$]*"
@@ -128,7 +177,7 @@ _IDENT_USE = re.compile(r"(?<![\w$.])(" + IDENT + r")")
 _JAVADOC_REF = re.compile(
     r"(?:\{@(?:link|linkplain|value)|@(?:see|throws|exception))\s+(" + IDENT + r")"
 )
-_TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)
+_TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.DOTALL)
 _GRADLE_JAR = re.compile(
     r"/files-2\.1/(?P<g>[^/]+)/(?P<m>[^/]+)/(?P<v>[^/]+)/[0-9a-f]+/(?P<f>[^/]+)$"
 )
@@ -165,7 +214,8 @@ def _blank(s):
 def mask_source(text, name="<text>"):
     """(code, javadocs): `code` is `text` with comments and string/char
     literals blanked out (newlines kept, so line numbers still match);
-    `javadocs` lists the bodies of the /** */ comments."""
+    `javadocs` lists the bodies of the /** */ comments.
+    """
     docs = []
 
     def sub(m):
@@ -239,7 +289,8 @@ def parse_imports(lines, code_lines, name="<text>"):
 
 def declarations(code):
     """(declared, top_level): names of the classes, interfaces, enums and
-    annotation types declared anywhere in the file / at brace depth 0."""
+    annotation types declared anywhere in the file / at brace depth 0.
+    """
     declared, top = set(), set()
     depth, last = 0, 0
     for m in _DECL_RE.finditer(code):
@@ -255,7 +306,8 @@ def nested_shadowed(code):
     """Names of nested types whose every use in `code` lies inside the body of
     a class that declares a nested type of that name.  A member class shadows
     an on-demand import only there, so a name used anywhere else in the file
-    (another top-level class, say) still resolves through the import."""
+    (another top-level class, say) still resolves through the import.
+    """
     close_of, stack = {}, []
     for idx, ch in enumerate(code):
         if ch == "{":
@@ -335,7 +387,8 @@ _GENERICS = re.compile(r"<[^<>]*>")
 def member_names(code):
     """Names declared in the body of the outermost type of `code`, nested
     declarations and parameter lists left out.  A superset on purpose: used
-    to tell whether a static wildcard resolves anything."""
+    to tell whether a static wildcard resolves anything.
+    """
     depth, out = 0, []
     for ch in code:
         if ch == "{":
@@ -364,7 +417,8 @@ def member_names(code):
 def nested_body(code, name):
     """The text from the opening brace to the matching closing brace of the
     type `name` declared directly inside the body that `code` holds (`code`
-    is a whole file, or a body starting at its own opening brace), or None."""
+    is a whole file, or a body starting at its own opening brace), or None.
+    """
     depth, last = 0, 0
     for m in _DECL_RE.finditer(code):
         depth += code.count("{", last, m.start()) - code.count("}", last, m.start())
@@ -391,7 +445,8 @@ def nested_body(code, name):
 
 def load_universe(path):
     """{package: frozenset of top-level type names}; refuses a file that is
-    not pinned to the expected RuneLite release."""
+    not pinned to the expected RuneLite release.
+    """
     try:
         text = Path(path).read_text(encoding="utf-8")
     except OSError as e:
@@ -422,7 +477,8 @@ def sha256_file(path):
 
 def jar_coordinates(path):
     """(group, module, version) of a jar from its place in Gradle's module
-    cache or in a Maven repository layout."""
+    cache or in a Maven repository layout.
+    """
     m = _GRADLE_JAR.search(path)
     if m:
         return m.group("g"), m.group("m"), m.group("v")
@@ -452,14 +508,16 @@ _ADDED_IMPORT = re.compile(
 def java_paths_at(repo, ref):
     """The .java paths under src/main/java at `ref`.  Read with -z: without
     it git quotes a path holding non-ASCII bytes and the file would be dropped
-    from the listing without an error."""
+    from the listing without an error.
+    """
     out = git(repo, "ls-tree", "-r", "-z", "--name-only", ref, "--", SRC_ROOT)
     return [n for n in out.split("\0") if n.endswith(".java")]
 
 
 def collect_packages(repo, base_ref, head_refs):
     """U1: packages imported at base_ref, plus those of every import line the
-    commits between base_ref and the head refs add."""
+    commits between base_ref and the head refs add.
+    """
     pkgs = set()
     files = java_paths_at(repo, base_ref)
     if not files:
@@ -673,7 +731,8 @@ class Env:
     def class_body(self, cls):
         """(body, found): the code holding the members of `cls`, which is
         the class of a tree file or a type nested in one; `found` is False when
-        the class is not in the tree or a nested type cannot be located."""
+        the class is not in the tree or a nested type cannot be located.
+        """
         located = self._class_file(cls)
         if located is None:
             return None, False

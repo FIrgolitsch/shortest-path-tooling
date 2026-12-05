@@ -328,7 +328,8 @@ needs_javac = pytest.mark.skipif(
 
 def git_repo(root, versions):
     """A git repository with one commit per entry of `versions` ({path: text});
-    returns the list of commit ids."""
+    returns the list of commit ids.
+    """
 
     def g(*args):
         return subprocess.run(

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-import benchmark_smoke as smoke  # noqa: E402
+import benchmark_smoke as smoke
 
 
 def envelope(backend="astar"):
@@ -40,8 +40,8 @@ def envelope(backend="astar"):
         "execution_metadata": {
             "algorithm": backend,
             "runtime": {"java_version": "17", "vm_name": "vm", "vm_version": "1"},
-            "memory": {field: 1 for field in smoke.MEMORY},
-            "world": {field: 1 for field in smoke.WORLD + smoke.ASTAR_WORLD},
+            "memory": dict.fromkeys(smoke.MEMORY, 1),
+            "world": dict.fromkeys(smoke.WORLD + smoke.ASTAR_WORLD, 1),
         },
     }
 

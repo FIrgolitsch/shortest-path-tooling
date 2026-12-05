@@ -42,10 +42,11 @@ SOURCES = {
 }
 
 # ARCEUUS("Arceuus", 1683, 3746, "Book of the Dead 5"), or with a radius before the teleport text.
-FORESTRY = re.compile(r'^\s*([A-Z][A-Z0-9_]*)\("([^"]+)",\s*(\d+),\s*(\d+),', re.M)
+FORESTRY = re.compile(r'^\s*([A-Z][A-Z0-9_]*)\("([^"]+)",\s*(\d+),\s*(\d+),', re.MULTILINE)
 # RIMMINGTON_MINE("Rimmington mine", Region.ASGARNIA, new Point(2974, 3241), null,
 STAR = re.compile(
-    r'^\s*([A-Z][A-Z0-9_]*)\("([^"]+)",\s*Region\.(\w+),\s*new Point\((\d+),\s*(\d+)\)', re.M
+    r'^\s*([A-Z][A-Z0-9_]*)\("([^"]+)",\s*Region\.(\w+),\s*new Point\((\d+),\s*(\d+)\)',
+    re.MULTILINE,
 )
 
 

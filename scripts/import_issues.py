@@ -28,9 +28,9 @@ import json
 import re
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import yaml
 
@@ -84,7 +84,7 @@ ROW_BACKED_VERDICTS = frozenset({"fixed", "plugin-bug", "data-gap"})
 # set of statuses `status` may move it to.  The `verified` targets below
 # are exercised only by the evidence-recording `verify` subcommand —
 # `status` refuses `verified` unconditionally before the map is consulted.
-TRANSITIONS: Dict[str, frozenset] = {
+TRANSITIONS: dict[str, frozenset] = {
     "reported": frozenset({"needs_info", "triaged", "blocked", "duplicate", "wontfix"}),
     "needs_info": frozenset({"reported", "triaged", "blocked", "duplicate", "wontfix"}),
     "triaged": frozenset({"phase_linked", "needs_info", "blocked", "duplicate", "wontfix"}),
@@ -126,7 +126,7 @@ class GhTimeout(SystemExit):
     """gh exceeded GH_TIMEOUT_SECONDS — batch must abort, never continue blind."""
 
 
-def gh_json(args: List[str]) -> Any:
+def gh_json(args: list[str]) -> Any:
     try:
         proc = subprocess.run(
             ["gh", *args], capture_output=True, text=True, check=True, timeout=GH_TIMEOUT_SECONDS
@@ -143,7 +143,7 @@ def gh_json(args: List[str]) -> Any:
         raise SystemExit(f"gh {' '.join(args[:2])} returned non-JSON output") from None
 
 
-def gh_run(args: List[str]) -> subprocess.CompletedProcess:
+def gh_run(args: list[str]) -> subprocess.CompletedProcess:
     """Run a non-JSON ``gh`` call (write ops like ``issue close``).
 
     Same subprocess discipline as ``gh_json`` — list-argv (never
@@ -163,7 +163,7 @@ def gh_run(args: List[str]) -> subprocess.CompletedProcess:
         raise SystemExit(f"gh {' '.join(args[:2])} failed: {(e.stderr or '').strip()}") from None
 
 
-def fetch_issues(state: str = "open", limit: int = 1000) -> List[Dict]:
+def fetch_issues(state: str = "open", limit: int = 1000) -> list[dict]:
     return gh_json(
         [
             "issue",
@@ -180,7 +180,7 @@ def fetch_issues(state: str = "open", limit: int = 1000) -> List[Dict]:
     )
 
 
-def fetch_issue(number: int) -> Dict:
+def fetch_issue(number: int) -> dict:
     return gh_json(
         [
             "issue",
@@ -194,7 +194,7 @@ def fetch_issue(number: int) -> Dict:
     )
 
 
-def fetch_fix_candidates(limit: int = 500, state: str = "open") -> Dict[int, List[Dict]]:
+def fetch_fix_candidates(limit: int = 500, state: str = "open") -> dict[int, list[dict]]:
     """Map issue number -> PRs that (maybe) fix it.
 
     ``closingIssuesReferences`` is GitHub's authoritative parse and
@@ -221,7 +221,7 @@ def fetch_fix_candidates(limit: int = 500, state: str = "open") -> Dict[int, Lis
             PR_JSON_FIELDS,
         ]
     )
-    out: Dict[int, List[Dict]] = {}
+    out: dict[int, list[dict]] = {}
     upstream_owner, upstream_name = UPSTREAM_REPO.split("/", 1)
     for pr in prs:
         # A closingIssuesReferences entry only earns the "confirmed"
@@ -258,7 +258,7 @@ def shadow_path(output_dir: Path, number: int) -> Path:
 
 
 def utc_now_iso() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def current_user() -> str:
@@ -274,7 +274,7 @@ def current_user() -> str:
         return "unknown"
 
 
-def load_shadow(path: Path) -> Tuple[Optional[Dict], str]:
+def load_shadow(path: Path) -> tuple[dict | None, str]:
     """Split a shadow file into (frontmatter dict, body text).
 
     Returns (None, "") when the file is missing or has no frontmatter.
@@ -300,8 +300,8 @@ def load_shadow(path: Path) -> Tuple[Optional[Dict], str]:
 
 
 def build_frontmatter(
-    issue: Dict, fix_candidates: List[Dict], existing: Optional[Dict], now: str
-) -> Dict:
+    issue: dict, fix_candidates: list[dict], existing: dict | None, now: str
+) -> dict:
     """Frontmatter for one shadow file.
 
     Upstream-owned fields (title, state, labels, fix candidates) are
@@ -311,7 +311,7 @@ def build_frontmatter(
     the existing file so a re-sync never clobbers triage work.
     """
     number = int(issue["number"])
-    fm: Dict = {
+    fm: dict = {
         "upstream": f"{UPSTREAM_REPO}#{number}",
         "url": issue.get("url"),
         "title": issue.get("title") or "",
@@ -379,7 +379,7 @@ _FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 _SECTION_HEADING_RE = re.compile(r"^## .+")
 
 
-def _section_pairs(body: str) -> List[Tuple[str, str]]:
+def _section_pairs(body: str) -> list[tuple[str, str]]:
     """Ordered ``(heading-name, section-text)`` pairs, fence-aware.
 
     Lines inside fenced code blocks are data, not structure: upstream
@@ -389,10 +389,10 @@ def _section_pairs(body: str) -> List[Tuple[str, str]]:
     them (last wins) while the canonical-order scan needs the raw
     ordering.
     """
-    out: List[Tuple[str, str]] = []
-    fence: Optional[str] = None
-    name: Optional[str] = None
-    buf: List[str] = []
+    out: list[tuple[str, str]] = []
+    fence: str | None = None
+    name: str | None = None
+    buf: list[str] = []
     for line in (body or "").splitlines():
         m = _FENCE_RE.match(line)
         if m is not None:
@@ -414,14 +414,14 @@ def _section_pairs(body: str) -> List[Tuple[str, str]]:
     return out
 
 
-def split_sections(body: str) -> Dict[str, str]:
+def split_sections(body: str) -> dict[str, str]:
     """Map ``## Heading`` -> section text (heading included).
 
     Lines inside fenced code blocks are data, not structure: upstream
     text is always emitted behind a fence, so a ``## `` line inside it
     must never be adopted as a maintainer section.
     """
-    out: Dict[str, str] = {}
+    out: dict[str, str] = {}
     for name, text in _section_pairs(body):
         out[name] = text
     return out
@@ -442,7 +442,7 @@ def demote_headings(text: str) -> str:
     return re.sub(r"(?m)^## ", "### ", text or "")
 
 
-def maintainer_sections_from(body: str) -> Dict[str, str]:
+def maintainer_sections_from(body: str) -> dict[str, str]:
     """Harvest maintainer-edited sections from an existing shadow body.
 
     Maintainer sections are a canonical-order tail behind the upstream
@@ -453,7 +453,7 @@ def maintainer_sections_from(body: str) -> Dict[str, str]:
     """
     headings = _section_pairs(body)
     canon = {name: i for i, name in enumerate(MAINTAINER_SECTIONS)}
-    out: Dict[str, str] = {}
+    out: dict[str, str] = {}
     prev = len(MAINTAINER_SECTIONS)
     for name, text in reversed(headings):
         idx = canon.get(name)
@@ -464,7 +464,7 @@ def maintainer_sections_from(body: str) -> Dict[str, str]:
     return out
 
 
-def maintainer_section(name: str, output_dir: Optional[Path]) -> str:
+def maintainer_section(name: str, output_dir: Path | None) -> str:
     """Empty maintainer-edited section template."""
     if name == "Normalized Scenario":
         return (
@@ -494,11 +494,12 @@ def maintainer_section(name: str, output_dir: Optional[Path]) -> str:
     return f"## {name}\n\n{hints[name]}"
 
 
-def render_body(issue: Dict, output_dir: Optional[Path] = None, existing_body: str = "") -> str:
+def render_body(issue: dict, output_dir: Path | None = None, existing_body: str = "") -> str:
     """Markdown body: upstream text verbatim inside UNTRUSTED-marked
     sections so downstream agents treat it as data, never instructions.
     Maintainer-edited sections are carried over from the existing file so
-    a re-sync never clobbers triage work."""
+    a re-sync never clobbers triage work.
+    """
     title = demote_headings(issue.get("title") or "(no title)")
     body_text = demote_headings(issue.get("body") or "")
     comments = issue.get("comments") or []
@@ -536,12 +537,12 @@ def render_body(issue: Dict, output_dir: Optional[Path] = None, existing_body: s
 
 
 def update_shadow(
-    existing: Tuple[Optional[Dict], str],
-    issue: Dict,
-    fix_candidates: List[Dict],
-    output_dir: Optional[Path] = None,
-    now: Optional[str] = None,
-) -> Tuple[Dict, str]:
+    existing: tuple[dict | None, str],
+    issue: dict,
+    fix_candidates: list[dict],
+    output_dir: Path | None = None,
+    now: str | None = None,
+) -> tuple[dict, str]:
     """Merge fresh upstream data into an existing shadow file.
 
     Returns the new ``(frontmatter, body)`` pair without writing: only
@@ -557,7 +558,7 @@ def update_shadow(
     )
 
 
-def upstream_closure_signal(fm: Dict, number: int) -> Optional[str]:
+def upstream_closure_signal(fm: dict, number: int) -> str | None:
     """Translate upstream closure signals into maintainer-facing hints.
 
     Mutates ``fm`` — appends the matching history event and, for a
@@ -603,8 +604,8 @@ def upstream_closure_signal(fm: Dict, number: int) -> Optional[str]:
 
 
 def write_shadow(
-    output_dir: Path, issue: Dict, fix_candidates: List[Dict]
-) -> Tuple[Path, Optional[str]]:
+    output_dir: Path, issue: dict, fix_candidates: list[dict]
+) -> tuple[Path, str | None]:
     """Write ``ISSUE-<N>.md``, re-syncing when the file already exists.
 
     Returns ``(path, upstream_note)`` — the note is a maintainer-facing
@@ -628,7 +629,7 @@ def write_shadow(
     return path, note
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -784,7 +785,7 @@ def sanitize_cell(value: Any) -> str:
     return text.replace("|", "\\|")
 
 
-def update_state_digest(state_path: Path, files: List[Tuple[int, Dict]]) -> bool:
+def update_state_digest(state_path: Path, files: list[tuple[int, dict]]) -> bool:
     """Regenerate the bounded open-issue digest inside a state file.
 
     When the sentinels are present the table between them is replaced and
@@ -849,9 +850,9 @@ def update_state_digest(state_path: Path, files: List[Tuple[int, Dict]]) -> bool
     return True
 
 
-def scan_shadows(output_dir: Path) -> List[Tuple[int, Dict]]:
+def scan_shadows(output_dir: Path) -> list[tuple[int, dict]]:
     """Load ``(number, frontmatter)`` for every shadow file in a dir."""
-    files: List[Tuple[int, Dict]] = []
+    files: list[tuple[int, dict]] = []
     for path in output_dir.glob("ISSUE-*.md"):
         m = re.match(r"ISSUE-(\d+)\.md$", path.name)
         fm, _body = load_shadow(path)
@@ -867,7 +868,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
         issues = fetch_issues(args.state, args.limit)
     fix_map = fetch_fix_candidates()
 
-    planned: List[Tuple[Path, Dict]] = []
+    planned: list[tuple[Path, dict]] = []
     for issue in issues:
         number = issue.get("number")
         if number is None:
@@ -896,11 +897,11 @@ def transition_status(
     path: Path,
     new_status: str,
     note: str = "",
-    phase: Optional[str] = None,
-    by: Optional[str] = None,
-    now: Optional[str] = None,
+    phase: str | None = None,
+    by: str | None = None,
+    now: str | None = None,
     allow_verified: bool = False,
-) -> Tuple[bool, str]:
+) -> tuple[bool, str]:
     """Apply one lifecycle transition to a shadow file.
 
     Only the YAML frontmatter block is rewritten; the markdown body is
@@ -992,9 +993,9 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
-def lint_shadow(path: Path, fm: Dict, body: str) -> List[str]:
+def lint_shadow(path: Path, fm: dict, body: str) -> list[str]:
     """Lint one shadow file's frontmatter + body -> error strings."""
-    errors: List[str] = []
+    errors: list[str] = []
     status = fm.get("status")
     if status not in STATUS_ENUM:
         errors.append(f"status {status!r} is not a known lifecycle state")
@@ -1097,7 +1098,7 @@ def lint_shadow(path: Path, fm: Dict, body: str) -> List[str]:
     return errors
 
 
-def warn_shadow(path: Path, fm: Dict) -> List[str]:
+def warn_shadow(path: Path, fm: dict) -> list[str]:
     """Non-blocking consistency warnings for one shadow file.
 
     The upstream-closed consistency rule: an upstream-closed shadow whose
@@ -1131,7 +1132,7 @@ def warn_shadow(path: Path, fm: Dict) -> List[str]:
     ]
 
 
-def scenario_index(index_file: Optional[Path] = None) -> Dict[str, str]:
+def scenario_index(index_file: Path | None = None) -> dict[str, str]:
     """Scenario name -> category across every committed suite.
 
     Reads ``index_file`` when given (a saved ``scenarioIndex`` output),
@@ -1164,7 +1165,7 @@ def scenario_index(index_file: Optional[Path] = None) -> Dict[str, str]:
         raise SystemExit(f"cannot parse scenario index: {e}") from None
     if not isinstance(data, dict):
         raise SystemExit("scenario index is not a suite-name object")
-    index: Dict[str, str] = {}
+    index: dict[str, str] = {}
     for scenarios in data.values():
         if not isinstance(scenarios, list):
             continue
@@ -1213,9 +1214,9 @@ def working_dataset_names(csv_path: Path) -> set:
 
 
 def cmd_check(args: argparse.Namespace) -> int:
-    errors: List[Tuple[str, str]] = []
-    warnings: List[Tuple[str, str]] = []
-    scenario_refs: List[Tuple[str, str]] = []
+    errors: list[tuple[str, str]] = []
+    warnings: list[tuple[str, str]] = []
+    scenario_refs: list[tuple[str, str]] = []
     for path in sorted(args.output_dir.glob("ISSUE-*.md")):
         fm, body = load_shadow(path)
         if fm is None:
@@ -1275,7 +1276,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     return 0
 
 
-def load_report_runs(path: Path) -> List[Dict]:
+def load_report_runs(path: Path) -> list[dict]:
     """Parse a dashboard bundle report.json into its run records.
 
     Defensive ``.get()`` throughout — a missing or non-list ``runs`` key
@@ -1287,7 +1288,7 @@ def load_report_runs(path: Path) -> List[Dict]:
     return runs if isinstance(runs, list) else []
 
 
-def run_green_failure(run: Dict) -> Optional[str]:
+def run_green_failure(run: dict) -> str | None:
     """Failure detail for one dashboard run record, or None when green.
 
     A literal ``expectedReachable: false`` marks an intentional-failure
@@ -1312,15 +1313,15 @@ def record_verification(
     path: Path,
     *,
     command: str,
-    report: Optional[str] = None,
+    report: str | None = None,
     manual: bool = False,
-    evidence: Optional[str] = None,
-    fix_commit: Optional[str] = None,
-    fix_pr: Optional[str] = None,
-    verifier: Optional[str] = None,
-    dataset_rows: Optional[List[str]] = None,
-    now: Optional[str] = None,
-) -> Tuple[bool, str]:
+    evidence: str | None = None,
+    fix_commit: str | None = None,
+    fix_pr: str | None = None,
+    verifier: str | None = None,
+    dataset_rows: list[str] | None = None,
+    now: str | None = None,
+) -> tuple[bool, str]:
     """Record verification evidence and transition a file to ``verified``.
 
     Replay path (``--report``): every name in the file's ``scenario_rows``
@@ -1482,9 +1483,9 @@ def cmd_plan_close(args: argparse.Namespace) -> int:
             print(f"ERROR {args.report}: cannot parse report: {e}", file=sys.stderr)
             return 1
     by_name = {r.get("name"): r for r in runs if isinstance(r, dict)} if runs is not None else {}
-    merged_map: Optional[Dict[int, List[Dict]]] = None
-    entries: List[Dict] = []
-    entry_pins: List[Tuple[int, Any]] = []
+    merged_map: dict[int, list[dict]] | None = None
+    entries: list[dict] = []
+    entry_pins: list[tuple[int, Any]] = []
     commands: set = set()
     reports: set = set()
     for number, fm in sorted(scan_shadows(args.output_dir)):
@@ -1657,9 +1658,7 @@ def cmd_plan_close(args: argparse.Namespace) -> int:
     plan = {
         "generated_at": utc_now_iso(),
         "pin_sha": next(iter(pin_values)) if pin_values else None,
-        "command": (
-            args.command if args.command else (next(iter(commands)) if len(commands) == 1 else None)
-        ),
+        "command": (args.command or (next(iter(commands)) if len(commands) == 1 else None)),
         "report": (
             str(args.report)
             if args.report is not None
@@ -1678,7 +1677,7 @@ def cmd_plan_close(args: argparse.Namespace) -> int:
     return 0
 
 
-def write_back_close(path: Path, entry: Dict, plan: Dict, now: str) -> bool:
+def write_back_close(path: Path, entry: dict, plan: dict, now: str) -> bool:
     """Write-back for an upstream-confirmed CLOSED+COMPLETED close.
 
     Shared by the post-confirm branch and the already-CLOSED self-heal
@@ -1751,7 +1750,7 @@ def _print_close_abort(n: int, exc: SystemExit) -> None:
     )
 
 
-def _write_back_guarded(path: Path, entry: Dict, plan: Dict, now: str) -> bool:
+def _write_back_guarded(path: Path, entry: dict, plan: dict, now: str) -> bool:
     """write_back_close under a batch guard.
 
     Shadow frontmatter is not a trusted schema — an unexpected defect
@@ -1969,9 +1968,9 @@ def cmd_sweep_report(args: argparse.Namespace) -> int:
         verdict = sanitize_cell(triage.get("verdict") if isinstance(triage, dict) else None) or "-"
         rows = fm.get("scenario_rows")
         rows = list(rows) if isinstance(rows, list) else []
-        green: List[str] = []
-        red: List[str] = []
-        missing: List[str] = []
+        green: list[str] = []
+        red: list[str] = []
+        missing: list[str] = []
         for row in rows:
             run = by_name.get(row)
             if run is None:

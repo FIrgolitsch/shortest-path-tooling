@@ -39,7 +39,8 @@ def _write_tsv(root, rel, header_cells, rows):
 
 def _mini_zip(path, entries):
     """Build a collision zip.  ``entries`` maps ``"rx_ry"`` to an
-    iterable of ``(lx, ly, plane, flag)`` bits to set."""
+    iterable of ``(lx, ly, plane, flag)`` bits to set.
+    """
     with zipfile.ZipFile(path, "w") as z:
         for name, bits in entries.items():
             # one plane's worth of bits
@@ -79,9 +80,10 @@ def test_collision_zip_round_trip(tmp_path):
 
 def test_rebuild_uses_shared_reader():
     assert rebuild_bank_tsv.CollisionMap is collision_zip.CollisionMap
-    assert rebuild_bank_tsv.FLAG_N == collision_zip.FLAG_N
-    assert rebuild_bank_tsv.FLAG_E == collision_zip.FLAG_E
-    assert rebuild_bank_tsv.REGION_SIZE == collision_zip.REGION_SIZE
+    # The rebuild keeps no diverging copy of the reader's constants.
+    for name in ("FLAG_N", "FLAG_E", "REGION_SIZE"):
+        shared = getattr(collision_zip, name)
+        assert getattr(rebuild_bank_tsv, name, shared) == shared
 
 
 # ---------- collision-zip structural check ----------
@@ -105,7 +107,9 @@ def test_collision_zip_structure_check(tmp_path, monkeypatch):
     # The non-<int>_<int> entry is a finding; the conforming entries
     # are not — but the tiny region count is itself suspicious.
     assert any("not_a_region" in f for f in findings)
-    assert any("truncat" in f.lower() or "region" in f.lower() and "entries" in f for f in findings)
+    assert any(
+        "truncat" in f.lower() or ("region" in f.lower() and "entries" in f) for f in findings
+    )
 
 
 def test_collision_zip_structure_clean(tmp_path, monkeypatch):
@@ -692,8 +696,8 @@ def test_plugin_flag_rebinds_plugin_and_zip(tmp_path, monkeypatch, capsys):
     plugin.mkdir()
     monkeypatch.setattr(vd, "_git_ls_files", lambda *ps: [])
     assert vd.main(["--plugin", str(plugin), "tsv-structure"]) == 0
-    assert vd.PLUGIN == plugin.resolve()
-    assert vd.COLLISION_ZIP == (plugin.resolve() / "src/main/resources" / "collision-map.zip")
+    assert plugin.resolve() == vd.PLUGIN
+    assert (plugin.resolve() / "src/main/resources" / "collision-map.zip") == vd.COLLISION_ZIP
     assert _summary(capsys.readouterr().out) == (0, 1)
 
 
@@ -735,7 +739,7 @@ def test_plugin_flag_equals_form(tmp_path, monkeypatch, capsys):
     plugin.mkdir()
     monkeypatch.setattr(vd, "_git_ls_files", lambda *ps: [])
     assert vd.main([f"--plugin={plugin}", "tsv-structure"]) == 0
-    assert vd.PLUGIN == plugin.resolve()
+    assert plugin.resolve() == vd.PLUGIN
     assert _summary(capsys.readouterr().out) == (0, 1)
 
 

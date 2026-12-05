@@ -49,7 +49,8 @@ def test_no_direct_bootstrap_outside_cacheutils():
     """Every dumper routes its cache bootstrap through CacheUtils.
     A copy-pasted ``new Store(new File(`` / ``new XteaKeyManager(`` /
     ``new RegionLoader(`` outside CacheUtils.java reintroduces the
-    per-class bootstrap duplication the helpers replaced."""
+    per-class bootstrap duplication the helpers replaced.
+    """
     offenders = []
     for path in _dump_sources():
         if path.name == "CacheUtils.java":
@@ -66,7 +67,8 @@ def test_no_direct_bootstrap_outside_cacheutils():
 def test_helpers_exist():
     """The three bootstrap helpers are the contract every dumper
     calls — they must remain declared on CacheUtils under these exact
-    names."""
+    names.
+    """
     text = CACHE_UTILS.read_text()
     for name in HELPER_NAMES:
         assert re.search(r"public static [\w<>\[\]]+ " + name + r"\(", text), (
@@ -77,7 +79,8 @@ def test_helpers_exist():
 def test_assume_gates_present():
     """Every dumper ``*Test`` self-gates on ``Assume.assumeTrue`` —
     without the gate the class executes under plain ``./gradlew test``
-    and tries to open a cache/keys.json that may not exist."""
+    and tries to open a cache/keys.json that may not exist.
+    """
     missing = [
         path.name
         for path in sorted(DUMP_DIR.glob("*Test.java"))

@@ -68,7 +68,8 @@ def make_fake_git(calls=None, diff_text=None, subject="cafebabe smoke commit"):
     """argv-bucketing fake for ``ad.git`` — ``log`` answers the canned
     subject line, ``show -U0`` the diff fixture, ``blame --porcelain``
     the per-file porcelain sections, ``tag --contains`` the per-sha tag
-    lists.  Anything else fails loudly."""
+    lists.  Anything else fails loudly.
+    """
     diff = (FIXTURES / "attr_show_u0.diff").read_text() if diff_text is None else diff_text
     blame = load_sections("attr_blame_porcelain.txt")
     tags = load_sections("attr_tag_contains.txt")

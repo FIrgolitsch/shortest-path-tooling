@@ -45,9 +45,9 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Callable, List, Optional, Tuple
 
 try:
     from tqdm import tqdm
@@ -66,13 +66,13 @@ JAVA_DUMPER_TIMEOUT_SECONDS = 1800
 
 
 def run(
-    cmd: List[str],
+    cmd: list[str],
     *,
-    cwd: Optional[Path] = None,
+    cwd: Path | None = None,
     timeout: int = SCRIPT_TIMEOUT_SECONDS,
     binary: bool = False,
     stream: bool = False,
-    on_line: Optional[Callable[[str], bool]] = None,
+    on_line: Callable[[str], bool] | None = None,
 ) -> subprocess.CompletedProcess:
     """The only subprocess call site — injected/monkeypatched in tests.
 
@@ -108,7 +108,7 @@ def run(
 
 
 def _run_streamed(
-    cmd: List[str], *, cwd: Optional[Path], timeout: int, on_line: Optional[Callable[[str], bool]]
+    cmd: list[str], *, cwd: Path | None, timeout: int, on_line: Callable[[str], bool] | None
 ) -> subprocess.CompletedProcess:
     """Popen-backed ``run()`` that streams output live.
 
@@ -128,7 +128,7 @@ def _run_streamed(
     except FileNotFoundError:
         raise SystemExit(f"{cmd[0]}: command not found") from None
 
-    lines: List[str] = []
+    lines: list[str] = []
 
     def drain() -> None:
         for line in proc.stdout:
@@ -161,7 +161,7 @@ def _stderr_tail(proc: subprocess.CompletedProcess, lines: int = 8) -> str:
     return "\n".join(tail[-lines:])
 
 
-def check_tools(names: List[str]) -> None:
+def check_tools(names: list[str]) -> None:
     """Fail fast when a wrapped binary is missing from PATH."""
     missing = [n for n in names if shutil.which(n) is None]
     if missing:
@@ -241,7 +241,8 @@ def cmd_cache(args: argparse.Namespace) -> int:
 
 def require_clean_submodule() -> None:
     """Refuse to bump or overwrite submodule data on a dirty worktree —
-    an in-progress edit must never be silently mixed into a bump."""
+    an in-progress edit must never be silently mixed into a bump.
+    """
     proc = run(["git", "-C", "shortest-path", "status", "--porcelain"], timeout=GIT_TIMEOUT_SECONDS)
     if (proc.stdout or "").strip():
         raise SystemExit("submodule worktree is dirty — commit or stash before updating")
@@ -367,7 +368,8 @@ def require_write_branch() -> None:
     """Refuse data writes unless the submodule sits on an origin (fork)
     feature branch — regenerated data must land on the fork and PR
     upstream, never on detached HEAD, master, or a branch tracking
-    upstream."""
+    upstream.
+    """
     branch = run(
         ["git", "-C", "shortest-path", "rev-parse", "--abbrev-ref", "HEAD"],
         timeout=GIT_TIMEOUT_SECONDS,
@@ -418,7 +420,8 @@ def ensure_cache_ready(fetch: bool = False) -> None:
 
 def _precondition_fail(exc: SystemExit) -> int:
     """Convert a precondition helper's SystemExit into a subcommand
-    return code, preserving its message on stderr."""
+    return code, preserving its message on stderr.
+    """
     print(exc.code if isinstance(exc.code, str) else "precondition failed", file=sys.stderr)
     return 1
 
@@ -433,7 +436,8 @@ def f2p_consumer_present() -> bool:
     the resources directory already exists or an F2p* class exists in
     the submodule's main sources.  The region dump is forward-looking
     tooling: until the consumer lands, the output stays staged in
-    build/ instead of being committed as dead data."""
+    build/ instead of being committed as dead data.
+    """
     if (SUBMODULE / "src/main/resources/f2p").is_dir():
         return True
     java_root = SUBMODULE / "src/main/java"
@@ -444,7 +448,8 @@ def do_regions(args: argparse.Namespace) -> int:
     """Regenerate leagues/regions.tsv + f2p/regions.tsv from the cache
     and copy them into the submodule.  The league copy is unconditional
     (the plugin already ships that file); the f2p copy only runs when a
-    plugin-side consumer exists or ``--f2p`` forces it."""
+    plugin-side consumer exists or ``--f2p`` forces it.
+    """
     try:
         ensure_cache_ready()
         require_write_branch()
@@ -513,7 +518,8 @@ def do_bank(args: argparse.Namespace) -> int:
     """Regenerate bank tile placements and merge them into bank.tsv.
     The dump must write to its default output path — that is exactly
     the PLACEMENTS_TSV constant rebuild_bank_tsv.py reads, so no
-    ``-PbankTileOutput`` override is passed."""
+    ``-PbankTileOutput`` override is passed.
+    """
     try:
         ensure_cache_ready()
         require_write_branch()
@@ -558,7 +564,8 @@ def cmd_bank(args: argparse.Namespace) -> int:
 def do_seasonal(args: argparse.Namespace) -> int:
     """Run the seasonal region verification against the submodule's
     seasonal_transports.tsv.  Read-only — no write preconditions; the
-    script's return code propagates."""
+    script's return code propagates.
+    """
     proc = run(
         [sys.executable, str(REPO / "scripts" / "verify_seasonal_regions.py")],
         cwd=REPO,
@@ -580,7 +587,7 @@ def cmd_seasonal(args: argparse.Namespace) -> int:
 # xtea-prop prefix or None, names-file prop or None).  The eight
 # default-tier tasks run unconditionally; NAMES_FILE_TASKS only run
 # when --names-file supplies a canonical destination list.
-PROBE_TASKS: List[Tuple[str, str, Optional[str], Optional[str]]] = [
+PROBE_TASKS: list[tuple[str, str, str | None, str | None]] = [
     ("leagueIdProbe", "leagueId", "leagueId", None),
     ("leagueTeleportItemDump", "leagueTeleportItem", "leagueTeleportItem", None),
     ("leagueAreaStructDump", "leagueAreaStruct", "leagueAreaStruct", None),
@@ -591,7 +598,7 @@ PROBE_TASKS: List[Tuple[str, str, Optional[str], Optional[str]]] = [
     ("sailingAmenityVarbitDump", "sailingAmenity", "sailingAmenity", None),
 ]
 
-NAMES_FILE_TASKS: List[Tuple[str, str, Optional[str], Optional[str]]] = [
+NAMES_FILE_TASKS: list[tuple[str, str, str | None, str | None]] = [
     ("briefcaseDestOverlapScan", "briefcaseDest", "briefcaseDest", "briefcaseDestNamesFile"),
     ("briefcaseStructHunt", "briefcaseStruct", None, "briefcaseStructNamesFile"),
     ("briefcaseDbRowScan", "briefcaseDb", None, "briefcaseDbNamesFile"),
@@ -603,7 +610,8 @@ def do_probes(args: argparse.Namespace) -> int:
     an 8 GB heap, so they are deliberately never parallelized.
     Probes write only to build/ and stdout, so there is no branch gate.
     A failing probe is recorded and the rest still run: one broken
-    scan must not hide the remaining discovery output."""
+    scan must not hide the remaining discovery output.
+    """
     try:
         ensure_cache_ready()
     except SystemExit as exc:
@@ -662,7 +670,8 @@ def do_refresh(args: argparse.Namespace) -> int:
     update must precede ``bank``; ``cache`` precedes every dumper that
     reads it.  The write-branch gate runs before even the collision
     step — refresh exists to land data, and on master the ff-merge
-    would advance the wrong branch."""
+    would advance the wrong branch.
+    """
     try:
         require_write_branch()
         require_clean_submodule()
@@ -706,7 +715,8 @@ def do_collision_map_local(args: argparse.Namespace) -> int:
     without touching the submodule, so the write-branch and
     clean-worktree gates (which exist to protect data-landing) do not
     apply.  The cache fetch is kept: a stale cache would audit the
-    wrong game state."""
+    wrong game state.
+    """
     compare_only = getattr(args, "compare_only", False)
     check_tools(["git", "java", "zip"])
     if not compare_only:
@@ -939,20 +949,19 @@ def do_collision_map_local(args: argparse.Namespace) -> int:
                 "review the diff, then commit on your origin "
                 "(fork) feature branch and open a PR upstream"
             )
+    # No baseline artifact existed — nothing was diffed.
+    elif compare_only:
+        print("compare-only: no committed baseline to diff against")
     else:
-        # No baseline artifact existed — nothing was diffed.
-        if compare_only:
-            print("compare-only: no committed baseline to diff against")
-        else:
-            print(
-                "no previous collision-map.zip to diff against — "
-                "commit on your origin (fork) feature branch and "
-                "open a PR upstream"
-            )
+        print(
+            "no previous collision-map.zip to diff against — "
+            "commit on your origin (fork) feature branch and "
+            "open a PR upstream"
+        )
     return 0
 
 
-def routing_artifact_paths() -> "tuple[Path, Path | None]":
+def routing_artifact_paths() -> tuple[Path, Path | None]:
     """Return (cuts_path, components_path) for the plugin's layout.
 
     A plugin that ships routing-components.bin keeps the cuts in
@@ -960,7 +969,8 @@ def routing_artifact_paths() -> "tuple[Path, Path | None]":
     in src/main/resources and has no component layer (None). The new
     layout is recognised by anything that exists only in it — the
     committed layer, the layer writer or the moved cuts — so a missing
-    cuts file does not make the checkout look like the old layout."""
+    cuts file does not make the checkout look like the old layout.
+    """
     main_resources = SUBMODULE / "src" / "main" / "resources"
     test_resources = SUBMODULE / "src" / "test" / "resources"
     components = main_resources / "routing-components.bin"
@@ -982,7 +992,8 @@ def routing_artifact_paths() -> "tuple[Path, Path | None]":
 
 def regenerate_routing_cuts(args: argparse.Namespace, build: Path) -> int:
     """Regenerate routing-cuts.bin for the freshly written collision
-    map, mirroring the ExtractCollisionMap workflow's KaHIP step."""
+    map, mirroring the ExtractCollisionMap workflow's KaHIP step.
+    """
     cuts_out, components_out = routing_artifact_paths()
     if getattr(args, "skip_cuts", False):
         print(
@@ -1025,7 +1036,8 @@ def regenerate_routing_cuts(args: argparse.Namespace, build: Path) -> int:
 def regenerate_routing_components(cuts_path: Path, components_path: Path) -> int:
     """Regenerate routing-components.bin from the plugin's collision
     map and the given cuts, mirroring the ExtractCollisionMap
-    workflow's component step."""
+    workflow's component step.
+    """
     if not cuts_path.is_file():
         print(
             f"routing-cuts.bin not found at {cuts_path}: the "
@@ -1065,7 +1077,7 @@ def cmd_collision_map(args: argparse.Namespace) -> int:
     return do_collision_map(args)
 
 
-def scan_report(path: Path) -> List[str]:
+def scan_report(path: Path) -> list[str]:
     """Extract failure lines from a dashboard bundle's report.json.
 
     report.json is the only pass/fail surface for the dashboard task —
@@ -1115,7 +1127,7 @@ def scan_report(path: Path) -> List[str]:
     return failures
 
 
-def dashboard_datasets() -> List[str]:
+def dashboard_datasets() -> list[str]:
     """Every dashboard scenario suite name, sorted.
 
     Suites are defined in Java (``shortestpath.scenarios.Suites``);
@@ -1411,7 +1423,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
 # runners below.  Hard checks gate the exit code; advisory checks
 # report findings but can never reach the failed count — keep the two
 # registries disjoint.
-VALIDATE_HARD_CHECKS: Tuple[Tuple[str, str], ...] = (
+VALIDATE_HARD_CHECKS: tuple[tuple[str, str], ...] = (
     ("tsv-structure", "leaf"),
     ("collision-zip", "leaf"),
     ("walkability", "leaf"),
@@ -1420,7 +1432,7 @@ VALIDATE_HARD_CHECKS: Tuple[Tuple[str, str], ...] = (
     ("region-override", "leaf"),
     ("freshness", "internal"),
 )
-VALIDATE_ADVISORY_CHECKS: Tuple[Tuple[str, str], ...] = (
+VALIDATE_ADVISORY_CHECKS: tuple[tuple[str, str], ...] = (
     ("destinations", "leaf"),
     ("drift", "drift"),
     ("season", "season"),
@@ -1433,12 +1445,12 @@ SEASON_MARKER = REPO / "src" / "test" / "resources" / "season_active"
 _AUTO_COMMIT_GREP = "Update collision map"
 # The league probes the season tier runs when a cache is prepared —
 # the same (task, cache-prop, xtea-prop) tuple shape do_probes uses.
-SEASON_PROBE_TASKS: List[Tuple[str, str, Optional[str], Optional[str]]] = [
+SEASON_PROBE_TASKS: list[tuple[str, str, str | None, str | None]] = [
     p for p in PROBE_TASKS if p[0] in ("leagueAreaStructDump", "leagueScriptScan")
 ]
 
 
-def _check_freshness() -> Tuple[List[str], Optional[str]]:
+def _check_freshness() -> tuple[list[str], str | None]:
     """Collision-map currency check: compare the newest live-cache
     timestamp in caches.json against the newest upstream auto-commit,
     then check the submodule pin is not behind upstream/master.
@@ -1448,7 +1460,8 @@ def _check_freshness() -> Tuple[List[str], Optional[str]]:
     auto-commit history) produces a finding naming what could not be
     determined rather than a silent pass.  Returns (findings, detail);
     detail carries both timestamps so the report line is diagnostic
-    either way."""
+    either way.
+    """
     try:
         check_tools(["curl"])
     except SystemExit as exc:
@@ -1571,11 +1584,12 @@ def _check_freshness() -> Tuple[List[str], Optional[str]]:
 INTERNAL_CHECKS = {"freshness": _check_freshness}
 
 
-def _run_drift(args: argparse.Namespace) -> Tuple[str, str]:
+def _run_drift(args: argparse.Namespace) -> tuple[str, str]:
     """The opt-in cache-diff detector tier: runs transportAnchorDrift
     only when explicitly requested and a prepared cache exists —
     routine validate stays download-free.  Returns a (status, detail)
-    pair for the report loop."""
+    pair for the report loop.
+    """
     if not getattr(args, "drift", False):
         return ("skip", " — pass --drift to run the cache-diff detector")
     if not ((REPO / "cache").is_dir() and (REPO / "keys.json").exists()):
@@ -1615,9 +1629,10 @@ def _run_drift(args: argparse.Namespace) -> Tuple[str, str]:
     return ("advisory", "reports at " + " and ".join(reports))
 
 
-def _season_label() -> Optional[str]:
+def _season_label() -> str | None:
     """First non-comment line of the committed season marker — the
-    league name reported alongside the tier's output."""
+    league name reported alongside the tier's output.
+    """
     try:
         for line in SEASON_MARKER.read_text().splitlines():
             line = line.strip()
@@ -1628,11 +1643,12 @@ def _season_label() -> Optional[str]:
     return None
 
 
-def _run_season(args: argparse.Namespace) -> Tuple[str, str]:
+def _run_season(args: argparse.Namespace) -> tuple[str, str]:
     """The gated league-season tier: the wiki cross-check always, the
     two league cache probes when a prepared cache exists.  Gated on
     --season-active or the committed marker — between seasons the
-    checks go silent or noisy, so they only ever feed the runbook."""
+    checks go silent or noisy, so they only ever feed the runbook.
+    """
     if not (getattr(args, "season_active", False) or SEASON_MARKER.exists()):
         return (
             "skip",
@@ -1755,7 +1771,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
     return do_validate(args)
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
 

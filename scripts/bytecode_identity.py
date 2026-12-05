@@ -68,7 +68,7 @@ def _text(data):
 
 
 def git(repo, *args):
-    """stdout (bytes) of `git -C repo args...`; a failing git is unusable input."""
+    """Stdout (bytes) of `git -C repo args...`; a failing git is unusable input."""
     p = run(["git", "-C", str(repo), *args])
     if p.returncode != 0:
         raise UnusableInput(
@@ -83,7 +83,8 @@ def git(repo, *args):
 
 def export_tree(repo, treeish, dest):
     """Extract src/main/java of `treeish` into `dest` (replaced if present);
-    returns the sorted list of .java files."""
+    returns the sorted list of .java files.
+    """
     dest = Path(dest)
     if dest.exists():
         shutil.rmtree(dest)

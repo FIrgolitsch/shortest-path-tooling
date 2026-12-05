@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-import benchmark_compare as bc  # noqa: E402
+import benchmark_compare as bc
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 PRE = FIXTURES / "benchmark-pre.json"

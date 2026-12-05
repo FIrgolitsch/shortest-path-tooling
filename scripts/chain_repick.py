@@ -133,7 +133,8 @@ SCRIPTS = Path(__file__).resolve().parent
 
 def _load(name):
     """Import a sibling script (scripts/ has no __init__.py); a module already
-    imported under that name is shared, so exception classes stay the same."""
+    imported under that name is shared, so exception classes stay the same.
+    """
     if name in sys.modules:
         return sys.modules[name]
     spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
@@ -185,7 +186,7 @@ def git_rc(repo, *args, input=None, env=None):
 
 
 def git(repo, *args, input=None, env=None):
-    """stdout of `git -C repo args...`; a failing git is unusable input."""
+    """Stdout of `git -C repo args...`; a failing git is unusable input."""
     rc, out, err = git_rc(repo, *args, input=input, env=env)
     if rc != 0:
         raise UnusableInput(
@@ -250,7 +251,8 @@ class MalformedConflict(Exception):
 def conflict_blocks(text):
     """The conflict blocks of a merged file: dicts with the 0-based `start` and
     `end` line indexes (of the opening and closing marker) and the lines of
-    each side: `ours`, `base` (None without a ||||||| part) and `theirs`."""
+    each side: `ours`, `base` (None without a ||||||| part) and `theirs`.
+    """
     lines = text.split("\n")
     blocks, current, side = [], None, None
     for number, raw in enumerate(lines):
@@ -288,7 +290,8 @@ def import_section(lines):
     statement and the first declaration.  Blank lines, import statements, `//`
     comments, `/* */` comments that are not Javadoc and conflict markers belong
     to it; the first other line (a Javadoc comment, an annotation, a class)
-    ends it."""
+    ends it.
+    """
     n, start, in_block = len(lines), 0, False
     for i, raw in enumerate(lines):
         s = raw.strip()
@@ -320,7 +323,8 @@ def import_section(lines):
 def hand_reason(text):
     """None when every conflict block of `text` holds only import statements
     and blank lines on every side and lies inside the import section; else the
-    reason a person has to resolve the file."""
+    reason a person has to resolve the file.
+    """
     try:
         blocks = conflict_blocks(text)
     except MalformedConflict as e:
@@ -343,7 +347,8 @@ def hand_reason(text):
 
 def resolve_import_conflict(merged, theirs):
     """`merged` with its import section replaced by the one of `theirs` (the
-    version of the commit being picked); the text outside it is git's."""
+    version of the commit being picked); the text outside it is git's.
+    """
     m_lines, t_lines = merged.split("\n"), theirs.split("\n")
     m_start, m_end = import_section(m_lines)
     t_start, t_end = import_section(t_lines)
@@ -356,7 +361,8 @@ def resolve_import_conflict(merged, theirs):
 def canonical_texts(tree_texts, resolved, universe):
     """{path: canonical text} for the resolved src/main/java files, rewritten by
     the wildcard rewriter against the tree (with the resolved texts in place);
-    other resolved files keep their text."""
+    other resolved files keep their text.
+    """
     texts = dict(tree_texts)
     texts.update(resolved)
     env = wi.make_env(universe, {p: t for p, t in texts.items() if p.startswith(SRC_MAIN)})
@@ -389,7 +395,8 @@ def read_stop(wt):
 
 def try_resolve(wt, paths, stages, universe):
     """Resolve every path as an import-section conflict and stage it; returns
-    the resolution text, or None (nothing touched) when one needs a person."""
+    the resolution text, or None (nothing touched) when one needs a person.
+    """
     merged = {}
     for path in paths:
         if stages.get(path) != {1, 2, 3} or not path.endswith(".java"):
@@ -565,7 +572,8 @@ _RANGE_ROW = re.compile(
 
 def parse_range_diff(text):
     """[(marker, old abbreviation or None, new abbreviation or None)] of the
-    header rows of `git range-diff` output."""
+    header rows of `git range-diff` output.
+    """
     rows = []
     for line in text.split("\n"):
         m = _RANGE_ROW.match(line)
@@ -648,7 +656,8 @@ def net_changes(diff):
 def trees_differ_only_in_imports(repo, old, new, fix_patch=None):
     """True when NEW's tree equals OLD's tree (plus the fix patch, when there
     is one) in every .java file apart from import lines and whitespace.  A fix
-    patch that does not apply counts as a difference."""
+    patch that does not apply counts as a difference.
+    """
     try:
         return not check_diff(repo, old, new, base_patch=fix_patch)[0]
     except UnusableInput:
