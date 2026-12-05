@@ -40,6 +40,12 @@ def test_validate_job_exists_and_runs_gate() -> None:
     assert "validate --skip-freshness" in runs
 
 
+def test_validate_job_lints_and_type_checks() -> None:
+    runs = _run_commands(_validate_job())
+    for command in ("ruff check", "ruff format --check", "ty check"):
+        assert command in runs
+
+
 def test_ci_has_no_cron() -> None:
     doc = _load_ci()
     # PyYAML (YAML 1.1) parses the bare key ``on:`` as boolean True.
