@@ -977,7 +977,7 @@ UNIVERSE = wi.DEFAULT_UNIVERSE
 def gradle_run(worktree: PathArg, *tasks: str) -> tuple[str, int]:
     """Run Gradle on `worktree`; a red build is data.  Returns (output, rc)."""
     p = run(
-        [str(ROOT / "gradlew"), "-p", str(Path(worktree).resolve()), *tasks, "--no-daemon"],
+        [str(ROOT / "gradlew"), "-p", str(Path(worktree).resolve()), *tasks],
         cwd=str(ROOT),
     )
     return _text(p.stdout) + _text(p.stderr), p.returncode

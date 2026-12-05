@@ -1468,7 +1468,7 @@ def test_the_gradle_seam_gets_an_absolute_worktree_path(
     cr.gradle_run(Path("some-wt"), "test")
     argv = calls[0]
     assert Path(argv[argv.index("-p") + 1]) == (tmp_path / "some-wt").resolve()
-    assert "--no-daemon" in argv
+    assert argv[argv.index("-p") + 2 :] == ["test"]
 
 
 def test_a_missing_executable_is_unusable_input_not_a_traceback(
