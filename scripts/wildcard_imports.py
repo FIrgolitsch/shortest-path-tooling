@@ -77,7 +77,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib.util
 import json
 import os
 import re
@@ -88,6 +87,16 @@ import zipfile
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING, Any, Protocol
+
+import measure_footprint as mf
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Collection, Iterable, Sequence
+    from collections.abc import Set as AbstractSet
+
+type Report = dict[str, list[Any]]
+type Universe = dict[str, frozenset[str]]
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC_ROOT = "src/main/java"
@@ -100,10 +109,8 @@ OWN_ROOT_PACKAGE = "shortestpath"
 JDK_RELEASE = "11"
 JDK_RELEASE_LETTER = "B"  # ct.sym names release 11 "B"
 
-_MF_PATH = Path(__file__).resolve().parent / "measure_footprint.py"
-_spec = importlib.util.spec_from_file_location("measure_footprint", _MF_PATH)
-mf = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(mf)
+NESTED_BODY_DEPTH = 2  # brace depth at which a nested type's body begins
+CT_SYM_MIN_PARTS = 4  # a ct.sym entry reads <release>/<module>/<package parts...>/<Name>.sig
 
 JAVA_KEYWORDS = frozenset(
     [
@@ -184,14 +191,14 @@ _GRADLE_JAR = re.compile(
 _MAVEN_JAR = re.compile(r"/repository/(?P<g>.+)/(?P<m>[^/]+)/(?P<v>[^/]+)/(?P<f>[^/]+)$")
 
 
-class UnusableInput(Exception):
+class UnusableInput(Exception):  # noqa: N818 - the name is part of the tooling's interface
     """Input that cannot be processed safely; mapped to exit code 2."""
 
 
 # ---------- seams ----------
 
 
-def git(repo, *args):
+def git(repo: str | Path, *args: str) -> str:
     """Run git in `repo`; every git call of this module goes through here."""
     try:
         return mf.git(str(repo), *args)
@@ -199,7 +206,7 @@ def git(repo, *args):
         raise UnusableInput(str(e)) from e
 
 
-def run(argv):
+def run(argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
     """Run a command given as an argument list; returns the CompletedProcess."""
     return subprocess.run(argv, check=False, capture_output=True, text=True)
 
@@ -207,18 +214,19 @@ def run(argv):
 # ---------- source analysis ----------
 
 
-def _blank(s):
+def _blank(s: str) -> str:
     return re.sub(r"[^\n]", " ", s)
 
 
-def mask_source(text, name="<text>"):
-    """(code, javadocs): `code` is `text` with comments and string/char
-    literals blanked out (newlines kept, so line numbers still match);
-    `javadocs` lists the bodies of the /** */ comments.
-    """
-    docs = []
+def mask_source(text: str, name: str = "<text>") -> tuple[str, list[str]]:
+    """Return `(code, javadocs)` for a Java source.
 
-    def sub(m):
+    `code` is `text` with comments and string/char literals blanked out (newlines kept, so
+    line numbers still match); `javadocs` lists the bodies of the /** */ comments.
+    """
+    docs: list[str] = []
+
+    def sub(m: re.Match[str]) -> str:
         s = m.group()
         if s == '"""':
             raise UnusableInput(f"{name}: text blocks are not supported")
@@ -231,22 +239,25 @@ def mask_source(text, name="<text>"):
 
 @dataclass
 class Import:
+    """One import statement: its line index, kind and qualified name."""
+
     line: int
     static: bool
     qualifier: str
     wildcard: bool
 
     @property
-    def package(self):
+    def package(self) -> str:
         """Package (non-static) or class (static) the import draws from."""
         return self.qualifier if self.wildcard else self.qualifier.rpartition(".")[0]
 
     @property
-    def name(self):
+    def name(self) -> str:
+        """Imported simple name, or `*` for a wildcard."""
         return "*" if self.wildcard else self.qualifier.rpartition(".")[2]
 
     @property
-    def nested(self):
+    def nested(self) -> bool:
         """Non-static import whose qualifier ends in a type (R4)."""
         last = self.package.rpartition(".")[2]
         return (not self.static) and last[:1].isupper()
@@ -254,25 +265,27 @@ class Import:
 
 @dataclass
 class Source:
+    """An analysed Java source file."""
+
     path: str
-    lines: list
+    lines: list[str]
     pkg: str
-    imports: list
-    refs: set
-    declared: set
-    top_types: set
+    imports: list[Import]
+    refs: set[str]
+    declared: set[str]
+    top_types: set[str]
     code: str
-    shadowed: set = field(default_factory=set)
+    shadowed: set[str] = field(default_factory=set)
 
 
-def parse_imports(lines, code_lines, name="<text>"):
+def parse_imports(lines: list[str], code_lines: list[str], name: str = "<text>") -> list[Import]:
     """R1: the import statements of a file as a list of Import."""
     end = len(lines)
     for idx, cl in enumerate(code_lines):
         if _TYPE_KEYWORD.search(cl):
             end = idx
             break
-    imports = []
+    imports: list[Import] = []
     for idx in range(end):
         cl = code_lines[idx]
         if not _IMPORT_START.match(cl):
@@ -287,11 +300,13 @@ def parse_imports(lines, code_lines, name="<text>"):
     return imports
 
 
-def declarations(code):
-    """(declared, top_level): names of the classes, interfaces, enums and
-    annotation types declared anywhere in the file / at brace depth 0.
+def declarations(code: str) -> tuple[set[str], set[str]]:
+    """Return the names of the types declared anywhere and those declared at brace depth 0.
+
+    Types are classes, interfaces, enums and annotation types.
     """
-    declared, top = set(), set()
+    declared: set[str] = set()
+    top: set[str] = set()
     depth, last = 0, 0
     for m in _DECL_RE.finditer(code):
         depth += code.count("{", last, m.start()) - code.count("}", last, m.start())
@@ -302,20 +317,24 @@ def declarations(code):
     return declared, top
 
 
-def nested_shadowed(code):
-    """Names of nested types whose every use in `code` lies inside the body of
-    a class that declares a nested type of that name.  A member class shadows
-    an on-demand import only there, so a name used anywhere else in the file
-    (another top-level class, say) still resolves through the import.
+def nested_shadowed(code: str) -> set[str]:
+    """Return the names of nested types whose every use in `code` lies in a declaring class.
+
+    A name qualifies when each use lies inside the body of a class that declares a nested
+    type of that name.  A member class shadows an on-demand import only there, so a name
+    used anywhere else in the file (another top-level class, say) still resolves through
+    the import.
     """
-    close_of, stack = {}, []
+    close_of: dict[int, int] = {}
+    stack: list[int] = []
     for idx, ch in enumerate(code):
         if ch == "{":
             stack.append(idx)
         elif ch == "}" and stack:
             close_of[stack.pop()] = idx
-    scopes = defaultdict(list)
-    stack, last = [], 0
+    scopes: defaultdict[str, list[tuple[int, int]]] = defaultdict(list)
+    stack = []
+    last = 0
     for m in _DECL_RE.finditer(code):
         for idx in range(last, m.start()):
             if code[idx] == "{":
@@ -337,17 +356,18 @@ def nested_shadowed(code):
     return shadowed
 
 
-def references(code, javadocs):
+def references(code: str, javadocs: Iterable[str]) -> set[str]:
     """R2: simple names a file mentions (see the module docstring)."""
     body = _HEADER_STMT.sub(lambda m: _blank(m.group()), code)
     body = re.sub(r"\.[ \t\r\n]+", ".", body)
-    refs = set(_IDENT_USE.findall(body))
+    refs: set[str] = set(_IDENT_USE.findall(body))
     for doc in javadocs:
         refs.update(_JAVADOC_REF.findall(doc))
     return refs
 
 
-def analyse(path, text):
+def analyse(path: str, text: str) -> Source:
+    """Parse one Java source into a Source."""
     code, docs = mask_source(text, path)
     lines = text.split("\n")
     code_lines = code.split("\n")
@@ -373,9 +393,9 @@ def analyse(path, text):
     )
 
 
-def own_packages(sources):
-    """{package: set of top-level type names} over analysed sources."""
-    pkgs = defaultdict(set)
+def own_packages(sources: Iterable[Source]) -> dict[str, set[str]]:
+    """Return {package: set of top-level type names} over analysed sources."""
+    pkgs: defaultdict[str, set[str]] = defaultdict(set)
     for src in sources:
         pkgs[src.pkg].update(src.top_types)
     return dict(pkgs)
@@ -384,16 +404,18 @@ def own_packages(sources):
 _GENERICS = re.compile(r"<[^<>]*>")
 
 
-def member_names(code):
-    """Names declared in the body of the outermost type of `code`, nested
-    declarations and parameter lists left out.  A superset on purpose: used
-    to tell whether a static wildcard resolves anything.
+def member_names(code: str) -> set[str]:
+    """Return the names declared in the body of the outermost type of `code`.
+
+    Nested declarations and parameter lists are left out.  The result is a superset on
+    purpose: it is used to tell whether a static wildcard resolves anything.
     """
-    depth, out = 0, []
+    depth = 0
+    out: list[str] = []
     for ch in code:
         if ch == "{":
             depth += 1
-            if depth == 2:
+            if depth == NESTED_BODY_DEPTH:
                 out.append("{")
             continue
         if ch == "}":
@@ -411,13 +433,14 @@ def member_names(code):
     while prev != body:
         prev, body = body, re.sub(r"\([^()]*\)", "()", body)
     found = re.findall(r"(?<![\w$.])(" + IDENT + r")\s*(?=[(={;,])", body)
-    return set(found) - JAVA_KEYWORDS
+    return {str(name) for name in found} - JAVA_KEYWORDS
 
 
-def nested_body(code, name):
-    """The text from the opening brace to the matching closing brace of the
-    type `name` declared directly inside the body that `code` holds (`code`
-    is a whole file, or a body starting at its own opening brace), or None.
+def nested_body(code: str, name: str) -> str | None:
+    """Return the text from the opening to the matching closing brace of a nested type.
+
+    The type is `name`, declared directly inside the body that `code` holds (`code` is a
+    whole file, or a body starting at its own opening brace).  None when there is none.
     """
     depth, last = 0, 0
     for m in _DECL_RE.finditer(code):
@@ -443,9 +466,10 @@ def nested_body(code, name):
 # ---------- universe ----------
 
 
-def load_universe(path):
-    """{package: frozenset of top-level type names}; refuses a file that is
-    not pinned to the expected RuneLite release.
+def load_universe(path: str | Path) -> Universe:
+    """Return {package: frozenset of top-level type names} read from `path`.
+
+    Refuses a file that is not pinned to the expected RuneLite release.
     """
     try:
         text = Path(path).read_text(encoding="utf-8")
@@ -456,7 +480,7 @@ def load_universe(path):
         raise UnusableInput(f"{path}: not a wildcard type universe (first line)")
     if f"# runelite: {PINNED_RUNELITE}" not in lines:
         raise UnusableInput(f"{path}: universe is not pinned to RuneLite {PINNED_RUNELITE}")
-    pkgs = defaultdict(set)
+    pkgs: defaultdict[str, set[str]] = defaultdict(set)
     for line in lines:
         if not line or line.startswith("#"):
             continue
@@ -467,33 +491,35 @@ def load_universe(path):
     return {p: frozenset(n) for p, n in pkgs.items()}
 
 
-def sha256_file(path):
+def sha256_file(path: str | Path) -> str:
+    """Return the hex SHA-256 of a file."""
     h = hashlib.sha256()
-    with open(path, "rb") as f:
+    with Path(path).open("rb") as f:
         for block in iter(lambda: f.read(1 << 20), b""):
             h.update(block)
     return h.hexdigest()
 
 
-def jar_coordinates(path):
-    """(group, module, version) of a jar from its place in Gradle's module
-    cache or in a Maven repository layout.
+def jar_coordinates(path: str) -> tuple[str, str, str]:
+    """Return (group, module, version) of a jar from its path.
+
+    The path must lie in Gradle's module cache or in a Maven repository layout.
     """
     m = _GRADLE_JAR.search(path)
     if m:
-        return m.group("g"), m.group("m"), m.group("v")
+        return str(m.group("g")), str(m.group("m")), str(m.group("v"))
     m = _MAVEN_JAR.search(path)
     if m:
-        return m.group("g").replace("/", "."), m.group("m"), m.group("v")
+        return str(m.group("g")).replace("/", "."), str(m.group("m")), str(m.group("v"))
     raise UnusableInput(
         f"{path}: not in a Gradle module cache or Maven repository layout; "
         "cannot tell the group of the jar"
     )
 
 
-def _import_packages_of_text(text, name):
+def _import_packages_of_text(text: str, name: str) -> set[str]:
     src = analyse(name, text)
-    pkgs = set()
+    pkgs: set[str] = set()
     for imp in src.imports:
         if not imp.static and not imp.nested:
             pkgs.add(imp.package)
@@ -505,20 +531,22 @@ _ADDED_IMPORT = re.compile(
 )
 
 
-def java_paths_at(repo, ref):
-    """The .java paths under src/main/java at `ref`.  Read with -z: without
-    it git quotes a path holding non-ASCII bytes and the file would be dropped
-    from the listing without an error.
+def java_paths_at(repo: str | Path, ref: str) -> list[str]:
+    """Return the .java paths under src/main/java at `ref`.
+
+    Read with -z: without it git quotes a path holding non-ASCII bytes and the file would
+    be dropped from the listing without an error.
     """
     out = git(repo, "ls-tree", "-r", "-z", "--name-only", ref, "--", SRC_ROOT)
     return [n for n in out.split("\0") if n.endswith(".java")]
 
 
-def collect_packages(repo, base_ref, head_refs):
-    """U1: packages imported at base_ref, plus those of every import line the
-    commits between base_ref and the head refs add.
+def collect_packages(repo: str | Path, base_ref: str, head_refs: Sequence[str]) -> set[str]:
+    """U1: return the packages imported at base_ref.
+
+    Adds those of every import line the commits between base_ref and the head refs add.
     """
-    pkgs = set()
+    pkgs: set[str] = set()
     files = java_paths_at(repo, base_ref)
     if not files:
         raise UnusableInput(f"no {SRC_ROOT}/*.java files at {base_ref} in {repo}")
@@ -549,11 +577,12 @@ def collect_packages(repo, base_ref, head_refs):
     return pkgs
 
 
-def _skip_class_name(name):
+def _skip_class_name(name: str) -> bool:
     return "$" in name or name in ("package-info", "module-info")
 
 
-def jar_names(jar, packages, into):
+def jar_names(jar: str | Path, packages: Collection[str], into: defaultdict[str, set[str]]) -> None:
+    """Add the top-level class names of `packages` found in `jar` to `into`."""
     try:
         with zipfile.ZipFile(jar) as z:
             entries = z.namelist()
@@ -569,7 +598,10 @@ def jar_names(jar, packages, into):
             into[pkg].add(name)
 
 
-def ctsym_names(ctsym, packages, into):
+def ctsym_names(
+    ctsym: str | Path, packages: Collection[str], into: defaultdict[str, set[str]]
+) -> None:
+    """Add the JDK class names of `packages` found in ct.sym to `into`."""
     try:
         with zipfile.ZipFile(ctsym) as z:
             entries = z.namelist()
@@ -579,7 +611,7 @@ def ctsym_names(ctsym, packages, into):
         if not entry.endswith(".sig"):
             continue
         parts = entry.split("/")
-        if len(parts) < 4 or JDK_RELEASE_LETTER not in parts[0]:
+        if len(parts) < CT_SYM_MIN_PARTS or JDK_RELEASE_LETTER not in parts[0]:
             continue
         pkg = ".".join(parts[2:-1])
         name = parts[-1][: -len(".sig")]
@@ -587,21 +619,23 @@ def ctsym_names(ctsym, packages, into):
             into[pkg].add(name)
 
 
-def default_jdk_home():
+def default_jdk_home() -> Path:
+    """Return the JDK home of the `javac` on PATH."""
     javac = shutil.which("javac")
-    if not javac:
+    if javac is None:
         raise UnusableInput("javac not found on PATH; pass --jdk-home")
     return Path(os.path.realpath(javac)).parent.parent
 
 
-def cmd_universe(args):
+def cmd_universe(args: argparse.Namespace) -> int:
+    """Run the `universe` subcommand."""
     cp_lines = [
         ln.strip() for ln in Path(args.classpath_file).read_text().splitlines() if ln.strip()
     ]
     if not cp_lines:
         raise UnusableInput(f"{args.classpath_file}: empty classpath")
     coords = {jar: jar_coordinates(jar) for jar in cp_lines}
-    seen = set()
+    seen: set[str] = set()
     for jar, (group, module, version) in coords.items():
         if group == "net.runelite" and module in RELEASE_MODULES:
             seen.add(module)
@@ -615,7 +649,7 @@ def cmd_universe(args):
 
     head_refs = [r for r in (args.head_refs or "").split(",") if r]
     packages = collect_packages(args.repo, args.base_ref, head_refs)
-    names = defaultdict(set)
+    names: defaultdict[str, set[str]] = defaultdict(set)
     for jar in cp_lines:
         jar_names(jar, packages, names)
     jdk_home = Path(args.jdk_home) if args.jdk_home else default_jdk_home()
@@ -623,7 +657,7 @@ def cmd_universe(args):
     if not ctsym.is_file():
         raise UnusableInput(f"{ctsym}: no ct.sym in the JDK")
     ctsym_names(ctsym, packages, names)
-    missing = sorted(p for p in packages if not names.get(p))
+    missing = sorted(p for p in packages if not names.get(p, set()))
     if missing:
         raise UnusableInput("no type names found for imported package(s): " + ", ".join(missing))
 
@@ -633,12 +667,13 @@ def cmd_universe(args):
     except OSError as e:
         raise UnusableInput(f"cannot run {javac_path}: {e}") from e
     javac_version = ((javac.stdout or "") + (javac.stderr or "")).strip() or "javac"
-    refs = [args.base_ref] + head_refs
+    refs = [args.base_ref, *head_refs]
     shas = [(r, git(args.repo, "rev-parse", "--verify", f"{r}^{{commit}}").strip()) for r in refs]
 
     header = [UNIVERSE_FIRST_LINE, f"# runelite: {PINNED_RUNELITE}"]
-    for module in sorted(seen):
-        header.append(f"# runelite-pinned: net.runelite:{module}:{PINNED_RUNELITE}")
+    header.extend(
+        f"# runelite-pinned: net.runelite:{module}:{PINNED_RUNELITE}" for module in sorted(seen)
+    )
     unpinned = sorted(
         (g, m, v, jar)
         for jar, (g, m, v) in coords.items()
@@ -651,8 +686,10 @@ def cmd_universe(args):
         f"# jdk-api: release {JDK_RELEASE} from ct.sym of {javac_version}, "
         f"sha256 {sha256_file(ctsym)}"
     )
-    for jar in sorted(cp_lines, key=lambda j: (os.path.basename(j), j)):
-        header.append(f"# jar: {os.path.basename(jar)} sha256 {sha256_file(jar)}")
+    header.extend(
+        f"# jar: {Path(jar).name} sha256 {sha256_file(jar)}"
+        for jar in sorted(cp_lines, key=lambda j: (Path(j).name, j))
+    )
     header.append("# packages-from: " + " ".join(f"{r}={s}" for r, s in shas))
     header.append("# generated-by: scripts/wildcard_imports.py universe")
     rows = [f"{p}\t{n}" for p in sorted(names) for n in sorted(names[p])]
@@ -664,19 +701,34 @@ def cmd_universe(args):
 # ---------- trees ----------
 
 
+class Tree(Protocol):
+    """A source tree whose files can be listed and read."""
+
+    def paths(self) -> list[str]:
+        """Return the .java paths of the tree, sorted."""
+        ...
+
+    def read(self, path: str) -> str:
+        """Return the text of one file of the tree."""
+        ...
+
+
 class DiskTree:
     """src/main/java of a working directory."""
 
-    def __init__(self, root):
+    def __init__(self, root: str | Path) -> None:
+        """Read the tree rooted at `root`."""
         self.root = Path(root)
 
-    def paths(self):
+    def paths(self) -> list[str]:
+        """Return the .java paths under src/main/java, sorted."""
         base = self.root / SRC_ROOT
         if not base.is_dir():
             raise UnusableInput(f"{base}: no {SRC_ROOT}")
         return sorted(p.relative_to(self.root).as_posix() for p in base.rglob("*.java"))
 
-    def read(self, path):
+    def read(self, path: str) -> str:
+        """Return the UTF-8 text of `path`."""
         try:
             return (self.root / path).read_bytes().decode("utf-8")
         except (OSError, UnicodeDecodeError) as e:
@@ -686,26 +738,32 @@ class DiskTree:
 class GitTree:
     """src/main/java of a ref, read through git (no checkout)."""
 
-    def __init__(self, repo, ref):
+    def __init__(self, repo: str | Path, ref: str) -> None:
+        """Read the tree of `ref` in `repo`."""
         self.repo, self.ref = repo, ref
 
-    def paths(self):
+    def paths(self) -> list[str]:
+        """Return the .java paths under src/main/java at the ref, sorted."""
         paths = sorted(java_paths_at(self.repo, self.ref))
         if not paths:
             raise UnusableInput(f"no {SRC_ROOT}/*.java files at {self.ref} in {self.repo}")
         return paths
 
-    def read(self, path):
+    def read(self, path: str) -> str:
+        """Return the text of `path` at the ref."""
         return git(self.repo, "show", f"{self.ref}:{path}")
 
 
 @dataclass
 class Env:
-    universe: dict
-    tree_types: dict
-    sources: dict = field(default_factory=dict)
+    """The type universe and the analysed sources a rewrite resolves names against."""
 
-    def members(self, pkg):
+    universe: Universe
+    tree_types: dict[str, set[str]]
+    sources: dict[str, Source] = field(default_factory=dict)
+
+    def members(self, pkg: str) -> AbstractSet[str]:
+        """Return the top-level type names of package `pkg`."""
         if pkg in self.universe:
             return self.universe[pkg]
         if pkg in self.tree_types:
@@ -714,12 +772,12 @@ class Env:
             f"package {pkg} is neither in the universe nor in the tree; regenerate the universe"
         )
 
-    def class_source(self, cls):
+    def class_source(self, cls: str) -> Source | None:
         """Source of a class of the tree (outer class if `cls` is nested)."""
         found = self._class_file(cls)
         return found[0] if found else None
 
-    def _class_file(self, cls):
+    def _class_file(self, cls: str) -> tuple[Source, list[str]] | None:
         parts = cls.split(".")
         while parts:
             path = f"{SRC_ROOT}/{'/'.join(parts)}.java"
@@ -728,10 +786,12 @@ class Env:
             parts.pop()
         return None
 
-    def class_body(self, cls):
-        """(body, found): the code holding the members of `cls`, which is
-        the class of a tree file or a type nested in one; `found` is False when
-        the class is not in the tree or a nested type cannot be located.
+    def class_body(self, cls: str) -> tuple[str | None, bool]:
+        """Return `(body, found)` for `cls`.
+
+        `body` is the code holding the members of `cls`, which is the class of a tree file or
+        a type nested in one; `found` is False when the class is not in the tree or a nested
+        type cannot be located.
         """
         located = self._class_file(cls)
         if located is None:
@@ -745,7 +805,7 @@ class Env:
         return body, True
 
 
-def make_env(universe, texts):
+def make_env(universe: Universe, texts: dict[str, str]) -> Env:
     """Env over {path: text} (every src/main/java file of the tree)."""
     sources = {p: analyse(p, texts[p]) for p in sorted(texts)}
     return Env(universe, own_packages(sources.values()), sources)
@@ -754,7 +814,7 @@ def make_env(universe, texts):
 # ---------- rewrite ----------
 
 
-def _new_report():
+def _new_report() -> Report:
     return {
         "collapsed": [],
         "kept_explicit": [],
@@ -768,43 +828,49 @@ def _new_report():
 
 @dataclass
 class Result:
+    """The rewrite of one file."""
+
     path: str
     old: str
     new: str
-    report: dict
-    unresolved: list
-    unverifiable: list = field(default_factory=list)
+    report: Report
+    unresolved: list[str]
+    unverifiable: list[str] = field(default_factory=list)
 
     @property
-    def changed(self):
+    def changed(self) -> bool:
+        """Whether the rewrite differs from the original text."""
         return self.new != self.old
 
 
-def _java_lang(env):
+def _java_lang(env: Env) -> frozenset[str]:
     if "java.lang" not in env.universe:
         raise UnusableInput("the universe has no java.lang package")
     return env.universe["java.lang"]
 
 
-def rewrite_text(text, path, env, threshold=2, static_threshold=2):
-    """The canonical rewrite of one file; returns a Result."""
+def rewrite_text(
+    text: str, path: str, env: Env, threshold: int = 2, static_threshold: int = 2
+) -> Result:
+    """Return the canonical rewrite of one file as a Result."""
     src = analyse(path, text)
     env.sources.setdefault(path, src)
     refs, declared = src.refs, src.declared
     own = env.tree_types.get(src.pkg, set()) | src.top_types
     jl = _java_lang(env)
     report = _new_report()
-    unresolved = []
+    unresolved: list[str] = []
 
     plain = [i for i in src.imports if not i.static and not i.nested]
     single_all = {i.name for i in src.imports if not i.static and not i.wildcard}
-    singles, wild_lines = defaultdict(list), defaultdict(list)
+    singles: defaultdict[str, list[Import]] = defaultdict(list)
+    wild_lines: defaultdict[str, list[Import]] = defaultdict(list)
     for imp in plain:
         (wild_lines if imp.wildcard else singles)[imp.package].append(imp)
     if "" in singles or "" in wild_lines:
         raise UnusableInput(f"{path}: import from the default package")
 
-    expand = {}
+    expand: dict[str, set[str]] = {}
     for pkg in sorted(wild_lines):
         members = env.members(pkg)
         # A top-level declaration shadows an on-demand import file-wide; a nested
@@ -821,17 +887,17 @@ def rewrite_text(text, path, env, threshold=2, static_threshold=2):
         }
         if not expand[pkg]:
             unresolved.append(pkg + ".*")
-    owner = {}
+    owner: dict[str, str] = {}
     for pkg in sorted(expand):
         for n in expand[pkg]:
             if n in owner:
                 raise UnusableInput(f"{path}: {n} is provided by both {owner[n]}.* and {pkg}.*")
             owner[n] = pkg
 
-    names = {}
+    names: dict[str, set[str]] = {}
     for pkg in sorted(set(singles) | set(wild_lines)):
         members = env.members(pkg)
-        used = set()
+        used: set[str] = set()
         for imp in singles.get(pkg, ()):
             if imp.name not in members:
                 raise UnusableInput(
@@ -844,7 +910,7 @@ def rewrite_text(text, path, env, threshold=2, static_threshold=2):
 
     active = {p for p, n in names.items() if len(n) >= threshold}
     initial = set(active)
-    skipped = {}
+    skipped: dict[str, str] = {}
     for pkg in sorted(active):
         shadow = sorted(
             n
@@ -857,7 +923,7 @@ def rewrite_text(text, path, env, threshold=2, static_threshold=2):
     while True:
         dropped = False
         for pkg in sorted(active):
-            others = set()
+            others: set[str] = set()
             for q in active:
                 if q != pkg:
                     others |= env.members(q)
@@ -870,7 +936,7 @@ def rewrite_text(text, path, env, threshold=2, static_threshold=2):
             continue
         break
 
-    def keep_reason(pkg, n):
+    def keep_reason(pkg: str, n: str) -> str | None:
         if n in own:
             return "own-package"
         if n in jl:
@@ -880,11 +946,11 @@ def rewrite_text(text, path, env, threshold=2, static_threshold=2):
                 return f"clash:{q}"
         return None
 
-    edits = {}
+    edits: dict[int, list[str]] = {}
     for pkg in sorted(set(singles) | set(wild_lines)):
         sl, wl = singles.get(pkg, []), wild_lines.get(pkg, [])
         if pkg in active:
-            kept = {n for n in names[pkg] if keep_reason(pkg, n)}
+            kept = {n for n in names[pkg] if keep_reason(pkg, n) is not None}
             rem = names[pkg] - kept
             del_lines = [i.line for i in sl if i.name in rem]
             wline = wl[0].line if wl else min(del_lines)
@@ -909,19 +975,18 @@ def rewrite_text(text, path, env, threshold=2, static_threshold=2):
         if pkg in initial and pkg not in skipped:
             for n in sorted(names[pkg]):
                 reason = keep_reason(pkg, n)
-                if reason:
+                if reason is not None:
                     report["kept_explicit"].append({"name": n, "package": pkg, "reason": reason})
         if pkg in skipped:
             report["skipped"].append({"package": pkg, "reason": skipped[pkg]})
 
-    unverifiable = []
+    unverifiable: list[str] = []
     _static_pass(
         src,
         env,
         refs,
         declared,
         single_all,
-        own,
         static_threshold,
         edits,
         report,
@@ -929,7 +994,7 @@ def rewrite_text(text, path, env, threshold=2, static_threshold=2):
         unverifiable,
     )
 
-    out = []
+    out: list[str] = []
     for idx, line in enumerate(src.lines):
         if idx not in edits:
             out.append(line)
@@ -941,23 +1006,22 @@ def rewrite_text(text, path, env, threshold=2, static_threshold=2):
 
 
 def _static_pass(
-    src,
-    env,
-    refs,
-    declared,
-    single_all,
-    own,
-    static_threshold,
-    edits,
-    report,
-    unresolved,
-    unverifiable,
-):
+    src: Source,
+    env: Env,
+    refs: set[str],
+    declared: set[str],
+    single_all: set[str],
+    static_threshold: int,
+    edits: dict[int, list[str]],
+    report: Report,
+    unresolved: list[str],
+    unverifiable: list[str],
+) -> None:
     """R9 plus the static half of the resolve check."""
     wildcards = [i for i in src.imports if i.static and i.wildcard]
     for imp in wildcards:
         body, found = env.class_body(imp.package)
-        if not found:
+        if not found or body is None:
             unverifiable.append(
                 f"{src.path}:{imp.line + 1}: static wildcard of "
                 f"{imp.package}, which is not a class of the tree"
@@ -968,7 +1032,7 @@ def _static_pass(
             unresolved.append(f"static {imp.package}.*")
     if static_threshold <= 0:
         return
-    groups = defaultdict(list)
+    groups: defaultdict[str, list[Import]] = defaultdict(list)
     for imp in src.imports:
         if imp.static and not imp.wildcard and imp.name in refs:
             groups[imp.package].append(imp)
@@ -999,27 +1063,25 @@ def _static_pass(
         )
 
 
-def summarize(results):
-    """Report JSON over per-file Results."""
-    files, totals = (
-        {},
-        {
-            "files": len(results),
-            "files_changed": 0,
-            "collapsed_groups": 0,
-            "collapsed_imports": 0,
-            "kept_explicit": 0,
-            "kept_by_reason": {},
-            "kept_by_name": {},
-            "kept_by_import": {},
-            "skipped_packages": 0,
-            "expanded_wildcards": 0,
-            "removed_unresolved": 0,
-            "static_collapsed": 0,
-            "static_groups_left_explicit": 0,
-            "unresolved_wildcards": 0,
-        },
-    )
+def summarize(results: Sequence[Result]) -> dict[str, Any]:
+    """Return the report JSON over per-file Results."""
+    files: dict[str, Any] = {}
+    totals: dict[str, Any] = {
+        "files": len(results),
+        "files_changed": 0,
+        "collapsed_groups": 0,
+        "collapsed_imports": 0,
+        "kept_explicit": 0,
+        "kept_by_reason": {},
+        "kept_by_name": {},
+        "kept_by_import": {},
+        "skipped_packages": 0,
+        "expanded_wildcards": 0,
+        "removed_unresolved": 0,
+        "static_collapsed": 0,
+        "static_groups_left_explicit": 0,
+        "unresolved_wildcards": 0,
+    }
     for res in sorted(results, key=lambda r: r.path):
         rep = res.report
         if res.changed:
@@ -1051,7 +1113,13 @@ def summarize(results):
     return {"files": files, "totals": totals}
 
 
-def process_tree(tree, universe, threshold=2, static_threshold=2, only=None):
+def process_tree(
+    tree: Tree,
+    universe: Universe,
+    threshold: int = 2,
+    static_threshold: int = 2,
+    only: Iterable[str] | None = None,
+) -> list[Result]:
     """Rewrite results for the files of `tree` (all of them, or `only`)."""
     paths = tree.paths()
     texts = {p: tree.read(p) for p in paths}
@@ -1063,12 +1131,14 @@ def process_tree(tree, universe, threshold=2, static_threshold=2, only=None):
     return [rewrite_text(texts[p], p, env, threshold, static_threshold) for p in wanted]
 
 
-def _write_report(path, report):
-    if path:
-        Path(path).write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+def _write_report(path: str | None, report: dict[str, Any]) -> None:
+    if path is None or path == "":
+        return
+    Path(path).write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def cmd_rewrite(args):
+def cmd_rewrite(args: argparse.Namespace) -> int:
+    """Run the `rewrite` subcommand."""
     universe = load_universe(args.universe)
     tree = DiskTree(args.repo)
     only = None
@@ -1089,7 +1159,8 @@ def cmd_rewrite(args):
     return 0
 
 
-def cmd_check(args):
+def cmd_check(args: argparse.Namespace) -> int:
+    """Run the `check` subcommand."""
     universe = load_universe(args.universe)
     tree = GitTree(args.repo, args.ref)
     results = process_tree(tree, universe, args.threshold, args.static_threshold)
@@ -1113,8 +1184,8 @@ def cmd_check(args):
     return 0
 
 
-def _int_at_least(minimum):
-    def parse(value):
+def _int_at_least(minimum: int) -> Callable[[str], int]:
+    def parse(value: str) -> int:
         try:
             number = int(value)
         except ValueError:
@@ -1126,8 +1197,9 @@ def _int_at_least(minimum):
     return parse
 
 
-def build_parser():
-    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+def build_parser() -> argparse.ArgumentParser:
+    """Build the command-line parser."""
+    p = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     sub = p.add_subparsers(dest="cmd", required=True)
 
     u = sub.add_parser("universe", help="build the pinned type universe")
@@ -1138,7 +1210,7 @@ def build_parser():
     u.add_argument("--head-refs", default="")
     u.add_argument("--out", required=True)
 
-    def common(sp):
+    def common(sp: argparse.ArgumentParser) -> None:
         sp.add_argument("--universe", default=str(DEFAULT_UNIVERSE))
         sp.add_argument("--threshold", type=_int_at_least(1), default=2)
         sp.add_argument("--static-threshold", type=_int_at_least(0), default=2)
@@ -1156,7 +1228,8 @@ def build_parser():
     return p
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
+    """Entry point; returns the exit code."""
     args = build_parser().parse_args(argv)
     try:
         return {"universe": cmd_universe, "rewrite": cmd_rewrite, "check": cmd_check}[args.cmd](

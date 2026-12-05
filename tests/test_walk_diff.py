@@ -1,8 +1,8 @@
-"""Pins for ``scripts/walk_diff.py``: the D-13 tiers over two ``pathDump`` files.
+"""Pins for ``scripts/walk_diff.py``: the three tiers over two ``pathDump`` files.
 
 Rows are built in ``tmp_path`` with small helpers: a header row, walking steps and one
 transport step with its transport record, in the schema ``PathDump`` writes.  Every tier, every
-divergent kind and every CLI exit code has its own test, because later plans accept or reject
+divergent kind and every CLI exit code has its own test, because later work accepts or rejects
 walk changes on this script's exit status.
 """
 
@@ -11,25 +11,34 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
+import walk_diff as wd
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Sequence
+
+type Row = dict[str, Any]
+type Step = list[int]
+type Argvs = list[list[str]]
+type Build = Callable[[Path], Argvs]
+
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
-sys.path.insert(0, str(SCRIPTS))
-import walk_diff as wd  # noqa: E402
 
 UNDEFINED = -1
 
 
-def tile(x, y, plane=0):
+def tile(x: int, y: int, plane: int = 0) -> int:
     return x | (y << 15) | (plane << 30)
 
 
-def step(x, y, bank=0, flag=0, plane=0):
+def step(x: int, y: int, bank: int = 0, flag: int = 0, plane: int = 0) -> Step:
     return [tile(x, y, plane), bank, flag]
 
 
-def header(tier="smoke", plugin="a" * 40):
+def header(tier: str = "smoke", plugin: str = "a" * 40) -> dict[str, Any]:
     return {
         "header": {
             "suite": "canonical",
@@ -43,16 +52,17 @@ def header(tier="smoke", plugin="a" * 40):
 
 
 def record(
-    index,
-    origin,
-    destination,
-    kind="AGILITY_SHORTCUT",
-    duration=2,
-    display=None,
-    obj="Gate",
-    usable=None,
-    castable=None,
-):
+    index: int,
+    origin: int,
+    destination: int,
+    kind: str = "AGILITY_SHORTCUT",
+    duration: int = 2,
+    display: str | None = None,
+    obj: str | None = "Gate",
+    *,
+    usable: bool | None = None,
+    castable: bool | None = None,
+) -> Row:
     return {
         "index": index,
         "origin": origin,
@@ -67,16 +77,17 @@ def record(
 
 
 def row(
-    name="r1/early",
-    steps=None,
-    transports=(),
-    clicks=(),
-    kept=(),
-    reached=True,
-    cost=10,
-    termination="REACHED",
-    follows=True,
-):
+    name: str = "r1/early",
+    steps: list[Step] | None = None,
+    transports: Iterable[Row] = (),
+    clicks: Iterable[int] = (),
+    kept: Iterable[int] = (),
+    cost: int = 10,
+    termination: str = "REACHED",
+    *,
+    reached: bool = True,
+    follows: bool | None = True,
+) -> Row:
     return {
         "scenario": name,
         "reached": reached,
@@ -90,11 +101,11 @@ def row(
     }
 
 
-def straight(end_x=3203):
+def straight(end_x: int = 3203) -> list[Step]:
     return [step(x, 3200) for x in range(3200, end_x + 1)]
 
 
-def with_overrides(base, overrides):
+def with_overrides(base: Row, overrides: dict[str, object]) -> Row:
     overrides = dict(overrides)
     if "name" in overrides:
         base["scenario"] = overrides.pop("name")
@@ -102,20 +113,24 @@ def with_overrides(base, overrides):
     return base
 
 
-def walking_row(**overrides):
+def walking_row(**overrides: object) -> Row:
     base = row(steps=straight(), clicks=[3])
     return with_overrides(base, overrides)
 
 
+DEFAULT_DESTINATION = tile(3300, 3300)
+
+
 def transport_row(
-    end=(3203, 3200),
-    usable=True,
-    destination=tile(3300, 3300),
-    kind="AGILITY_SHORTCUT",
-    clicks=None,
-    tail=True,
-    **overrides,
-):
+    end: tuple[int, int] = (3203, 3200),
+    destination: int = DEFAULT_DESTINATION,
+    kind: str = "AGILITY_SHORTCUT",
+    clicks: Sequence[int] | None = None,
+    *,
+    usable: bool | None = True,
+    tail: bool = True,
+    **overrides: object,
+) -> Row:
     """Walk four tiles to ``end``, take a local transport to ``destination``, walk two more tiles.
 
     ``tail=False`` ends the route on the transport step, which then starts no leg.
@@ -139,7 +154,13 @@ def transport_row(
     return with_overrides(base, overrides)
 
 
-def teleport_row(end=(3203, 3200), castable=True, clicks=(3, 6), **overrides):
+def teleport_row(
+    end: tuple[int, int] = (3203, 3200),
+    clicks: Sequence[int] = (3, 6),
+    *,
+    castable: bool | None = True,
+    **overrides: object,
+) -> Row:
     steps = [
         step(3200, 3200),
         step(3201, 3200),
@@ -167,7 +188,7 @@ def teleport_row(end=(3203, 3200), castable=True, clicks=(3, 6), **overrides):
     return with_overrides(base, overrides)
 
 
-def bank_row(end=(3203, 3200), clicks=(3, 5)):
+def bank_row(end: tuple[int, int] = (3203, 3200), clicks: Sequence[int] = (3, 5)) -> Row:
     """Walk to ``end``, change bank state in place, walk one more tile."""
     steps = [
         step(3200, 3200),
@@ -180,30 +201,30 @@ def bank_row(end=(3203, 3200), clicks=(3, 5)):
     return row(steps=steps, clicks=clicks)
 
 
-def write(path, rows, head=None):
+def write(path: Path, rows: Iterable[Row], head: dict[str, Any] | None = None) -> str:
     lines = [json.dumps(head if head is not None else header())] + [json.dumps(r) for r in rows]
     path.write_text("\n".join(lines) + "\n")
     return str(path)
 
 
-def classify(old, new):
+def classify(old: Row, new: Row) -> wd.Result:
     return wd.classify(old, new)
 
 
-def tier_of(old, new):
+def tier_of(old: Row, new: Row) -> str:
     return classify(old, new).tier
 
 
 # ---------------------------------------------------------------- strict and equivalent
 
 
-def test_identical_rows_are_strict():
+def test_identical_rows_are_strict() -> None:
     result = classify(transport_row(), transport_row())
     assert result.tier == "strict"
     assert result.labels == []
 
 
-def test_interior_tiles_and_clicks_only_is_equivalent():
+def test_interior_tiles_and_clicks_only_is_equivalent() -> None:
     old = walking_row()
     new = walking_row()
     new["steps"][1] = step(3201, 3201)
@@ -213,13 +234,13 @@ def test_interior_tiles_and_clicks_only_is_equivalent():
     assert result.labels == ["interior tiles/clicks only"]
 
 
-def test_equal_steps_with_other_clicks_is_equivalent():
+def test_equal_steps_with_other_clicks_is_equivalent() -> None:
     result = classify(walking_row(clicks=[3]), walking_row(clicks=[1, 3]))
     assert result.tier == "equivalent"
     assert result.labels == ["interior tiles/clicks only"]
 
 
-def test_leg_end_before_a_transport_with_a_usable_origin_is_equivalent():
+def test_leg_end_before_a_transport_with_a_usable_origin_is_equivalent() -> None:
     old = transport_row()
     new = transport_row(end=(3203, 3201))
     result = classify(old, new)
@@ -228,7 +249,7 @@ def test_leg_end_before_a_transport_with_a_usable_origin_is_equivalent():
     assert result.ends == {"transport": 1, "teleport": 0}
 
 
-def test_leg_end_before_a_global_teleport_that_can_be_cast_is_equivalent():
+def test_leg_end_before_a_global_teleport_that_can_be_cast_is_equivalent() -> None:
     old = teleport_row()
     new = teleport_row(end=(3203, 3201), castable=True)
     result = classify(old, new)
@@ -237,8 +258,10 @@ def test_leg_end_before_a_global_teleport_that_can_be_cast_is_equivalent():
     assert result.ends == {"transport": 0, "teleport": 1}
 
 
-def test_a_row_with_both_end_kinds_reports_both():
-    def both(end_a, end_b, tele_end):
+def test_a_row_with_both_end_kinds_reports_both() -> None:
+    def both(
+        end_a: tuple[int, int], end_b: tuple[int, int], _tele_end: tuple[int, int] | None
+    ) -> Row:
         steps = [
             step(3200, 3200),
             step(3201, 3200),
@@ -274,7 +297,7 @@ def test_a_row_with_both_end_kinds_reports_both():
     ]
 
 
-def test_a_kept_leg_end_satisfies_the_structural_check():
+def test_a_kept_leg_end_satisfies_the_structural_check() -> None:
     old = transport_row(clicks=(6,), kept=(3,))
     new = transport_row(end=(3203, 3201), clicks=(6,), kept=(3,))
     assert tier_of(old, new) == "equivalent"
@@ -283,22 +306,22 @@ def test_a_kept_leg_end_satisfies_the_structural_check():
 # ---------------------------------------------------------------- divergent: verdicts
 
 
-def test_reached_differs_is_divergent():
+def test_reached_differs_is_divergent() -> None:
     result = classify(walking_row(), walking_row(reached=False, termination="REACHED"))
     assert (result.tier, result.reason) == ("divergent", "reached differs")
 
 
-def test_cost_differs_is_divergent():
+def test_cost_differs_is_divergent() -> None:
     result = classify(walking_row(cost=10), walking_row(cost=11))
     assert (result.tier, result.reason) == ("divergent", "cost differs")
 
 
-def test_termination_differs_is_divergent():
+def test_termination_differs_is_divergent() -> None:
     result = classify(walking_row(), walking_row(termination="CUTOFF"))
     assert (result.tier, result.reason) == ("divergent", "termination differs")
 
 
-def test_path_length_differs_is_divergent():
+def test_path_length_differs_is_divergent() -> None:
     result = classify(walking_row(), walking_row(steps=straight(3204), clicks=[4]))
     assert (result.tier, result.reason) == ("divergent", "path length differs")
 
@@ -306,14 +329,14 @@ def test_path_length_differs_is_divergent():
 # ---------------------------------------------------------------- divergent: structure
 
 
-def test_a_non_walking_step_that_differs_is_divergent():
+def test_a_non_walking_step_that_differs_is_divergent() -> None:
     old = transport_row(tail=False)
     new = transport_row(tail=False, destination=tile(3400, 3400))
     result = classify(old, new)
     assert (result.tier, result.reason) == ("divergent", "non-walking step differs")
 
 
-def test_a_transport_destination_that_starts_a_leg_differs_as_a_leg_start():
+def test_a_transport_destination_that_starts_a_leg_differs_as_a_leg_start() -> None:
     new = transport_row(destination=tile(3400, 3400))
     new["steps"][5] = step(3401, 3400)
     new["steps"][6] = step(3402, 3400)
@@ -321,33 +344,33 @@ def test_a_transport_destination_that_starts_a_leg_differs_as_a_leg_start():
     assert (result.tier, result.reason) == ("divergent", "leg start differs")
 
 
-def test_a_transport_record_that_differs_is_divergent():
+def test_a_transport_record_that_differs_is_divergent() -> None:
     result = classify(transport_row(), transport_row(kind="SPIRIT_TREE"))
     assert (result.tier, result.reason) == ("divergent", "non-walking step differs")
 
 
-def test_a_transport_origin_that_differs_with_the_leg_end_unchanged_is_divergent():
+def test_a_transport_origin_that_differs_with_the_leg_end_unchanged_is_divergent() -> None:
     new = transport_row()
     new["transports"][0]["origin"] = tile(3199, 3200)
     result = classify(transport_row(), new)
     assert (result.tier, result.reason) == ("divergent", "non-walking step differs")
 
 
-def test_leg_boundaries_that_differ_are_divergent():
+def test_leg_boundaries_that_differ_are_divergent() -> None:
     new = walking_row()
     new["steps"][2] = step(3210, 3200)
     result = classify(walking_row(), new)
     assert (result.tier, result.reason) == ("divergent", "leg boundaries differ")
 
 
-def test_a_leg_start_that_differs_is_divergent():
+def test_a_leg_start_that_differs_is_divergent() -> None:
     new = transport_row()
     new["steps"][0] = step(3200, 3201)
     result = classify(transport_row(), new)
     assert (result.tier, result.reason) == ("divergent", "leg start differs")
 
 
-def test_the_last_leg_end_that_differs_is_divergent():
+def test_the_last_leg_end_that_differs_is_divergent() -> None:
     old = walking_row()
     new = walking_row()
     new["steps"][3] = step(3203, 3201)
@@ -355,7 +378,7 @@ def test_the_last_leg_end_that_differs_is_divergent():
     assert (result.tier, result.reason) == ("divergent", "the route's last leg end differs")
 
 
-def test_a_leg_end_before_a_bank_state_change_that_differs_is_divergent():
+def test_a_leg_end_before_a_bank_state_change_that_differs_is_divergent() -> None:
     result = classify(bank_row(), bank_row(end=(3203, 3201)))
     assert (result.tier, result.reason) == (
         "divergent",
@@ -363,7 +386,7 @@ def test_a_leg_end_before_a_bank_state_change_that_differs_is_divergent():
     )
 
 
-def test_a_changed_end_before_a_different_transport_is_divergent():
+def test_a_changed_end_before_a_different_transport_is_divergent() -> None:
     old = transport_row(tail=False)
     new = transport_row(tail=False, end=(3203, 3201), destination=tile(3400, 3400))
     result = classify(old, new)
@@ -373,7 +396,7 @@ def test_a_changed_end_before_a_different_transport_is_divergent():
     )
 
 
-def test_a_changed_end_before_a_transport_of_another_type_is_divergent():
+def test_a_changed_end_before_a_transport_of_another_type_is_divergent() -> None:
     result = classify(transport_row(), transport_row(end=(3203, 3201), kind="SPIRIT_TREE"))
     assert (result.tier, result.reason) == (
         "divergent",
@@ -381,8 +404,8 @@ def test_a_changed_end_before_a_transport_of_another_type_is_divergent():
     )
 
 
-def test_a_changed_end_before_a_step_without_a_transport_is_divergent():
-    def jump(end):
+def test_a_changed_end_before_a_step_without_a_transport_is_divergent() -> None:
+    def jump(end: tuple[int, int]) -> Row:
         steps = [
             step(3200, 3200),
             step(3201, 3200),
@@ -400,10 +423,10 @@ def test_a_changed_end_before_a_step_without_a_transport_is_divergent():
     )
 
 
-# ---------------------------------------------------------------- divergent: the new end serves the next action
+# ------------------------------------------------------ divergent: the new end serves the action
 
 
-def test_a_leg_end_where_the_local_transport_cannot_be_used_is_divergent():
+def test_a_leg_end_where_the_local_transport_cannot_be_used_is_divergent() -> None:
     result = classify(transport_row(), transport_row(end=(3203, 3201), usable=False))
     assert result.tier == "divergent"
     assert (
@@ -412,7 +435,7 @@ def test_a_leg_end_where_the_local_transport_cannot_be_used_is_divergent():
     )
 
 
-def test_a_missing_usable_flag_is_divergent():
+def test_a_missing_usable_flag_is_divergent() -> None:
     result = classify(transport_row(), transport_row(end=(3203, 3201), usable=None))
     assert result.tier == "divergent"
     assert (
@@ -421,47 +444,47 @@ def test_a_missing_usable_flag_is_divergent():
     )
 
 
-def test_a_leg_end_where_the_global_teleport_cannot_be_cast_is_divergent():
+def test_a_leg_end_where_the_global_teleport_cannot_be_cast_is_divergent() -> None:
     result = classify(teleport_row(), teleport_row(end=(3203, 3201), castable=False))
     assert result.tier == "divergent"
     assert (
-        result.reason
-        == "new leg end cannot cast the next global teleport (castableFromPrevious false or missing)"
+        result.reason == "new leg end cannot cast the next global teleport "
+        "(castableFromPrevious false or missing)"
     )
 
 
-def test_a_missing_castable_flag_is_divergent():
+def test_a_missing_castable_flag_is_divergent() -> None:
     result = classify(teleport_row(), teleport_row(end=(3203, 3201), castable=None))
     assert result.tier == "divergent"
     assert (
-        result.reason
-        == "new leg end cannot cast the next global teleport (castableFromPrevious false or missing)"
+        result.reason == "new leg end cannot cast the next global teleport "
+        "(castableFromPrevious false or missing)"
     )
 
 
-def test_an_unchanged_leg_end_needs_no_proof():
+def test_an_unchanged_leg_end_needs_no_proof() -> None:
     assert tier_of(teleport_row(castable=False), teleport_row(castable=False)) == "strict"
 
 
 # ---------------------------------------------------------------- divergent: new structural checks
 
 
-def test_new_follows_false_on_a_reached_row_is_divergent():
+def test_new_follows_false_on_a_reached_row_is_divergent() -> None:
     result = classify(walking_row(), walking_row(follows=False))
     assert (result.tier, result.reason) == ("divergent", "new follows is not true on a reached row")
 
 
-def test_new_follows_missing_on_a_reached_row_is_divergent():
+def test_new_follows_missing_on_a_reached_row_is_divergent() -> None:
     result = classify(walking_row(), walking_row(follows=None))
     assert (result.tier, result.reason) == ("divergent", "new follows is not true on a reached row")
 
 
-def test_follows_is_not_required_on_an_unreached_row():
+def test_follows_is_not_required_on_an_unreached_row() -> None:
     unreached = row(steps=[], reached=False, termination="NO_PATH", follows=None)
     assert tier_of(unreached, copy.deepcopy(unreached)) == "strict"
 
 
-def test_a_new_leg_end_that_is_neither_click_nor_kept_is_divergent():
+def test_a_new_leg_end_that_is_neither_click_nor_kept_is_divergent() -> None:
     result = classify(walking_row(), walking_row(clicks=[2]))
     assert (result.tier, result.reason) == (
         "divergent",
@@ -472,13 +495,22 @@ def test_a_new_leg_end_that_is_neither_click_nor_kept_is_divergent():
 # ---------------------------------------------------------------- command line
 
 
-def run(tmp_path, old_rows, new_rows, *extra, old_head=None, new_head=None):
+def run(
+    tmp_path: Path,
+    old_rows: Iterable[Row],
+    new_rows: Iterable[Row],
+    *extra: str,
+    old_head: dict[str, Any] | None = None,
+    new_head: dict[str, Any] | None = None,
+) -> int:
     old = write(tmp_path / "old.jsonl", old_rows, old_head)
     new = write(tmp_path / "new.jsonl", new_rows, new_head)
     return wd.main([old, new, *extra])
 
 
-def test_exit_0_when_nothing_is_divergent(tmp_path, capsys):
+def test_exit_0_when_nothing_is_divergent(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     rows = [walking_row(name="a/early"), transport_row(name="b/early")]
     assert run(tmp_path, rows, copy.deepcopy(rows)) == 0
     out = capsys.readouterr().out
@@ -486,11 +518,11 @@ def test_exit_0_when_nothing_is_divergent(tmp_path, capsys):
     assert "a" * 40 in out
 
 
-def test_exit_0_with_equivalent_rows(tmp_path):
+def test_exit_0_with_equivalent_rows(tmp_path: Path) -> None:
     assert run(tmp_path, [transport_row()], [transport_row(end=(3203, 3201))]) == 0
 
 
-def test_exit_1_with_a_divergent_row(tmp_path, capsys):
+def test_exit_1_with_a_divergent_row(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     old = [walking_row(name="a/early"), walking_row(name="b/early")]
     new = [walking_row(name="a/early"), walking_row(name="b/early", cost=99)]
     assert run(tmp_path, old, new, "--list") == 1
@@ -499,7 +531,9 @@ def test_exit_1_with_a_divergent_row(tmp_path, capsys):
     assert "cost differs" in out
 
 
-def _argv_rows(tmp_path, old_rows, new_rows, **heads):
+def _argv_rows(
+    tmp_path: Path, old_rows: Iterable[Row], new_rows: Iterable[Row], **heads: dict[str, Any]
+) -> Argvs:
     return [
         [
             write(tmp_path / "old.jsonl", old_rows, heads.get("old_head")),
@@ -508,8 +542,8 @@ def _argv_rows(tmp_path, old_rows, new_rows, **heads):
     ]
 
 
-def _broken_row(**changes):
-    def build(tmp_path):
+def _broken_row(**changes: object) -> Build:
+    def build(tmp_path: Path) -> Argvs:
         broken = walking_row()
         for key, value in changes.items():
             if value is _MISSING:
@@ -526,27 +560,27 @@ def _broken_row(**changes):
 _MISSING = object()
 
 
-def _both_orders(build):
-    def both(tmp_path):
+def _both_orders(build: Build) -> Build:
+    def both(tmp_path: Path) -> Argvs:
         argvs = build(tmp_path)
         return argvs + [argv[::-1] for argv in argvs]
 
     return both
 
 
-def _no_header(tmp_path):
+def _no_header(tmp_path: Path) -> Argvs:
     old = tmp_path / "old.jsonl"
     old.write_text(json.dumps(walking_row()) + "\n")
     return [[str(old), write(tmp_path / "new.jsonl", [walking_row()])]]
 
 
-def _not_json(tmp_path):
+def _not_json(tmp_path: Path) -> Argvs:
     new = tmp_path / "new.jsonl"
     new.write_text(json.dumps(header()) + "\n" + "{not json\n")
     return [[write(tmp_path / "old.jsonl", [walking_row()]), str(new)]]
 
 
-def _not_utf8(tmp_path):
+def _not_utf8(tmp_path: Path) -> Argvs:
     new = tmp_path / "new.jsonl"
     new.write_bytes(b"\xff\xfe\x00garbage\n")
     return [[write(tmp_path / "old.jsonl", [walking_row()]), str(new)]]
@@ -594,12 +628,12 @@ EXIT_2_CASES = [
 
 
 @pytest.mark.parametrize("build", EXIT_2_CASES)
-def test_exit_2_on_input_that_cannot_be_compared(tmp_path, build):
+def test_exit_2_on_input_that_cannot_be_compared(tmp_path: Path, build: Build) -> None:
     for argv in build(tmp_path):
         assert wd.main(argv) == 2, argv
 
 
-def test_summary_json_describes_the_comparison(tmp_path):
+def test_summary_json_describes_the_comparison(tmp_path: Path) -> None:
     old = [
         walking_row(name="a/early"),
         transport_row(name="b/early"),
@@ -641,23 +675,28 @@ def test_summary_json_describes_the_comparison(tmp_path):
     assert data["kept_cases"] == []
 
 
-def test_the_script_runs_as_a_program_and_exits_with_the_verdict(tmp_path):
+def test_the_script_runs_as_a_program_and_exits_with_the_verdict(tmp_path: Path) -> None:
     old = write(tmp_path / "old.jsonl", [walking_row()])
     new = write(tmp_path / "new.jsonl", [walking_row(cost=12)])
     script = str(SCRIPTS / "walk_diff.py")
-    divergent = subprocess.run([sys.executable, script, old, new], capture_output=True, text=True)
+    divergent = subprocess.run(
+        [sys.executable, script, old, new], capture_output=True, text=True, check=False
+    )
     assert divergent.returncode == 1
-    same = subprocess.run([sys.executable, script, old, old], capture_output=True, text=True)
+    same = subprocess.run(
+        [sys.executable, script, old, old], capture_output=True, text=True, check=False
+    )
     assert same.returncode == 0
     unusable = subprocess.run(
         [sys.executable, script, old, str(tmp_path / "missing.jsonl")],
         capture_output=True,
         text=True,
+        check=False,
     )
     assert unusable.returncode == 2
 
 
-def dogleg_row(name="z/early"):
+def dogleg_row(name: str = "z/early") -> Row:
     """North-east then north-west into a click, then straight north: one zigzag at the click."""
     steps = [
         step(3200, 3200),
@@ -670,17 +709,19 @@ def dogleg_row(name="z/early"):
 
 
 @pytest.mark.parametrize(
-    "second, zigzag",
+    ("second", "zigzag"),
     [((3200, 3202), True), ((3202, 3200), True), ((3200, 3200), False)],
     ids=["NE-NW", "NE-SE", "NE-SW"],
 )
-def test_a_zigzag_is_two_diagonals_turning_90_degrees(second, zigzag):
+def test_a_zigzag_is_two_diagonals_turning_90_degrees(
+    second: tuple[int, int], *, zigzag: bool
+) -> None:
     # NE then NW and NE then SE turn 90 degrees; NE then SW reverses (180 degrees) and is not one.
     steps = [step(3200, 3200), step(3201, 3201), step(*second)]
     assert wd.zigzags(row(steps=steps, clicks=[2])) == ([(1, "interior")] if zigzag else [])
 
 
-def test_straight_and_cardinal_turns_are_no_zigzag():
+def test_straight_and_cardinal_turns_are_no_zigzag() -> None:
     steps = [
         step(3200, 3200),
         step(3201, 3201),
@@ -692,21 +733,23 @@ def test_straight_and_cardinal_turns_are_no_zigzag():
     assert wd.zigzags(row(steps=steps, clicks=[5])) == []
 
 
-def test_a_zigzag_names_the_role_of_its_middle_tile():
+def test_a_zigzag_names_the_role_of_its_middle_tile() -> None:
     assert wd.zigzags(dogleg_row()) == [(2, "click")]
     kept = dogleg_row()
     kept["clicks"], kept["kept"] = [4], [2]
     assert wd.zigzags(kept) == [(2, "kept")]
 
 
-def test_moves_across_a_transport_or_bank_change_are_no_zigzag():
+def test_moves_across_a_transport_or_bank_change_are_no_zigzag() -> None:
     across = [step(3200, 3200), step(3201, 3201), step(3200, 3202, flag=1)]
     banked = [step(3200, 3200), step(3201, 3201), step(3200, 3202, bank=1)]
     assert wd.zigzags(row(steps=across)) == []
     assert wd.zigzags(row(steps=banked)) == []
 
 
-def test_zigzags_are_counted_per_side_and_reported_without_changing_the_verdict(tmp_path, capsys):
+def test_zigzags_are_counted_per_side_and_reported_without_changing_the_verdict(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     straight_north = [step(3200, 3200 + k) for k in range(5)]
     old = [row(name="z/early", steps=straight_north, clicks=[2, 4]), walking_row(name="a/early")]
     new = [dogleg_row(), walking_row(name="a/early")]
@@ -714,9 +757,9 @@ def test_zigzags_are_counted_per_side_and_reported_without_changing_the_verdict(
     assert run(tmp_path, old, new, "--summary", str(summary)) == 0
     out = capsys.readouterr().out
     assert (
-        "zigzags (two diagonals turning 90 degrees): old 0 in 0 scenarios, new 1 in 1 scenarios  MORE THAN OLD"
-        in out
-    )
+        "zigzags (two diagonals turning 90 degrees): "
+        "old 0 in 0 scenarios, new 1 in 1 scenarios  MORE THAN OLD"
+    ) in out
     data = json.loads(summary.read_text())
     assert data["tiers"] == {"strict": 1, "equivalent": 1, "divergent": 0}
     assert data["zigzags"]["old"] == {"zigzags": 0, "scenarios": 0, "roles": {}, "cases": []}
@@ -728,12 +771,12 @@ def test_zigzags_are_counted_per_side_and_reported_without_changing_the_verdict(
     }
 
 
-def test_legs_are_maximal_walking_runs():
+def test_legs_are_maximal_walking_runs() -> None:
     steps = transport_row()["steps"]
     assert wd.legs(steps) == [(0, 3), (4, 6)]
 
 
-def test_a_step_on_another_plane_is_not_a_walking_move():
+def test_a_step_on_another_plane_is_not_a_walking_move() -> None:
     assert not wd.is_walk(step(3200, 3200), step(3201, 3200, plane=1))
     assert not wd.is_walk(step(3200, 3200), step(3202, 3200))
     assert wd.is_walk(step(3200, 3200), step(3201, 3201))
@@ -744,6 +787,6 @@ def test_a_step_on_another_plane_is_not_a_walking_move():
 @pytest.mark.parametrize(
     "packed", [0, tile(3200, 3200), tile(3200, 3200, 3), tile(32767, 32767, 3)]
 )
-def test_unpack_inverts_the_packing(packed):
+def test_unpack_inverts_the_packing(packed: int) -> None:
     x, y, plane = wd.unpack(packed)
     assert tile(x, y, plane) == packed
