@@ -70,6 +70,12 @@ SCRIPT_TIMEOUT_SECONDS = 300
 DOWNLOAD_TIMEOUT_SECONDS = 1800
 GRADLE_TIMEOUT_SECONDS = 1800
 RUNELITE_BUILD_TIMEOUT_SECONDS = 3600
+
+# The plugin's tests, run from this build as the included build's task.
+SUBMODULE_TEST_TASK = ":shortest-path:test"
+# The dependency-rule lint the verify lint tier requires, and its JUnit report in the submodule.
+DEP_LINT_CLASS = "shortestpath.PluginDependencyRuleTest"
+DEP_LINT_REPORT = Path("build/test-results/test") / f"TEST-{DEP_LINT_CLASS}.xml"
 JAVA_DUMPER_TIMEOUT_SECONDS = 1800
 
 
@@ -1107,6 +1113,16 @@ def cmd_collision_map(args: argparse.Namespace) -> int:
     return do_collision_map(args)
 
 
+def dep_lint_ran(report: Path) -> bool:
+    """Return whether a JUnit XML report exists and records at least one test."""
+    try:
+        text = report.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    match = re.search(r'<testsuite\b[^>]*\btests="(\d+)"', text)
+    return match is not None and int(match.group(1)) > 0
+
+
 def scan_report(path: Path) -> list[str]:
     """Extract failure lines from a dashboard bundle's report.json.
 
@@ -1248,38 +1264,23 @@ def do_verify(args: argparse.Namespace) -> int:
         # (RequirementPackageBoundaryTest, AStarPackageDependencyTest,
         # PluginDependencyRuleTest) — every seam rule lives inside the
         # plugin repo so it fails for contributors working there
-        # directly, not only through this harness.
+        # directly, not only through this harness.  It runs as the
+        # included build's task, so it shares this build's daemon,
+        # parallelism and build cache with the compile tier.
         proc = run(
-            ["./gradlew", "-p", "shortest-path", "test"],
+            ["./gradlew", SUBMODULE_TEST_TASK],
             cwd=REPO,
             timeout=GRADLE_TIMEOUT_SECONDS,
             stream=True,
         )
         if proc.returncode != 0:
             failures.append(f"submodule test exited {proc.returncode}")
-        # The dependency-rule lint rides the submodule blob above, but
-        # the tier also names it in its own --tests filter so a renamed
-        # or removed lint class fails the gate rather than silently
-        # thinning coverage.  Gradle exits nonzero with "No tests found
-        # for given includes" when a filter matches nothing, so the
-        # gate can never pass on an empty selection.
-        proc = run(
-            [
-                "./gradlew",
-                "-p",
-                "shortest-path",
-                "test",
-                "--tests",
-                "shortestpath.PluginDependencyRuleTest",
-            ],
-            cwd=REPO,
-            timeout=GRADLE_TIMEOUT_SECONDS,
-            stream=True,
-        )
-        if proc.returncode != 0:
-            failures.append(
-                f"dep-lint shortestpath.PluginDependencyRuleTest exited {proc.returncode}"
-            )
+        # The dependency-rule lint must have been part of that run, so a
+        # renamed or removed lint class fails the gate rather than
+        # silently thinning coverage.  Its JUnit report is the proof; it
+        # is only absent when the class did not run.
+        elif not dep_lint_ran(SUBMODULE / DEP_LINT_REPORT):
+            failures.append(f"dep-lint {DEP_LINT_CLASS} did not run (no {DEP_LINT_REPORT})")
         tiers["lint"] = failures
         tier_done("lint", t0)
 

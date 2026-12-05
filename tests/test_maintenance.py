@@ -1993,7 +1993,7 @@ def make_verify_run(
     datasets: list[str] | None = None,
     compile_rc: int = 0,
     lint_rc: int = 0,
-    dep_lint_rc: int = 0,
+    dep_lint_ran: bool = True,
     dashboard_rc: int = 0,
     runs_for: Callable[[str], list[dict[str, Any]]] | None = None,
     missing_reports: tuple[str, ...] = (),
@@ -2049,9 +2049,14 @@ def make_verify_run(
             return cp(cmd, f"dashboard {suite}\n", rc=dashboard_rc)
         if cmd[:2] == ["./gradlew", "compileTestJava"]:
             return cp(cmd, rc=compile_rc)
-        if cmd[:5] == ["./gradlew", "-p", "shortest-path", "test", "--tests"]:
-            return cp(cmd, rc=dep_lint_rc)
-        if cmd[:4] == ["./gradlew", "-p", "shortest-path", "test"]:
+        if cmd == ["./gradlew", mm.SUBMODULE_TEST_TASK]:
+            if dep_lint_ran:
+                report = repo / "shortest-path" / mm.DEP_LINT_REPORT
+                report.parent.mkdir(parents=True, exist_ok=True)
+                report.write_text(
+                    f'<testsuite name="{mm.DEP_LINT_CLASS}" tests="13" failures="0"/>',
+                    encoding="utf-8",
+                )
             return cp(cmd, rc=lint_rc)
         if cmd[0] == sys.executable:
             return cp(cmd, diff_stdout, rc=diff_rc)
@@ -2088,7 +2093,7 @@ def verify_kind(cmd: list[str]) -> str:
         return "dashboard"
     if cmd[:2] == ["./gradlew", "compileTestJava"]:
         return "compile"
-    if cmd[:4] == ["./gradlew", "-p", "shortest-path", "test"]:
+    if cmd[:2] == ["./gradlew", mm.SUBMODULE_TEST_TASK]:
         return "lint"
     if cmd[0] == sys.executable:
         return "compare"
@@ -2269,7 +2274,7 @@ def test_verify_fast(
     _repo, _, calls = prepare_verify(tmp_path / "narrow", monkeypatch)
     rc = mm.main(["verify", "--fast", "--skip-lint", "--skip-diff"])
     assert rc == 0
-    assert not any(c[:4] == ["./gradlew", "-p", "shortest-path", "test"] for c, _ in calls)
+    assert not any(verify_kind(c) == "lint" for c, _ in calls)
     assert not any(c[:3] == ["git", "ls-tree", "HEAD"] for c, _ in calls)
     assert any("-PdashboardTier=smoke" in a for c, _ in calls for a in c)
 
@@ -2290,7 +2295,7 @@ def test_verify_compile_failure_marks_tier_but_continues(
     out = capsys.readouterr().out
     assert "FAIL compile" in out
     # A red tier must not hide the rest — every later tier still ran.
-    assert any(c[:4] == ["./gradlew", "-p", "shortest-path", "test"] for c, _ in calls)
+    assert any(verify_kind(c) == "lint" for c, _ in calls)
     assert any(c[:2] == ["./gradlew", "dashboard"] for c, _ in calls)
     assert any(c[:3] == ["git", "ls-tree", "HEAD"] for c, _ in calls)
 
@@ -2450,11 +2455,7 @@ def test_verify_skip_flags(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
 
     _repo, _, calls = prepare_verify(tmp_path / "c", monkeypatch)
     assert mm.main(["verify", "--skip-lint"]) == 0
-    assert not any(c[:4] == ["./gradlew", "-p", "shortest-path", "test"] for c, _ in calls)
-    # --skip-lint also omits the named dep-lint leg — same tier.
-    assert not any(
-        c[:5] == ["./gradlew", "-p", "shortest-path", "test", "--tests"] for c, _ in calls
-    )
+    assert not any(verify_kind(c) == "lint" for c, _ in calls)
 
     _repo, _, calls = prepare_verify(tmp_path / "d", monkeypatch)
     assert mm.main(["verify", "--skip-diff"]) == 0
@@ -2463,34 +2464,31 @@ def test_verify_skip_flags(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def test_verify_runs_dep_lint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # The lint tier issues the named dependency-rule filter after the
-    # submodule blob — PluginDependencyRuleTest now lives inside the
-    # plugin repo's own test tree, so the same -p shortest-path task
-    # runs it; the named filter stays so a renamed class fails the
-    # gate on Gradle's no-match check.
+    # The lint tier is one run of the plugin's whole test task, as the
+    # included build's task of this build; the dependency-rule lint
+    # inside it is proven by its JUnit report, not by a second run.
     _repo, _, calls = prepare_verify(tmp_path, monkeypatch)
     rc = mm.main(["verify"])
     assert rc == 0
-    assert [
-        "./gradlew",
-        "-p",
-        "shortest-path",
-        "test",
-        "--tests",
-        "shortestpath.PluginDependencyRuleTest",
-    ] in [c for c, _ in calls]
-    # Both legs land in the lint tier, submodule blob first.
     lints = [c for c, _ in calls if verify_kind(c) == "lint"]
-    assert lints[0][:4] == ["./gradlew", "-p", "shortest-path", "test"]
-    assert lints[1][:5] == ["./gradlew", "-p", "shortest-path", "test", "--tests"]
+    assert lints == [["./gradlew", ":shortest-path:test"]]
+
+
+def test_dep_lint_ran_needs_a_report_with_tests(tmp_path: Path) -> None:
+    report = tmp_path / "TEST-x.xml"
+    assert not mm.dep_lint_ran(report)
+    report.write_text('<testsuite name="x" tests="0" failures="0"/>', encoding="utf-8")
+    assert not mm.dep_lint_ran(report)
+    report.write_text('<testsuite name="x" tests="2" failures="0"/>', encoding="utf-8")
+    assert mm.dep_lint_ran(report)
 
 
 def test_verify_dep_lint_failure_fails_lint_tier(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # A red dep-lint marks FAIL lint and names the filtered command —
-    # the gate is blocking, not advisory.
-    _repo, _, _calls = prepare_verify(tmp_path, monkeypatch, dep_lint_rc=1)
+    # A dep-lint that did not run marks FAIL lint and names the lint
+    # class — the gate is blocking, not advisory.
+    _repo, _, _calls = prepare_verify(tmp_path, monkeypatch, dep_lint_ran=False)
     rc = mm.main(["verify"])
     assert rc == 1
     out = capsys.readouterr().out
