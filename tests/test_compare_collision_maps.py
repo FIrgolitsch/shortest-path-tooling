@@ -1,33 +1,27 @@
 """Tests for ``scripts/compare_collision_maps.py``.
 
-The script is loaded via importlib because ``scripts/`` has no
-``__init__.py``.
+The script is imported by name because pytest puts ``scripts/`` on the import path.
 """
 
-import importlib.util
 import io
 import sys
 import zipfile
-from pathlib import Path
+from typing import TYPE_CHECKING
 
-ROOT = Path(__file__).resolve().parent.parent
-SCRIPTS = ROOT / "scripts"
+import collision_zip
+import compare_collision_maps as ccm
 
-sys.path.insert(0, str(SCRIPTS))
-import collision_zip  # noqa: E402
+if TYPE_CHECKING:
+    from pathlib import Path
 
-spec = importlib.util.spec_from_file_location(
-    "compare_collision_maps", SCRIPTS / "compare_collision_maps.py"
-)
-ccm = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(ccm)
+    import pytest
 
 BITS_PER_PLANE = (
     collision_zip.REGION_SIZE * collision_zip.REGION_SIZE * collision_zip.FLAG_COUNT
 )  # 16384 bits = 2048 bytes
 
 
-def _zip_bytes(regions):
+def _zip_bytes(regions: dict[str, bytes]) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
         for name, data in regions.items():
@@ -35,13 +29,13 @@ def _zip_bytes(regions):
     return buf.getvalue()
 
 
-def _map(tmp_path, name, regions):
+def _map(tmp_path: Path, name: str, regions: dict[str, bytes]) -> collision_zip.CollisionMap:
     path = tmp_path / name
     path.write_bytes(_zip_bytes(regions))
     return collision_zip.CollisionMap(path)
 
 
-def test_planes_counts_partial_top_plane():
+def test_planes_counts_partial_top_plane() -> None:
     # BitSet.toByteArray() trims trailing zero bytes: a region whose
     # highest set bit lands on plane 1 serializes to 1025 bytes, one
     # byte past a plane boundary.  Ceiling semantics — matching
@@ -54,7 +48,7 @@ def test_planes_counts_partial_top_plane():
     assert collision_zip.plane_count(b"") == 0
 
 
-def test_compare_region_detects_partial_top_plane_diff(tmp_path):
+def test_compare_region_detects_partial_top_plane_diff(tmp_path: Path) -> None:
     # Old map has exactly one plane; new map sets the first flag bit of
     # plane 1 (tile (0,0) plane 1, N edge).  Floor-divided plane counts
     # would report no change.
@@ -68,7 +62,7 @@ def test_compare_region_detects_partial_top_plane_diff(tmp_path):
     assert stats["opened_to_blocked"] == 0
 
 
-def test_compare_region_top_plane_regression(tmp_path):
+def test_compare_region_top_plane_regression(tmp_path: Path) -> None:
     # The reverse direction: a set bit on the partial top plane of the
     # old map that is gone in the new map must count as opened->blocked.
     old = bytearray(BITS_PER_PLANE // 8 + 1)
@@ -80,7 +74,7 @@ def test_compare_region_top_plane_regression(tmp_path):
     assert stats["opened_to_blocked"] == 1
 
 
-def test_main_reports_top_plane_change(tmp_path, capsys):
+def test_main_reports_top_plane_change(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     old_zip = tmp_path / "old.zip"
     new_zip = tmp_path / "new.zip"
     old = bytes(BITS_PER_PLANE // 8)
@@ -99,5 +93,5 @@ def test_main_reports_top_plane_change(tmp_path, capsys):
     assert "blocked_to_opened" in out
     # The single flipped edge must appear in the totals, not be dropped
     # with the partial plane.
-    totals_line = next(l for l in out.splitlines() if "blocked_to_opened" in l)
+    totals_line = next(line for line in out.splitlines() if "blocked_to_opened" in line)
     assert totals_line.rstrip().endswith("1")

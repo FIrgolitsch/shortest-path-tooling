@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Compare two sets of dashboard report.json files and emit per-route
-user-experience metrics.
+"""Compare two sets of dashboard report.json files per route.
+
+Emits per-route user-experience metrics.
 
 Plugin use case: a user clicks a destination and waits for the path. They
 plan paths infrequently, not in batches. The metric that matters is
@@ -26,12 +27,25 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import statistics
 import sys
 from pathlib import Path
+from typing import Any
+
+Run = dict[str, Any]
+Row = tuple[str, float, float, float, bool, bool]
+
+NS_PER_MS = 1_000_000.0
+WHOLE_MS_FROM = 100  # latencies at or above this print without decimals
+ONE_DECIMAL_MS_FROM = 10  # latencies at or above this print with one decimal
+REGRESSION_PCT = 5  # per-route change that counts as a regression or improvement
+TOP_LISTED = 5
+TOP_UNREACHABLE_LISTED = 10
 
 
-def load_runs(report_path: Path) -> list[dict]:
+def load_runs(report_path: Path) -> list[Run]:
+    """Return the runs of a report.json, or an empty list when it is missing or corrupt."""
     if not report_path.is_file():
         return []
     try:
@@ -40,19 +54,18 @@ def load_runs(report_path: Path) -> list[dict]:
         # A corrupt report degrades like a missing one — the comparison
         # treats the bundle as empty rather than crashing the whole run.
         return []
-    return data.get("runs", []) or []
+    runs: list[Run] = data.get("runs", []) or []
+    return runs
 
 
 def find_bundles(root: Path) -> dict[str, Path]:
+    """Map bundle name to its report.json under a dashboard root or bare directory."""
     # A dashboard output root nests its bundles under bundles/; prefer that
     # real layout when it exists, else accept a bare <bundle>/report.json dir.
     search = root / "bundles"
     if not search.is_dir():
         search = root
-    out = {}
-    for p in sorted(search.glob("*/report.json")):
-        out[p.parent.name] = p
-    return out
+    return {p.parent.name: p for p in sorted(search.glob("*/report.json"))}
 
 
 def index_titles(root: Path) -> dict[str, str]:
@@ -68,7 +81,7 @@ def index_titles(root: Path) -> dict[str, str]:
         data = json.loads(index_path.read_text())
     except json.JSONDecodeError, OSError:
         return {}
-    out = {}
+    out: dict[str, str] = {}
     for entry in data.get("bundles", []) or []:
         name = entry.get("name")
         if name:
@@ -76,23 +89,26 @@ def index_titles(root: Path) -> dict[str, str]:
     return out
 
 
-def index_by_name(runs: list[dict]) -> dict[str, dict]:
-    out = {}
+def index_by_name(runs: list[Run]) -> dict[str, Run]:
+    """Index runs by their name (missing names index as the empty string)."""
+    out: dict[str, Run] = {}
     for r in runs:
         name = r.get("name") or ""
         out[name] = r
     return out
 
 
-def elapsed_ms(run: dict) -> float:
+def elapsed_ms(run: Run) -> float:
+    """Return a run's elapsed time in milliseconds, NaN when it has none."""
     stats = run.get("stats") or {}
     ns = stats.get("elapsedNanos")
     if ns is None:
         return float("nan")
-    return ns / 1_000_000.0
+    return float(ns / NS_PER_MS)
 
 
 def pct(p: float, xs: list[float]) -> float:
+    """Return the p-quantile of xs by linear interpolation, NaN when xs is empty."""
     if not xs:
         return float("nan")
     xs = sorted(xs)
@@ -106,30 +122,36 @@ def pct(p: float, xs: list[float]) -> float:
 
 
 def fmt_ms(x: float) -> str:
-    if x != x:  # NaN
+    """Format a latency in milliseconds with precision that shrinks as it grows."""
+    if math.isnan(x):
         return "—"
-    if x >= 100:
+    if x >= WHOLE_MS_FROM:
         return f"{x:.0f}"
-    if x >= 10:
+    if x >= ONE_DECIMAL_MS_FROM:
         return f"{x:.1f}"
     return f"{x:.2f}"
 
 
 def fmt_pct(x: float) -> str:
-    if x != x:
+    """Format a signed percentage change."""
+    if math.isnan(x):
         return "—"
     sign = "+" if x >= 0 else ""
     return f"{sign}{x:.1f}%"
 
 
 def per_route_deltas(
-    baseline_runs: list[dict], candidate_runs: list[dict]
-) -> tuple[list[tuple[str, float, float, float, bool, bool]], list[str]]:
-    """Returns rows of (name, baseline_ms, candidate_ms, pct_change, baseline_reached, candidate_reached) and warnings."""
+    baseline_runs: list[Run], candidate_runs: list[Run]
+) -> tuple[list[Row], list[str]]:
+    """Return rows and warnings for the runs of two sides.
+
+    Each row is (name, baseline_ms, candidate_ms, pct_change, baseline_reached,
+    candidate_reached).
+    """
     b = index_by_name(baseline_runs)
     c = index_by_name(candidate_runs)
-    warnings = []
-    rows = []
+    warnings: list[str] = []
+    rows: list[Row] = []
     for name in b:
         if name not in c:
             warnings.append(f"scenario in baseline but not candidate: {name}")
@@ -162,24 +184,20 @@ def per_route_deltas(
         cp = cr.get("pathLength") or len(cr.get("path") or [])
         if b_reached and c_reached and bp != cp:
             warnings.append(f"path length mismatch: {name} baseline={bp} candidate={cp}")
-        if bms > 0:
-            pct_change = (cms - bms) / bms * 100.0
-        else:
-            pct_change = float("nan")
+        pct_change = (cms - bms) / bms * 100.0 if bms > 0 else float("nan")
         rows.append((name, bms, cms, pct_change, b_reached, c_reached))
-    for name in c:
-        if name not in b:
-            warnings.append(f"scenario in candidate but not baseline: {name}")
+    warnings.extend(
+        f"scenario in candidate but not baseline: {name}" for name in c if name not in b
+    )
     return rows, warnings
 
 
-def summarise(
-    rows: list[tuple[str, float, float, float, bool, bool]], reachable: bool
-) -> dict[str, float]:
+def summarise(rows: list[Row], *, reachable: bool) -> dict[str, float]:
+    """Summarise the rows whose reachability matches on both sides."""
     sub = [r for r in rows if r[4] == reachable and r[5] == reachable]
     bms = [r[1] for r in sub]
     cms = [r[2] for r in sub]
-    pcts = [r[3] for r in sub if r[3] == r[3]]  # filter NaN
+    pcts = [r[3] for r in sub if not math.isnan(r[3])]
     return {
         "count": len(sub),
         "baseline_median_ms": pct(0.5, bms),
@@ -194,14 +212,14 @@ def summarise(
     }
 
 
-def emit_dataset(
-    name: str, rows: list[tuple[str, float, float, float, bool, bool]], lab_b: str, lab_c: str
-) -> str:
-    r_reach = summarise(rows, True)
-    r_unreach = summarise(rows, False)
-    out = []
+def emit_dataset(name: str, rows: list[Row], lab_b: str, lab_c: str) -> str:
+    """Render the markdown section for one bundle."""
+    r_reach = summarise(rows, reachable=True)
+    r_unreach = summarise(rows, reachable=False)
+    out: list[str] = []
     out.append(
-        f"### `{name}`  ({len(rows)} scenarios: {r_reach['count']} reachable, {r_unreach['count']} unreachable)"
+        f"### `{name}`  ({len(rows)} scenarios: {r_reach['count']} reachable, "
+        f"{r_unreach['count']} unreachable)"
     )
     out.append("")
     out.append("**Reachable routes (the common case):**")
@@ -209,13 +227,16 @@ def emit_dataset(
     out.append(f"| Metric | {lab_b} | {lab_c} | Delta |")
     out.append("|---|---:|---:|---:|")
     out.append(
-        f"| Median latency | {fmt_ms(r_reach['baseline_median_ms'])} ms | {fmt_ms(r_reach['candidate_median_ms'])} ms | {fmt_pct(r_reach['median_pct'])} |"
+        f"| Median latency | {fmt_ms(r_reach['baseline_median_ms'])} ms "
+        f"| {fmt_ms(r_reach['candidate_median_ms'])} ms | {fmt_pct(r_reach['median_pct'])} |"
     )
     out.append(
-        f"| p95 latency | {fmt_ms(r_reach['baseline_p95_ms'])} ms | {fmt_ms(r_reach['candidate_p95_ms'])} ms | — |"
+        f"| p95 latency | {fmt_ms(r_reach['baseline_p95_ms'])} ms "
+        f"| {fmt_ms(r_reach['candidate_p95_ms'])} ms | — |"
     )
     out.append(
-        f"| Max latency | {fmt_ms(r_reach['baseline_max_ms'])} ms | {fmt_ms(r_reach['candidate_max_ms'])} ms | — |"
+        f"| Max latency | {fmt_ms(r_reach['baseline_max_ms'])} ms "
+        f"| {fmt_ms(r_reach['candidate_max_ms'])} ms | — |"
     )
     out.append(f"| Median per-route % | — | — | {fmt_pct(r_reach['median_pct'])} |")
     out.append("")
@@ -225,10 +246,13 @@ def emit_dataset(
         out.append(f"| Metric | {lab_b} | {lab_c} | Delta |")
         out.append("|---|---:|---:|---:|")
         out.append(
-            f"| Median latency | {fmt_ms(r_unreach['baseline_median_ms'])} ms | {fmt_ms(r_unreach['candidate_median_ms'])} ms | {fmt_pct(r_unreach['median_pct'])} |"
+            f"| Median latency | {fmt_ms(r_unreach['baseline_median_ms'])} ms "
+            f"| {fmt_ms(r_unreach['candidate_median_ms'])} ms "
+            f"| {fmt_pct(r_unreach['median_pct'])} |"
         )
         out.append(
-            f"| Max latency | {fmt_ms(r_unreach['baseline_max_ms'])} ms | {fmt_ms(r_unreach['candidate_max_ms'])} ms | — |"
+            f"| Max latency | {fmt_ms(r_unreach['baseline_max_ms'])} ms "
+            f"| {fmt_ms(r_unreach['candidate_max_ms'])} ms | — |"
         )
         out.append("")
         # Per-route unreachable list
@@ -236,35 +260,40 @@ def emit_dataset(
         unreach.sort(key=lambda r: -r[1])
         out.append("| Scenario | " + lab_b + " | " + lab_c + " | Delta |")
         out.append("|---|---:|---:|---:|")
-        for name_, b_, c_, p_, _, _ in unreach[:10]:
+        for name_, b_, c_, p_, _, _ in unreach[:TOP_UNREACHABLE_LISTED]:
             out.append(f"| {name_} | {fmt_ms(b_)} ms | {fmt_ms(c_)} ms | {fmt_pct(p_)} |")
         out.append("")
     # Worst regressions reachable
-    regressions = [r for r in rows if r[4] and r[5] and r[3] == r[3] and r[3] > 5]
+    regressions = [
+        r for r in rows if r[4] and r[5] and not math.isnan(r[3]) and r[3] > REGRESSION_PCT
+    ]
     regressions.sort(key=lambda r: -r[3])
-    if regressions[:5]:
+    if regressions[:TOP_LISTED]:
         out.append("**Top reachable-route regressions (>+5%):**")
         out.append("")
         out.append("| Scenario | " + lab_b + " | " + lab_c + " | Delta |")
         out.append("|---|---:|---:|---:|")
-        for name_, b_, c_, p_, _, _ in regressions[:5]:
+        for name_, b_, c_, p_, _, _ in regressions[:TOP_LISTED]:
             out.append(f"| {name_} | {fmt_ms(b_)} ms | {fmt_ms(c_)} ms | {fmt_pct(p_)} |")
         out.append("")
     # Top improvements reachable
-    improves = [r for r in rows if r[4] and r[5] and r[3] == r[3] and r[3] < -5]
+    improves = [
+        r for r in rows if r[4] and r[5] and not math.isnan(r[3]) and r[3] < -REGRESSION_PCT
+    ]
     improves.sort(key=lambda r: r[3])
-    if improves[:5]:
+    if improves[:TOP_LISTED]:
         out.append("**Top reachable-route improvements (<-5%):**")
         out.append("")
         out.append("| Scenario | " + lab_b + " | " + lab_c + " | Delta |")
         out.append("|---|---:|---:|---:|")
-        for name_, b_, c_, p_, _, _ in improves[:5]:
+        for name_, b_, c_, p_, _, _ in improves[:TOP_LISTED]:
             out.append(f"| {name_} | {fmt_ms(b_)} ms | {fmt_ms(c_)} ms | {fmt_pct(p_)} |")
         out.append("")
     return "\n".join(out)
 
 
 def main() -> int:
+    """Print the comparison of two dashboard output roots."""
     ap = argparse.ArgumentParser()
     ap.add_argument("baseline_dir", type=Path)
     ap.add_argument("candidate_dir", type=Path)
@@ -284,7 +313,7 @@ def main() -> int:
         )
         return 1
 
-    all_rows = []
+    all_rows: list[Row] = []
     print(f"# Per-route UX comparison: {args.label_baseline} vs {args.label_candidate}\n")
     for name in common:
         # Prefer the candidate's index title so the freshest registry labels
@@ -300,13 +329,24 @@ def main() -> int:
 
     print("### Combined across all bundles")
     print()
-    r_reach = summarise(all_rows, True)
-    r_unreach = summarise(all_rows, False)
+    r_reach = summarise(all_rows, reachable=True)
+    r_unreach = summarise(all_rows, reachable=False)
     print(
-        f"- Reachable routes: {r_reach['count']} total — median latency {fmt_ms(r_reach['baseline_median_ms'])} ms → {fmt_ms(r_reach['candidate_median_ms'])} ms ({fmt_pct(r_reach['median_pct'])} per route median); p95 {fmt_ms(r_reach['baseline_p95_ms'])} ms → {fmt_ms(r_reach['candidate_p95_ms'])} ms; max {fmt_ms(r_reach['baseline_max_ms'])} ms → {fmt_ms(r_reach['candidate_max_ms'])} ms."
+        f"- Reachable routes: {r_reach['count']} total — median latency "
+        f"{fmt_ms(r_reach['baseline_median_ms'])} ms → "
+        f"{fmt_ms(r_reach['candidate_median_ms'])} ms "
+        f"({fmt_pct(r_reach['median_pct'])} per route median); "
+        f"p95 {fmt_ms(r_reach['baseline_p95_ms'])} ms → "
+        f"{fmt_ms(r_reach['candidate_p95_ms'])} ms; "
+        f"max {fmt_ms(r_reach['baseline_max_ms'])} ms → "
+        f"{fmt_ms(r_reach['candidate_max_ms'])} ms."
     )
     print(
-        f"- Unreachable routes: {r_unreach['count']} total — median latency {fmt_ms(r_unreach['baseline_median_ms'])} ms → {fmt_ms(r_unreach['candidate_median_ms'])} ms; max {fmt_ms(r_unreach['baseline_max_ms'])} ms → {fmt_ms(r_unreach['candidate_max_ms'])} ms."
+        f"- Unreachable routes: {r_unreach['count']} total — median latency "
+        f"{fmt_ms(r_unreach['baseline_median_ms'])} ms → "
+        f"{fmt_ms(r_unreach['candidate_median_ms'])} ms; "
+        f"max {fmt_ms(r_unreach['baseline_max_ms'])} ms → "
+        f"{fmt_ms(r_unreach['candidate_max_ms'])} ms."
     )
     return 0
 

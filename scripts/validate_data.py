@@ -29,18 +29,20 @@ import subprocess
 import sys
 import zipfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-HERE = Path(__file__).resolve().parent
-# Sibling helpers are plain scripts, not a package; the insert keeps
-# the imports working under importlib-spec test loads.
-sys.path.insert(0, str(HERE))
-from collision_zip import FLAG_COUNT, REGION_SIZE, CollisionMap  # noqa: E402
-from verify_seasonal_regions import (  # noqa: E402
+from collision_zip import FLAG_COUNT, REGION_SIZE, CollisionMap
+from verify_seasonal_regions import (
     classify_chunk,
     classify_tile,
     load_bboxes,
 )
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
+TsvRows = list[tuple[int, list[str]]]
+HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 PLUGIN = REPO / "shortest-path"
 RESOURCES = "src/main/resources"
@@ -56,6 +58,10 @@ BBOX_EXCEPTIONS = REPO / "src" / "test" / "resources" / "seasonal_bbox_exception
 COLLISION_ZIP = PLUGIN / RESOURCES / "collision-map.zip"
 
 GIT_TIMEOUT_SECONDS = 120
+MAX_PLANES = 4  # a region blob decodes to 1 to MAX_PLANES planes of bits
+MIN_ANCHOR_TOKENS = 2  # <menuOption> <menuTarget...> <objectID>
+REGION_ROW_FIELDS = 2  # region id, region name
+ANCHOR_EXCEPTION_FIELDS = 3  # tsv relpath, cell text, reason
 COORD_RE = re.compile(r"^\d+ \d+ \d+$")
 REGION_NAME_RE = re.compile(r"^\d+_\d+$")
 BITS_PER_PLANE = REGION_SIZE * REGION_SIZE * FLAG_COUNT
@@ -153,19 +159,19 @@ _GIT_HOOK_ENV_VARS = frozenset(
 )
 
 
-def _git_env():
+def _git_env() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if k not in _GIT_HOOK_ENV_VARS}
 
 
-def _git_ls_files(*pathspecs):
-    """Tracked submodule files matching the given pathspecs.
+def _git_ls_files(*pathspecs: str) -> list[str]:
+    """Return the tracked submodule files matching the given pathspecs.
 
     The leaf's own subprocess seam — monkeypatched in tests.  Only
     tracked paths come back; an untracked or gitignored scratch TSV can
     never enter a check.  The paths are read from the working tree, so
     uncommitted edits to a tracked file are seen.
     """
-    proc = subprocess.run(
+    proc = subprocess.run(  # noqa: PLW1510 - the return code is checked below
         ["git", "-C", str(PLUGIN), "ls-files", *pathspecs],
         cwd=REPO,
         capture_output=True,
@@ -181,7 +187,7 @@ def _git_ls_files(*pathspecs):
     return [line for line in proc.stdout.splitlines() if line.strip()]
 
 
-def _parse_tsv(path):
+def _parse_tsv(path: Path) -> tuple[list[str] | None, int, TsvRows]:
     """Parse a plugin TSV into (headers, header_lineno, rows).
 
     The first non-blank line is the header — ``#``-prefixed by
@@ -193,9 +199,9 @@ def _parse_tsv(path):
     but the checks below only index the columns they assert on, so
     the difference is immaterial here.
     """
-    headers = None
+    headers: list[str] | None = None
     header_lineno = 0
-    rows = []
+    rows: TsvRows = []
     for lineno, line in enumerate(path.read_text().splitlines(), 1):
         if not line.strip():
             continue
@@ -209,8 +215,8 @@ def _parse_tsv(path):
     return headers, header_lineno, rows
 
 
-def check_tsv_structure():
-    """Format lint over committed transports/ + destinations/ TSVs.
+def check_tsv_structure() -> list[str]:
+    """Run the format lint over committed transports/ + destinations/ TSVs.
 
     Asserts per file: header cells drawn from the canonical
     TransportRecord.Fields set (transports) or the documented
@@ -243,9 +249,11 @@ def check_tsv_structure():
         else:
             canonical = None
         if canonical is not None:
-            for cell in headers:
-                if cell not in canonical:
-                    findings.append(f"{rel}:{hln}: unknown header cell {cell!r}")
+            findings.extend(
+                f"{rel}:{hln}: unknown header cell {cell!r}"
+                for cell in headers
+                if cell not in canonical
+            )
         if "Destination" not in headers:
             findings.append(f"{rel}:{hln}: missing Destination column")
             continue
@@ -304,15 +312,15 @@ def check_tsv_structure():
                 if not cell or (rel, cell) in anchor_exceptions:
                     continue
                 tokens = cell.split()
-                if len(tokens) < 2 or not tokens[-1].isdigit():
+                if len(tokens) < MIN_ANCHOR_TOKENS or not tokens[-1].isdigit():
                     findings.append(
                         f"{rel}:{lineno}: anchor cell {cell!r} has no trailing object id"
                     )
     return findings
 
 
-def check_collision_zip():
-    """Structural heuristics on the committed collision-map.zip.
+def check_collision_zip() -> list[str]:
+    """Apply structural heuristics to the committed collision-map.zip.
 
     Every entry name must be ``<int>_<int>`` — the plugin's loader
     ``Integer.parseInt``s both halves, so a stray entry would crash
@@ -333,7 +341,7 @@ def check_collision_zip():
                 continue
             data = z.read(name)
             planes = (len(data) * 8 + BITS_PER_PLANE - 1) // BITS_PER_PLANE
-            if not 1 <= planes <= 4:
+            if not 1 <= planes <= MAX_PLANES:
                 findings.append(
                     f"collision-map.zip:{name}: blob yields {planes} planes ({len(data)} bytes)"
                 )
@@ -344,32 +352,32 @@ def check_collision_zip():
     return findings
 
 
-def _concrete(cell):
+def _concrete(cell: str) -> bool:
     return COORD_RE.match(cell) is not None
 
 
-def _walkable_neighbour(cmap, x, y, z):
+def _walkable_neighbour(cmap: CollisionMap, x: int, y: int, z: int) -> bool:
     return any(cmap.walkable(x + dx, y + dy, z) for dx, dy in ((0, 1), (0, -1), (1, 0), (-1, 0)))
 
 
-def _load_collision_map():
-    """CollisionMap for the committed zip, or a finding naming why not.
+def _load_collision_map() -> tuple[CollisionMap | None, list[str]]:
+    """Return the CollisionMap for the committed zip, or a finding naming why not.
 
     Returns ``(cmap, findings)`` — exactly one element is meaningful:
-    a usable reader, or a fail-closed diagnostic in the same
-    ``file:line`` style as the other checks.  A missing or corrupt zip
+    a usable reader with no findings, or no reader and a fail-closed
+    diagnostic in the same ``file:line`` style as the other checks.  A missing or corrupt zip
     must degrade to a finding, not a traceback mid-check.
     """
     if not COLLISION_ZIP.exists():
         return None, [f"{COLLISION_ZIP}: collision-map.zip missing"]
     try:
-        return CollisionMap(COLLISION_ZIP), None
+        return CollisionMap(COLLISION_ZIP), []
     except (OSError, zipfile.BadZipFile) as exc:
         return None, [f"{COLLISION_ZIP}: unreadable collision-map.zip ({exc})"]
 
 
-def check_walkability():
-    """Transport endpoints must be live in the plugin's pathing model.
+def check_walkability() -> list[str]:
+    """Check that transport endpoints must be live in the plugin's pathing model.
 
     The plugin does not require an endpoint tile to be walkable —
     transport origins are frequently the object tile itself and the
@@ -394,9 +402,9 @@ def check_walkability():
         return load_findings
     exceptions = _load_exceptions(WALKABILITY_EXCEPTIONS)
     rels = _git_ls_files(f"{RESOURCES}/transports")
-    origins = set()
-    destinations = set()
-    parsed = []  # (rel, lineno, headers, fields)
+    origins: set[tuple[int, ...]] = set()
+    destinations: set[tuple[int, ...]] = set()
+    parsed: list[tuple[str, int, list[str], list[str]]] = []  # (rel, lineno, headers, fields)
     for rel in sorted(r for r in rels if r.endswith(".tsv")):
         headers, _, rows = _parse_tsv(PLUGIN / rel)
         if headers is None:
@@ -441,8 +449,8 @@ def check_walkability():
     return findings
 
 
-def check_bbox():
-    """Seasonal transport endpoints must classify to a league region.
+def check_bbox() -> list[str]:
+    """Check that seasonal transport endpoints must classify to a league region.
 
     LeagueRegionChecker packs a tile to its chunk region id and
     defaults unmapped chunks to NEUTRAL — which is always unlocked, so
@@ -482,8 +490,8 @@ def check_bbox():
     return findings
 
 
-def check_regions():
-    """Generated leagues/regions.tsv must agree with zip + bboxes.
+def check_regions() -> list[str]:
+    """Check that the generated leagues/regions.tsv agrees with the zip and bboxes.
 
     LeagueRegionChecker resolves a region id to NEUTRAL when it is
     absent from the generated file — so a zip surface region that the
@@ -494,7 +502,7 @@ def check_regions():
     """
     bboxes = load_bboxes(BBOX_TSV)
     findings = []
-    generated = {}
+    generated: dict[int, str] = {}
     rels = _git_ls_files(f"{RESOURCES}/leagues/regions.tsv")
     if not rels:
         findings.append(f"{RESOURCES}/leagues/regions.tsv: not committed")
@@ -504,7 +512,7 @@ def check_regions():
             if not s or s.startswith("#"):
                 continue
             parts = s.split("\t")
-            if len(parts) != 2:
+            if len(parts) != REGION_ROW_FIELDS:
                 findings.append(f"{rel}:{lineno}: malformed region row {s!r}")
                 continue
             try:
@@ -537,14 +545,14 @@ def check_regions():
     return findings
 
 
-def _load_exceptions(path):
-    """Curated (x, y, z) suppression set for the destinations check.
+def _load_exceptions(path: Path) -> set[tuple[int, ...]]:
+    """Return the curated (x, y, z) suppression set for the destinations check.
 
     Rows are ``X Y Z<TAB>reason``; ``#`` and blank lines are comments.
     A malformed row fails closed — a suppression that might be a typo
     must never silently apply.
     """
-    tiles = set()
+    tiles: set[tuple[int, ...]] = set()
     try:
         lines = path.read_text().splitlines()
     except OSError as exc:
@@ -560,8 +568,8 @@ def _load_exceptions(path):
     return tiles
 
 
-def _load_anchor_exceptions(path):
-    """Curated (rel, cell) suppression set for the anchor-cell lint.
+def _load_anchor_exceptions(path: Path) -> set[tuple[str, str]]:
+    """Return the curated (rel, cell) suppression set for the anchor-cell lint.
 
     Rows are ``<tsv relpath><TAB><cell text><TAB>reason``; ``#`` and
     blank lines are comments.  The key is the file plus the exact
@@ -570,7 +578,7 @@ def _load_anchor_exceptions(path):
     fails closed — a suppression that might be a typo must never
     silently apply.
     """
-    cells = set()
+    cells: set[tuple[str, str]] = set()
     try:
         lines = path.read_text().splitlines()
     except OSError as exc:
@@ -580,14 +588,14 @@ def _load_anchor_exceptions(path):
         if not s or s.startswith("#"):
             continue
         parts = s.split("\t")
-        if len(parts) != 3 or not all(p.strip() for p in parts):
+        if len(parts) != ANCHOR_EXCEPTION_FIELDS or not all(p.strip() for p in parts):
             sys.exit(f"{path}:{lineno}: malformed anchor exception row {s!r}")
         cells.add((parts[0].strip(), parts[1].strip()))
     return cells
 
 
-def check_region_override():
-    """Every `Region override` cell must be a LeagueRegion enum name.
+def check_region_override() -> list[str]:
+    """Check that every `Region override` cell is a LeagueRegion enum name.
 
     TransportBuilder resolves the cell via ``LeagueRegion.valueOf``
     and swallows ``IllegalArgumentException`` — a typo'd override
@@ -613,8 +621,8 @@ def check_region_override():
     return findings
 
 
-def check_destinations():
-    """Advisory: destination TSV targets blocked on the committed zip.
+def check_destinations() -> list[str]:
+    """Report destination TSV targets that are blocked on the committed zip (advisory).
 
     Flags every committed destinations/**/*.tsv row whose Destination
     tile has no cardinal movement flags — the drift surface for moved
@@ -653,7 +661,7 @@ def check_destinations():
 
 
 # name -> check function returning a list of finding strings.
-CHECKS = {
+CHECKS: dict[str, Callable[[], list[str]]] = {
     "tsv-structure": check_tsv_structure,
     "collision-zip": check_collision_zip,
     "walkability": check_walkability,
@@ -670,10 +678,10 @@ ADVISORY_CHECKS = frozenset({"destinations"})
 SECTION_TITLES = {"destinations": "Destination walkability"}
 
 
-def _take_plugin_option(args):
-    """`args` without `--plugin DIR` / `--plugin=DIR`, and the DIR or None."""
-    rest = []
-    plugin = None
+def _take_plugin_option(args: list[str]) -> tuple[list[str], str | None]:
+    """Return `args` without `--plugin DIR` / `--plugin=DIR`, and the DIR or None."""
+    rest: list[str] = []
+    plugin: str | None = None
     i = 0
     while i < len(args):
         arg = args[i]
@@ -692,8 +700,9 @@ def _take_plugin_option(args):
     return rest, plugin
 
 
-def main(argv=None):
-    global PLUGIN, COLLISION_ZIP
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the named checks (all by default) and return the exit status."""
+    global PLUGIN, COLLISION_ZIP  # noqa: PLW0603 - the check functions read these module paths
     args = list(sys.argv[1:] if argv is None else argv)
     args, plugin = _take_plugin_option(args)
     if plugin is not None:

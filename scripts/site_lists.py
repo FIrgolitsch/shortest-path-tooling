@@ -50,11 +50,13 @@ STAR = re.compile(
 )
 
 
-def slug(text):
+def slug(text: str) -> str:
+    """Lowercase text and join its alphanumeric runs with hyphens."""
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
 
 
-def forestry_sites(java, source):
+def forestry_sites(java: str, source: str) -> list[dict[str, object]]:
+    """Parse the Forestry call locations out of CallLocation.java."""
     return [
         {
             "id": f"forestry-{slug(constant)}",
@@ -67,7 +69,8 @@ def forestry_sites(java, source):
     ]
 
 
-def star_sites(java, source):
+def star_sites(java: str, source: str) -> list[dict[str, object]]:
+    """Parse the shooting star sites out of StarLocationDetails.java."""
     return [
         {
             "id": f"star-{slug(constant)}",
@@ -80,18 +83,20 @@ def star_sites(java, source):
     ]
 
 
-def render(sites):
+def render(sites: list[dict[str, object]]) -> str:
     """One site per line, so a refresh diffs by site."""
     return "[\n" + ",\n".join("  " + json.dumps(site) for site in sites) + "\n]\n"
 
 
-def fetch(source):
+def fetch(source: dict[str, str]) -> str:
+    """Download a pinned source file from GitHub and return its text."""
     url = f"https://raw.githubusercontent.com/{source['repo']}/{source['commit']}/{source['path']}"
     with urllib.request.urlopen(url, timeout=30) as response:
-        return response.read().decode("utf-8")
+        return str(response.read(), "utf-8")
 
 
-def main():
+def main() -> None:
+    """Regenerate both site lists."""
     OUT.mkdir(parents=True, exist_ok=True)
     for kind, parse in (("forestry", forestry_sites), ("star", star_sites)):
         source = SOURCES[kind]

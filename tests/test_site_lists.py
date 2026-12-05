@@ -27,7 +27,7 @@ public enum StarLocationDetails
 """
 
 
-def test_reads_each_forestry_call_with_or_without_a_radius():
+def test_reads_each_forestry_call_with_or_without_a_radius() -> None:
     sites = site_lists.forestry_sites(FORESTRY, "src")
     assert [s["id"] for s in sites] == [
         "forestry-arceuus",
@@ -43,7 +43,7 @@ def test_reads_each_forestry_call_with_or_without_a_radius():
     }
 
 
-def test_reads_each_star_site_with_its_region():
+def test_reads_each_star_site_with_its_region() -> None:
     sites = site_lists.star_sites(STAR, "src")
     assert [(s["id"], s["category"], s["target"]) for s in sites] == [
         ("star-rimmington-mine", "star asgarnia", [2974, 3241, 0]),
@@ -51,8 +51,10 @@ def test_reads_each_star_site_with_its_region():
     ]
 
 
-def test_writes_one_site_per_line():
+def test_writes_one_site_per_line() -> None:
     text = site_lists.render(site_lists.star_sites(STAR, "src"))
     lines = text.splitlines()
-    assert lines[0] == "[" and lines[-1] == "]" and len(lines) == 4
+    assert lines[0] == "["
+    assert lines[-1] == "]"
+    assert len(lines) == 4
     assert json.loads(text)[1]["name"] == "Myths' Guild"

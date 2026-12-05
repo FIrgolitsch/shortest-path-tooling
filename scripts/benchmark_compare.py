@@ -33,6 +33,13 @@ import json
 import statistics
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+Envelope = dict[str, Any]
+ScenarioRows = dict[tuple[Any, Any], list[dict[str, Any]]]
 
 ALLOC_PCT = 5.0
 HEAP_PCT = 5.0
@@ -43,7 +50,7 @@ SCENARIO_METRICS = ("total_ns", "graph_prepare_ns")
 TRIPWIRE_MIN_SAMPLES = 10
 
 
-def load_side(path):
+def load_side(path: Path) -> list[Envelope]:
     """One benchmark envelope, or every ``*.json`` under a directory."""
     if path.is_dir():
         files = sorted(path.glob("*.json"))
@@ -53,22 +60,24 @@ def load_side(path):
         files = [path]
     else:
         raise ValueError(f"no such file or directory: {path}")
-    out = []
+    out: list[Envelope] = []
     for f in files:
         try:
             env = json.loads(f.read_text())
         except (ValueError, OSError) as e:
             # ValueError covers JSONDecodeError and UnicodeDecodeError.
-            raise ValueError(f"cannot read benchmark JSON {f}: {e}")
+            raise ValueError(f"cannot read benchmark JSON {f}: {e}") from e
         if not isinstance(env, dict):
-            raise ValueError(f"benchmark JSON {f} is not an object (got {type(env).__name__})")
+            raise ValueError(  # noqa: TRY004 - callers catch ValueError for every bad input
+                f"benchmark JSON {f} is not an object (got {type(env).__name__})"
+            )
         out.append(env)
     return out
 
 
-def env_metric(env, *path):
+def env_metric(env: Envelope, *path: str) -> float | None:
     """Nested dict lookup; only plain numbers count as present."""
-    cur = env
+    cur: object = env
     for key in path:
         if not isinstance(cur, dict) or key not in cur:
             return None
@@ -78,12 +87,13 @@ def env_metric(env, *path):
     return cur
 
 
-def collect(envs, *path):
+def collect(envs: list[Envelope], *path: str) -> list[float]:
     """All non-negative values of an envelope metric across one side."""
     return [v for e in envs if (v := env_metric(e, *path)) is not None and v >= 0]
 
 
-def delta_pct(pre, post):
+def delta_pct(pre: float, post: float) -> float:
+    """Return the percentage change from pre to post (inf over a zero baseline)."""
     if pre <= 0:
         # No usable baseline: NaN would make every ``change > limit`` gate
         # read False, so any growth over a zero baseline is an unbounded
@@ -92,7 +102,9 @@ def delta_pct(pre, post):
     return (post - pre) / pre * 100.0
 
 
-def compare_envelope(pre_envs, post_envs, breaches, notes):
+def compare_envelope(
+    pre_envs: list[Envelope], post_envs: list[Envelope], breaches: list[str], notes: list[str]
+) -> None:
     """execution_metadata gates; one-sided presence is a breach."""
     for path, limit in (
         (("memory", "static_build_allocated_bytes"), ALLOC_PCT),
@@ -126,9 +138,9 @@ def compare_envelope(pre_envs, post_envs, breaches, notes):
             breaches.append(f"BREACH: {key} median {change:+.1f}% > +{BUILD_MEDIAN_PCT:.0f}%")
 
 
-def scenario_rows(envs):
+def scenario_rows(envs: list[Envelope]) -> ScenarioRows:
     """(suite, scenario) -> observation rows, pooled across envelopes."""
-    rows = {}
+    rows: ScenarioRows = {}
     for env in envs:
         for obs in env.get("observations") or []:
             if not isinstance(obs, dict):
@@ -138,7 +150,7 @@ def scenario_rows(envs):
     return rows
 
 
-def _samples(rows, metric):
+def _samples(rows: list[dict[str, Any]], metric: str) -> list[float]:
     return [
         o[metric]
         for o in rows
@@ -146,16 +158,22 @@ def _samples(rows, metric):
     ]
 
 
-def compare_scenarios(pre_rows, post_rows, breaches, warnings):
+def compare_scenarios(
+    pre_rows: ScenarioRows, post_rows: ScenarioRows, breaches: list[str], warnings: list[str]
+) -> list[tuple[Any, Any]]:
     """Per-scenario metric-median tripwires over the common key set."""
     # Keys may mix None with strings; compare their string forms.
     common = sorted(set(pre_rows) & set(post_rows), key=lambda k: tuple(map(str, k)))
-    for key in pre_rows:
-        if key not in post_rows:
-            breaches.append(f"BREACH: scenario only in pre: {key[0]}/{key[1]}")
-    for key in post_rows:
-        if key not in pre_rows:
-            warnings.append(f"WARN: scenario only in post: {key[0]}/{key[1]}")
+    breaches.extend(
+        f"BREACH: scenario only in pre: {key[0]}/{key[1]}"
+        for key in pre_rows
+        if key not in post_rows
+    )
+    warnings.extend(
+        f"WARN: scenario only in post: {key[0]}/{key[1]}"
+        for key in post_rows
+        if key not in pre_rows
+    )
     for metric in SCENARIO_METRICS:
         pre_n = sum(1 for k in common if _samples(pre_rows[k], metric))
         post_n = sum(1 for k in common if _samples(post_rows[k], metric))
@@ -188,8 +206,9 @@ def compare_scenarios(pre_rows, post_rows, breaches, warnings):
     return common
 
 
-def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+def main(argv: Sequence[str] | None = None) -> int:
+    """Compare two result sets and return the process exit code."""
+    ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("pre", type=Path, help="baseline result JSON or directory of them")
     ap.add_argument("post", type=Path, help="candidate result JSON or directory of them")
     args = ap.parse_args(argv)
@@ -200,7 +219,9 @@ def main(argv=None):
         print(f"error: {e}", file=sys.stderr)
         return 1
 
-    breaches, warnings, notes = [], [], []
+    breaches: list[str] = []
+    warnings: list[str] = []
+    notes: list[str] = []
     compare_envelope(pre_envs, post_envs, breaches, notes)
     common = compare_scenarios(
         scenario_rows(pre_envs), scenario_rows(post_envs), breaches, warnings

@@ -4,61 +4,52 @@ Uses fixture rows shaped like real transports.tsv lines to pin down the
 classifier's precedence rules and row coverage behaviour.
 """
 
-import importlib.util
-import sys
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-SCRIPT = REPO_ROOT / "scripts" / "classify_transport_durations.py"
+from classify_transport_durations import classify, iter_data_rows, parse_object
 
-spec = importlib.util.spec_from_file_location("classify_transport_durations", SCRIPT)
-mod = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = mod
-spec.loader.exec_module(mod)
-
-parse_object = mod.parse_object
-classify = mod.classify
-iter_data_rows = mod.iter_data_rows
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
-def classify_obj(obj_field: str):
+def classify_obj(obj_field: str) -> tuple[str, str]:
     """Classify a raw 'menuOption menuTarget objectID' cell."""
     option, target, object_id = parse_object(obj_field)
     return classify(option, target, object_id)
 
 
 class TestParseObject:
-    def test_standard_three_part(self):
+    def test_standard_three_part(self) -> None:
         assert parse_object("Open Door 9398") == ("open", "door", "9398")
 
-    def test_multiword_target(self):
+    def test_multiword_target(self) -> None:
         assert parse_object("Enter Cave entrance 1234") == (
             "enter",
             "cave entrance",
             "1234",
         )
 
-    def test_missing_object_id(self):
+    def test_missing_object_id(self) -> None:
         assert parse_object("Open Odd-looking wall") == (
             "open",
             "odd-looking wall",
             "",
         )
 
-    def test_blank(self):
+    def test_blank(self) -> None:
         assert parse_object("") == ("", "", "")
         assert parse_object("   ") == ("", "", "")
 
-    def test_case_normalised(self):
+    def test_case_normalised(self) -> None:
         assert parse_object("Climb-UP Ladder 5") == ("climb-up", "ladder", "5")
 
 
 # Every former case is a named row: the id is the old test name, and each row
 # lists the raw `menuOption menuTarget objectID` cells it classifies together
 # with the class each must get.
-def _all(cls, *objs):
+def _all(cls: str, *objs: str) -> list[tuple[str, str]]:
     return [(obj, cls) for obj in objs]
 
 
@@ -328,13 +319,13 @@ CLASSIFY_CASES = [
 
 
 @pytest.mark.parametrize("pairs", CLASSIFY_CASES)
-def test_classify_class(pairs):
+def test_classify_class(pairs: list[tuple[str, str]]) -> None:
     for obj, expected in pairs:
         assert classify_obj(obj)[0] == expected, obj
 
 
 class TestRuleNames:
-    def test_rule_names_documented(self):
+    def test_rule_names_documented(self) -> None:
         # Every classification carries a stable rule tag for auditability.
         valid = {
             "ladder:target",
@@ -375,7 +366,7 @@ class TestRuleNames:
 
 
 class TestIterDataRows:
-    def test_skips_comments_and_blanks(self, tmp_path):
+    def test_skips_comments_and_blanks(self, tmp_path: Path) -> None:
         src = tmp_path / "t.tsv"
         src.write_text(
             "# header\n"
@@ -389,12 +380,12 @@ class TestIterDataRows:
         assert rows[0][0] == 3  # 1-based source line number
         assert rows[1][0] == 5
 
-    def test_fields_preserved(self, tmp_path):
+    def test_fields_preserved(self, tmp_path: Path) -> None:
         src = tmp_path / "t.tsv"
         line = "1 2 0\t3 4 0\tOpen Door 1\tA\tB\tC\tD\tE\t1\tF\tG\n"
         src.write_text(line)
         rows = list(iter_data_rows(src))
-        lineno, fields = rows[0]
+        _lineno, fields = rows[0]
         assert fields[0] == "1 2 0"
         assert fields[2] == "Open Door 1"
         assert fields[8] == "1"

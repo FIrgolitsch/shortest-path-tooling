@@ -40,8 +40,12 @@ import argparse
 import subprocess
 import sys
 
+SHA_LENGTH = 40
+BLAME_HEADER_WITH_COUNT = 4  # <sha> <orig> <final> <count>
 
-def git(repo, *args):
+
+def git(repo: str, *args: str) -> str:
+    """Run git in a repository and return its stdout."""
     try:
         return subprocess.run(
             ["git", "-C", repo, *args], check=True, capture_output=True, text=True
@@ -53,7 +57,7 @@ def git(repo, *args):
         ) from e
 
 
-def parse_show_u0(diff_text):
+def parse_show_u0(diff_text: str) -> list[tuple[str, list[tuple[int, int]]]]:
     """Parse `git show -U0` output into (path, [(start, end), ...]) rows.
 
     Files are taken from `diff --git a/<path>` headers (the parent-side
@@ -62,19 +66,19 @@ def parse_show_u0(diff_text):
     numbers; runs separated by '+' or context lines stay separate rows.
     Files with no removed lines are dropped.
     """
-    files = []
-    cur_path = None
-    cur_ranges = None
-    run_start = None
-    prev_line = None
-    old_lineno = None
+    files: list[tuple[str, list[tuple[int, int]]]] = []
+    cur_path: str | None = None
+    cur_ranges: list[tuple[int, int]] = []
+    run_start: int | None = None
+    prev_line = 0
+    old_lineno: int | None = None
 
-    def close_run():
+    def close_run() -> None:
         nonlocal run_start, prev_line
         if run_start is not None:
             cur_ranges.append((run_start, prev_line))
             run_start = None
-            prev_line = None
+            prev_line = 0
 
     for raw in diff_text.splitlines():
         if raw.startswith("diff --git "):
@@ -111,31 +115,32 @@ def parse_show_u0(diff_text):
     return [(p, rs) for p, rs in files if rs]
 
 
-def parse_blame_porcelain(text):
+def parse_blame_porcelain(text: str) -> dict[int, str]:
     """Return {final_lineno: sha} from `git blame --porcelain` output.
 
     Group headers ('<sha> <orig> <final> [<count>]') carry the SHA; the
     attribute lines and the tab-prefixed content lines are skipped.
     """
-    line_sha = {}
+    line_sha: dict[int, str] = {}
     for raw in text.splitlines():
         parts = raw.split(" ")
         if (
             len(parts) in (3, 4)
-            and len(parts[0]) == 40
+            and len(parts[0]) == SHA_LENGTH
             and all(c in "0123456789abcdef" for c in parts[0])
             and parts[1].isdigit()
             and parts[2].isdigit()
         ):
             final = int(parts[2])
-            count = int(parts[3]) if len(parts) == 4 else 1
+            count = int(parts[3]) if len(parts) == BLAME_HEADER_WITH_COUNT else 1
             for ln in range(final, final + count):
                 line_sha[ln] = parts[0]
     return line_sha
 
 
-def segment_index(repo, sha, tags):
-    """Index of the earliest tag in ``tags`` containing ``sha``;
+def segment_index(repo: str, sha: str, tags: list[str]) -> int:
+    """Return the index of the earliest tag in ``tags`` containing ``sha``.
+
     ``len(tags)`` when no tag contains it (the post-release lane).
     """
     containing = set(git(repo, "tag", "--contains", sha).split())
@@ -145,14 +150,17 @@ def segment_index(repo, sha, tags):
     return len(tags)
 
 
-def attribute(repo, commit, tags, post_label):
-    """Return [(path, start, end, segment_label)] for a commit's removed
-    src/main/java ranges.  A range's segment is the max over its lines'
-    segments — the post-release lane sorts newest.
+def attribute(
+    repo: str, commit: str, tags: list[str], post_label: str
+) -> list[tuple[str, int, int, str]]:
+    """Return [(path, start, end, segment_label)] for a commit's removed ranges.
+
+    The ranges are those under src/main/java.  A range's segment is the max over
+    its lines' segments — the post-release lane sorts newest.
     """
     diff = git(repo, "show", "--format=", "-U0", commit, "--", "src/main/java/**")
-    seg_cache = {}
-    rows = []
+    seg_cache: dict[str, int] = {}
+    rows: list[tuple[str, int, int, str]] = []
     for path, ranges in parse_show_u0(diff):
         line_sha = parse_blame_porcelain(
             git(repo, "blame", "--porcelain", f"{commit}^", "--", path)
@@ -169,6 +177,7 @@ def attribute(repo, commit, tags, post_label):
 
 
 def main() -> int:
+    """Print the segment attribution of a commit's removed ranges."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--commit", required=True)
     ap.add_argument("--repo", default="shortest-path")

@@ -57,14 +57,14 @@ import csv
 import sys
 from collections import deque
 from pathlib import Path
+from typing import Any
+
+from collision_zip import CollisionMap
+
+Placement = dict[str, Any]
+BankRow = tuple[int, int, int, str, str, str, str, str]
 
 HERE = Path(__file__).resolve().parent
-# The shared collision reader is a sibling module; the insert keeps the
-# import working under importlib-spec test loads where scripts/ is not
-# already on sys.path.
-sys.path.insert(0, str(HERE))
-from collision_zip import CollisionMap  # noqa: E402
-
 REPO = HERE.parent
 PLUGIN = REPO / "shortest-path"
 BANK_TSV = PLUGIN / "src/main/resources/destinations/game_features/bank.tsv"
@@ -87,6 +87,10 @@ SNAP_RADIUS = 1
 # POH, quest rooms) and are reported separately from genuine overworld
 # matches.
 INSTANCE_Y_THRESHOLD = 4800
+# bank.tsv rows are padded to this many tab-separated columns.
+BANK_COLUMNS = 6
+# A bank.tsv destination is "x y plane".
+DESTINATION_PARTS = 3
 
 # Regions that contain bank objects that must never appear in bank.tsv.
 # Tutorial Island (region 12336) is permanently inaccessible after the
@@ -108,7 +112,7 @@ EXCLUDED_REGIONS: set[int] = {12335, 12336}
 #   - Port Phasmatys     (bankers on the docks)
 #   - Lunar Isle         (bankers in the bank tent)
 #   - Pest Control lobby / Void Knights' Outpost
-#   - Canifis (chairs)
+#   - Canifis, whose bank is the chairs
 #   - Jatizso
 #   - Etceteria / Miscellania
 #   - Tree Gnome Stronghold
@@ -187,7 +191,7 @@ def _orient_stand_tile(
     cmap: CollisionMap,
     size_x: int = 1,
     size_y: int = 1,
-    all_booth_tiles: set | None = None,
+    all_booth_tiles: set[tuple[int, int, int]] | None = None,
     centroid: tuple[float, float] | None = None,
 ) -> tuple[int, int, int]:
     """Pick a walkable customer-side stand tile for a cache placement.
@@ -224,7 +228,7 @@ def _orient_stand_tile(
         cx = sum(fx for fx, _ in footprint) / len(footprint)
         cy = sum(fy for _, fy in footprint) / len(footprint)
     blocked: set[tuple[int, int, int]] = {(fx, fy, z) for fx, fy in footprint}
-    if all_booth_tiles:
+    if all_booth_tiles is not None:
         blocked |= {t for t in all_booth_tiles if t[2] == z}
 
     candidates = []
@@ -256,7 +260,7 @@ def has_existing_tile_within(
     name: str,
     existing_tiles_by_name: dict[str, list[tuple[int, int, int]]],
 ) -> bool:
-    """True if a curated tile for ``name`` is within ``SNAP_RADIUS`` on the same plane."""
+    """Return whether a curated tile for ``name`` is within ``SNAP_RADIUS`` on the same plane."""
     for ex, ey, ep in existing_tiles_by_name.get(name, []):
         if ep != z:
             continue
@@ -268,8 +272,9 @@ def has_existing_tile_within(
 # --- bank.tsv handling -----------------------------------------------------
 
 
-def load_bank_tsv():
-    rows = []
+def load_bank_tsv() -> list[BankRow]:
+    """Read bank.tsv into rows of (x, y, plane, name, skills, quests, varbits, varplayers)."""
+    rows: list[BankRow] = []
     try:
         lines = BANK_TSV.read_text().splitlines()
     except OSError as exc:
@@ -278,10 +283,10 @@ def load_bank_tsv():
         if raw.startswith("#") or not raw.strip():
             continue
         parts = raw.split("\t")
-        while len(parts) < 6:
+        while len(parts) < BANK_COLUMNS:
             parts.append("")
         dest = parts[0].split()
-        if len(dest) != 3:
+        if len(dest) != DESTINATION_PARTS:
             continue
         try:
             tile = (int(dest[0]), int(dest[1]), int(dest[2]))
@@ -300,8 +305,9 @@ def load_bank_tsv():
     return rows
 
 
-def load_placements():
-    out = []
+def load_placements() -> list[Placement]:
+    """Read the cache placement dump, skipping deposit boxes and excluded regions."""
+    out: list[Placement] = []
     try:
         f = PLACEMENTS_TSV.open()
     except OSError as exc:
@@ -333,7 +339,8 @@ def load_placements():
     return out
 
 
-def nearest_name(x: int, y: int, plane: int, bank_rows) -> tuple[str | None, int]:
+def nearest_name(x: int, y: int, plane: int, bank_rows: list[BankRow]) -> tuple[str | None, int]:
+    """Return the nearest bank name on the plane and its Chebyshev distance."""
     best: str | None = None
     best_d = 10**9
     for bx, by, bp, bn, *_ in bank_rows:
@@ -350,6 +357,7 @@ def nearest_name(x: int, y: int, plane: int, bank_rows) -> tuple[str | None, int
 
 
 def main() -> int:
+    """Rebuild bank.tsv from the placement dump and report what changed."""
     bank_rows = load_bank_tsv()
     placements = load_placements()
     cmap = CollisionMap(COLLISION_ZIP)
@@ -375,7 +383,7 @@ def main() -> int:
         new_rows[(bx, by, bp, bn)] = None
         existing_tiles_by_name.setdefault(bn, []).append((bx, by, bp))
 
-    unmatched_placements: list[dict] = []
+    unmatched_placements: list[Placement] = []
     covered_count = 0
     added_new: list[tuple[int, int, int, str]] = []
 
@@ -387,13 +395,15 @@ def main() -> int:
     # booth and picks a non-customer-side tile. See Fortis east bank,
     # whose two Bank tables would yield mismatched stand sides if each
     # were considered in isolation.
-    assigned: list[tuple[dict, str]] = []
+    assigned: list[tuple[Placement, str]] = []
     booth_tiles_by_name: dict[str, set[tuple[int, int, int]]] = {}
-    placements_by_name: dict[str, list[dict]] = {}
+    placements_by_name: dict[str, list[Placement]] = {}
     for pl in placements:
         name, d = nearest_name(pl["x"], pl["y"], pl["plane"], bank_rows)
         if name is None or d > RADIUS:
-            unmatched_placements.append({**pl, "near": f"{name}@{d}" if name else "<none>"})
+            unmatched_placements.append(
+                {**pl, "near": f"{name}@{d}" if name is not None else "<none>"}
+            )
             continue
         if pl["plane"] > 0:
             has_same_plane = any(
@@ -457,9 +467,11 @@ def main() -> int:
 
     out_lines = [
         "# Destination\tInfo\tSkills\tQuests\tVarbits\tVarPlayers",
-        "# Sailing island construction-built bank chests: varbit == 1 once the"
-        " chest is built. Object IDs 58627..58632 multi-loc transforms between"
-        " 58662 (space) and 58663 (built chest).\t\t\t\t\t",
+        (
+            "# Sailing island construction-built bank chests: varbit == 1 once the"
+            " chest is built. Object IDs 58627..58632 multi-loc transforms between"
+            " 58662 (space) and 58663 (built chest).\t\t\t\t\t"
+        ),
     ]
     for x, y, p, name in sorted_keys:
         s, q, vb, vp = name_reqs.get(name, ("", "", "", ""))
@@ -482,9 +494,9 @@ def main() -> int:
             print(f"  + ({x}, {y}, {p})  {n}")
         print()
 
-    overworld: list[dict] = []  # plane 0, y<4800: real world, probably a new/hidden bank
-    instanced: list[dict] = []  # plane 0, y>=4800: raids/minigame instances
-    upper: list[dict] = []  # plane>0: upper floor of a known bank
+    overworld: list[Placement] = []  # plane 0, y<4800: real world, probably a new/hidden bank
+    instanced: list[Placement] = []  # plane 0, y>=4800: raids/minigame instances
+    upper: list[Placement] = []  # plane>0: upper floor of a known bank
     for u in unmatched_placements:
         if u["plane"] > 0:
             upper.append(u)
@@ -506,7 +518,8 @@ def main() -> int:
         print(f"Unmatched UPPER-FLOOR placements ({len(upper)}):")
         for u in upper:
             print(
-                f"  id={u['id']:<6} {u['name']!r:<22} ({u['x']},{u['y']},{u['plane']})  near={u['near']}"
+                f"  id={u['id']:<6} {u['name']!r:<22} "
+                f"({u['x']},{u['y']},{u['plane']})  near={u['near']}"
             )
         print()
     return 0

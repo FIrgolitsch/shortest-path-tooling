@@ -1,45 +1,45 @@
 """Tests for ``scripts/measure_tokens.py``.
 
-The script importlib-loads ``measure_footprint.py`` (``mt.mf``) so every
+The script imports ``measure_footprint.py`` (``mt.mf``) so every
 git call flows through the same single ``git`` seam — tests monkeypatch
 ``mt.mf.git`` with argv-bucketing fakes, exactly like
 ``test_measure_footprint.py``.  No test touches the real submodule or the
-network.  The module is loaded via importlib because ``scripts/`` has no
-``__init__.py``.
+network.  Modules are imported by name because pytest puts ``scripts/`` on the
+import path.
 
 The whole module is skipped when ``tiktoken`` is absent — the suite must
 never hard-fail pre-install.
 """
 
 import csv
-import importlib.util
 import io
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 tiktoken = pytest.importorskip("tiktoken")
 
-ROOT = Path(__file__).resolve().parent.parent
-SCRIPT_PATH = ROOT / "scripts" / "measure_tokens.py"
+import measure_tokens as mt  # noqa: E402 - needs tiktoken, skipped above
+
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
-
-spec = importlib.util.spec_from_file_location("measure_tokens", SCRIPT_PATH)
-mt = importlib.util.module_from_spec(spec)
-sys.modules["measure_tokens"] = mt
-spec.loader.exec_module(mt)
-
 ENC = tiktoken.get_encoding("cl100k_base")
 
 
-def make_fake_git(listing, blobs, calls=None):
-    """argv-bucketing fake for ``mt.mf.git`` — ``ls-tree`` answers the
-    canned listing, ``show <ref>:<path>`` answers the blob map, anything
-    else fails loudly.
+def make_fake_git(
+    listing: str, blobs: dict[str, str], calls: list[list[str]] | None = None
+) -> Callable[..., str]:
+    """Return an argv-bucketing fake for ``mt.mf.git``.
+
+    ``ls-tree`` answers the canned listing, ``show <ref>:<path>`` answers the
+    blob map, anything else fails loudly.
     """
 
-    def fake_git(repo, *args):
+    def fake_git(repo: str, *args: str) -> str:
         if calls is not None:
             calls.append([repo, *args])
         if args and args[0] == "ls-tree":
@@ -52,14 +52,19 @@ def make_fake_git(listing, blobs, calls=None):
     return fake_git
 
 
-def make_fake_git_multi(listings, blobs, calls=None):
-    """ref-keyed fake for ``mt.mf.git`` — ``ls-tree`` answers
-    ``listings[ref]``, ``show <ref>:<path>`` answers
-    ``blobs[(ref, path)]``, an unknown ref raises ``RuntimeError`` like
-    the real ``git`` seam does, anything else fails loudly.
+def make_fake_git_multi(
+    listings: dict[str, str],
+    blobs: dict[tuple[str, str], str],
+    calls: list[list[str]] | None = None,
+) -> Callable[..., str]:
+    """Return a ref-keyed fake for ``mt.mf.git``.
+
+    ``ls-tree`` answers ``listings[ref]``, ``show <ref>:<path>`` answers
+    ``blobs[(ref, path)]``, an unknown ref raises ``RuntimeError`` like the
+    real ``git`` seam does, anything else fails loudly.
     """
 
-    def fake_git(repo, *args):
+    def fake_git(repo: str, *args: str) -> str:
         if calls is not None:
             calls.append([repo, *args])
         if args and args[0] == "ls-tree":
@@ -78,14 +83,14 @@ def make_fake_git_multi(listings, blobs, calls=None):
     return fake_git
 
 
-def _stripped_tokens(enc, text):
+def _stripped_tokens(enc: tiktoken.Encoding, text: str) -> int:
     return len(enc.encode(mt.mf.strip_comments(text)))
 
 
 # ---------- measure ----------
 
 
-def test_measure_counts_tokens_on_stripped_text(monkeypatch):
+def test_measure_counts_tokens_on_stripped_text(monkeypatch: pytest.MonkeyPatch) -> None:
     listing = "src/main/java/shortestpath/A.java\n"
     blob = "int a; // gone\nint b;\n"
     blobs = {"src/main/java/shortestpath/A.java": blob}
@@ -99,7 +104,7 @@ def test_measure_counts_tokens_on_stripped_text(monkeypatch):
     assert calls[1] == ["repo", "show", "ref1:src/main/java/shortestpath/A.java"]
 
 
-def test_measure_filters_to_java_paths(monkeypatch):
+def test_measure_filters_to_java_paths(monkeypatch: pytest.MonkeyPatch) -> None:
     listing = "src/main/java/shortestpath/A.java\nsrc/main/resources/data.tsv\n"
     blobs = {"src/main/java/shortestpath/A.java": "int a;\n"}
     monkeypatch.setattr(mt.mf, "git", make_fake_git(listing, blobs))
@@ -107,7 +112,7 @@ def test_measure_filters_to_java_paths(monkeypatch):
     assert list(counts) == ["src/main/java/shortestpath/A.java"]
 
 
-def test_strip_fixture_tokens_fewer_stripped_than_raw():
+def test_strip_fixture_tokens_fewer_stripped_than_raw() -> None:
     raw = (FIXTURES / "strip_fixture.java").read_text()
     raw_tokens = len(ENC.encode(raw))
     stripped_tokens = _stripped_tokens(ENC, raw)
@@ -117,7 +122,7 @@ def test_strip_fixture_tokens_fewer_stripped_than_raw():
 # ---------- main() ----------
 
 
-def _fixture_blobs():
+def _fixture_blobs() -> tuple[str, dict[str, str], str, str]:
     blob_a = (FIXTURES / "measure_blob_a.java").read_text()
     blob_b = (FIXTURES / "measure_blob_b.java").read_text()
     listing = (FIXTURES / "measure_ls_tree.txt").read_text()
@@ -128,7 +133,9 @@ def _fixture_blobs():
     return listing, blobs, blob_a, blob_b
 
 
-def test_main_prints_total_and_writes_csv(tmp_path, monkeypatch, capsys):
+def test_main_prints_total_and_writes_csv(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     listing, blobs, blob_a, blob_b = _fixture_blobs()
     calls = []
     monkeypatch.setattr(mt.mf, "git", make_fake_git(listing, blobs, calls))
@@ -159,7 +166,9 @@ def test_main_prints_total_and_writes_csv(tmp_path, monkeypatch, capsys):
     assert [c[1] for c in calls[1:]] == ["show", "show"]
 
 
-def test_main_top_flag_limits_stdout_not_csv(tmp_path, monkeypatch, capsys):
+def test_main_top_flag_limits_stdout_not_csv(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     listing, blobs, *_ = _fixture_blobs()
     monkeypatch.setattr(mt.mf, "git", make_fake_git(listing, blobs))
     csv_path = tmp_path / "out.csv"
@@ -176,7 +185,7 @@ def test_main_top_flag_limits_stdout_not_csv(tmp_path, monkeypatch, capsys):
     assert len(rows) == 3
 
 
-def test_main_rejects_negative_top(monkeypatch):
+def test_main_rejects_negative_top(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "argv", ["measure_tokens.py", "--top", "-1"])
     with pytest.raises(SystemExit):
         mt.main()
@@ -185,7 +194,7 @@ def test_main_rejects_negative_top(monkeypatch):
 # ---------- multi-ref --ref a,b,c ----------
 
 
-def _multi_blobs():
+def _multi_blobs() -> tuple[dict[str, str], dict[tuple[str, str], str]]:
     """Two refs with observably different token totals."""
     blob_a = (FIXTURES / "measure_blob_a.java").read_text()
     blob_b = (FIXTURES / "measure_blob_b.java").read_text()
@@ -202,7 +211,10 @@ def _multi_blobs():
     return listings, blobs
 
 
-def test_main_multi_ref_tags_each_ref_block(tmp_path, monkeypatch, capsys):
+@pytest.mark.usefixtures("tmp_path")
+def test_main_multi_ref_tags_each_ref_block(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     listings, blobs = _multi_blobs()
     calls = []
     monkeypatch.setattr(mt.mf, "git", make_fake_git_multi(listings, blobs, calls))
@@ -217,7 +229,9 @@ def test_main_multi_ref_tags_each_ref_block(tmp_path, monkeypatch, capsys):
     assert all("2 files" in ln for ln in totals)
 
 
-def test_main_multi_ref_csv_carries_ref_column_in_arg_order(tmp_path, monkeypatch, capsys):
+def test_main_multi_ref_csv_carries_ref_column_in_arg_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     listings, blobs = _multi_blobs()
     calls = []
     monkeypatch.setattr(mt.mf, "git", make_fake_git_multi(listings, blobs, calls))
@@ -248,7 +262,10 @@ def test_main_multi_ref_csv_carries_ref_column_in_arg_order(tmp_path, monkeypatc
     assert rows[3][1] == path_a
 
 
-def test_main_multi_ref_reads_src_main_java_blobs_per_ref(tmp_path, monkeypatch, capsys):
+@pytest.mark.usefixtures("tmp_path")
+def test_main_multi_ref_reads_src_main_java_blobs_per_ref(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     listings, blobs = _multi_blobs()
     calls = []
     monkeypatch.setattr(mt.mf, "git", make_fake_git_multi(listings, blobs, calls))
@@ -267,7 +284,9 @@ def test_main_multi_ref_reads_src_main_java_blobs_per_ref(tmp_path, monkeypatch,
     )
 
 
-def test_main_multi_ref_bad_ref_exits_nonzero(tmp_path, monkeypatch, capsys):
+def test_main_multi_ref_bad_ref_exits_nonzero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     listings, blobs = _multi_blobs()
     monkeypatch.setattr(mt.mf, "git", make_fake_git_multi(listings, blobs))
     csv_path = tmp_path / "out.csv"
@@ -285,13 +304,15 @@ def test_main_multi_ref_bad_ref_exits_nonzero(tmp_path, monkeypatch, capsys):
 # ---------- empty measurement ----------
 
 
-def test_measure_rejects_a_ref_with_no_java_files(monkeypatch):
+def test_measure_rejects_a_ref_with_no_java_files(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(mt.mf, "git", make_fake_git("", {}))
-    with pytest.raises(RuntimeError, match="no src/main/java/.*at ref1"):
+    with pytest.raises(RuntimeError, match=r"no src/main/java/.*at ref1"):
         mt.measure("repo", "ref1", ENC)
 
 
-def test_main_empty_measurement_exits_nonzero(tmp_path, monkeypatch, capsys):
+def test_main_empty_measurement_exits_nonzero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     monkeypatch.setattr(mt.mf, "git", make_fake_git("", {}))
     csv_path = tmp_path / "out.csv"
     monkeypatch.setattr(sys, "argv", ["measure_tokens.py", "--ref", "ref1", "--csv", str(csv_path)])
@@ -308,7 +329,7 @@ def test_main_empty_measurement_exits_nonzero(tmp_path, monkeypatch, capsys):
 # ---------- special-token literals ----------
 
 
-def test_measure_counts_special_token_literal_as_text(monkeypatch):
+def test_measure_counts_special_token_literal_as_text(monkeypatch: pytest.MonkeyPatch) -> None:
     # tiktoken raises on "<|endoftext|>" unless disallowed_special=().
     listing = "src/main/java/shortestpath/A.java\n"
     blob = 'String s = "<|endoftext|>";\n'

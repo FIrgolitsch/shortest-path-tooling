@@ -1,7 +1,8 @@
 """Tests for ``scripts/validate_data.py`` and ``scripts/collision_zip.py``.
 
-The leaf is loaded via importlib because ``scripts/`` has no
-``__init__.py``.  Fixtures build mini TSV trees and collision zips
+The leaf is loaded through importlib, once per test: ``main`` rebinds the
+module-level ``PLUGIN`` and ``COLLISION_ZIP``, so every test needs its own
+copy.  Fixtures build mini TSV trees and collision zips
 under ``tmp_path``; ``vd._git_ls_files`` (the leaf's own seam) and the
 module path constants are monkeypatched — no test touches the real
 submodule, git, or the committed zip.
@@ -9,37 +10,45 @@ submodule, git, or the committed zip.
 
 import importlib.util
 import re
-import sys
 import zipfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
-ROOT = Path(__file__).resolve().parent.parent
-SCRIPTS = ROOT / "scripts"
-sys.path.insert(0, str(SCRIPTS))
+import collision_zip
+import rebuild_bank_tsv
 
-import collision_zip  # noqa: E402
-import rebuild_bank_tsv  # noqa: E402
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+    from types import ModuleType
+
+    from conftest import GitRepo
+
+SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 
 
-def load_vd():
+def load_vd() -> ModuleType:
     spec = importlib.util.spec_from_file_location("validate_data", SCRIPTS / "validate_data.py")
+    assert spec is not None
+    assert spec.loader is not None
     vd = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(vd)
     return vd
 
 
-def _write_tsv(root, rel, header_cells, rows):
+def _write_tsv(root: Path, rel: str, header_cells: list[str], rows: list[str]) -> str:
     path = root / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("# " + "\t".join(header_cells) + "\n" + "\n".join(rows) + "\n")
     return rel
 
 
-def _mini_zip(path, entries):
-    """Build a collision zip.  ``entries`` maps ``"rx_ry"`` to an
-    iterable of ``(lx, ly, plane, flag)`` bits to set.
+def _mini_zip(path: Path, entries: dict[str, Iterable[tuple[int, int, int, int]]]) -> Path:
+    """Build a collision zip.
+
+    ``entries`` maps ``"rx_ry"`` to an iterable of ``(lx, ly, plane, flag)``
+    bits to set.
     """
     with zipfile.ZipFile(path, "w") as z:
         for name, bits in entries.items():
@@ -55,7 +64,7 @@ def _mini_zip(path, entries):
 # ---------- collision_zip shared reader ----------
 
 
-def test_collision_zip_round_trip(tmp_path):
+def test_collision_zip_round_trip(tmp_path: Path) -> None:
     # Region (30,40): set N flag at (2,3,p0) and E flag at (5,3,p0).
     zp = _mini_zip(
         tmp_path / "collision-map.zip",
@@ -78,7 +87,7 @@ def test_collision_zip_round_trip(tmp_path):
     assert cmap.is_blocked(wx, wy, 3)
 
 
-def test_rebuild_uses_shared_reader():
+def test_rebuild_uses_shared_reader() -> None:
     assert rebuild_bank_tsv.CollisionMap is collision_zip.CollisionMap
     # The rebuild keeps no diverging copy of the reader's constants.
     for name in ("FLAG_N", "FLAG_E", "REGION_SIZE"):
@@ -89,14 +98,21 @@ def test_rebuild_uses_shared_reader():
 # ---------- collision-zip structural check ----------
 
 
-def _patch_leaf(vd, monkeypatch, plugin, *, ls_files=(), zip_path=None):
+def _patch_leaf(
+    vd: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    plugin: Path,
+    *,
+    ls_files: Sequence[str] = (),
+    zip_path: Path | None = None,
+) -> None:
     monkeypatch.setattr(vd, "PLUGIN", plugin)
-    monkeypatch.setattr(vd, "_git_ls_files", lambda *ps: list(ls_files))
+    monkeypatch.setattr(vd, "_git_ls_files", lambda *_ps: list(ls_files))
     if zip_path is not None:
         monkeypatch.setattr(vd, "COLLISION_ZIP", zip_path)
 
 
-def test_collision_zip_structure_check(tmp_path, monkeypatch):
+def test_collision_zip_structure_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     vd = load_vd()
     zp = _mini_zip(
         tmp_path / "collision-map.zip",
@@ -112,7 +128,7 @@ def test_collision_zip_structure_check(tmp_path, monkeypatch):
     )
 
 
-def test_collision_zip_structure_clean(tmp_path, monkeypatch):
+def test_collision_zip_structure_clean(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     vd = load_vd()
     zp = _mini_zip(tmp_path / "collision-map.zip", {"30_40": [(2, 3, 0, 0)]})
     _patch_leaf(vd, monkeypatch, tmp_path / "sp", zip_path=zp)
@@ -121,7 +137,7 @@ def test_collision_zip_structure_clean(tmp_path, monkeypatch):
     assert findings == []
 
 
-def test_collision_zip_structure_committed_zip_passes():
+def test_collision_zip_structure_committed_zip_passes() -> None:
     # The real committed zip is the healthy-data case: conforming
     # names, plausible count, plane counts in range.
     vd = load_vd()
@@ -129,7 +145,7 @@ def test_collision_zip_structure_committed_zip_passes():
     assert findings == []
 
 
-def test_collision_zip_bad_blob(tmp_path, monkeypatch):
+def test_collision_zip_bad_blob(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     vd = load_vd()
     zp = tmp_path / "collision-map.zip"
     with zipfile.ZipFile(zp, "w") as z:
@@ -144,7 +160,9 @@ def test_collision_zip_bad_blob(tmp_path, monkeypatch):
 # ---------- walkability check ----------
 
 
-def test_walkability_flags_blocked_endpoint(tmp_path, monkeypatch):
+def test_walkability_flags_blocked_endpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     vd = load_vd()
     plugin = tmp_path / "sp"
     rel = _write_tsv(
@@ -165,7 +183,9 @@ def test_walkability_flags_blocked_endpoint(tmp_path, monkeypatch):
     assert not any("1921 2561 0" in f or "1922 2561 0" in f for f in findings)
 
 
-def test_walkability_origin_adjacent_interaction(tmp_path, monkeypatch):
+def test_walkability_origin_adjacent_interaction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     vd = load_vd()
     plugin = tmp_path / "sp"
     # Origin (1950,2570) is flagless but sits next to walkable
@@ -183,7 +203,7 @@ def test_walkability_origin_adjacent_interaction(tmp_path, monkeypatch):
     assert vd.CHECKS["walkability"]() == []
 
 
-def test_walkability_skips_absent_region(tmp_path, monkeypatch):
+def test_walkability_skips_absent_region(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     vd = load_vd()
     plugin = tmp_path / "sp"
     rel = _write_tsv(
@@ -202,13 +222,13 @@ def test_walkability_skips_absent_region(tmp_path, monkeypatch):
 # ---------- bbox check ----------
 
 
-def _bbox_file(path, rows):
+def _bbox_file(path: Path, rows: Sequence[Sequence[object]]) -> None:
     path.write_text(
         "# curated league region bboxes\n" + "\n".join("\t".join(map(str, r)) for r in rows) + "\n"
     )
 
 
-def _seasonal_fixture(plugin, rows):
+def _seasonal_fixture(plugin: Path, rows: list[str]) -> str:
     return _write_tsv(
         plugin,
         "src/main/resources/transports/seasonal_transports.tsv",
@@ -230,7 +250,7 @@ def _seasonal_fixture(plugin, rows):
     )
 
 
-def test_bbox_flags_silent_neutral(tmp_path, monkeypatch):
+def test_bbox_flags_silent_neutral(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     vd = load_vd()
     plugin = tmp_path / "sp"
     bboxes = tmp_path / "leagues_regions.tsv"
@@ -255,7 +275,7 @@ def test_bbox_flags_silent_neutral(tmp_path, monkeypatch):
     assert not any(f.startswith(f"{rel}:4") for f in findings)
 
 
-def test_bbox_flags_neutral_origin(tmp_path, monkeypatch):
+def test_bbox_flags_neutral_origin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     vd = load_vd()
     plugin = tmp_path / "sp"
     bboxes = tmp_path / "leagues_regions.tsv"
@@ -277,14 +297,14 @@ def test_bbox_flags_neutral_origin(tmp_path, monkeypatch):
 # ---------- regions consistency check ----------
 
 
-def _regions_file(path, rows):
+def _regions_file(path: Path, rows: Sequence[tuple[int, str]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         "# regionId\tLeagueRegion\n" + "\n".join(f"{rid}\t{reg}" for rid, reg in rows) + "\n"
     )
 
 
-def test_regions_consistency(tmp_path, monkeypatch):
+def test_regions_consistency(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     vd = load_vd()
     plugin = tmp_path / "sp"
     bboxes = tmp_path / "leagues_regions.tsv"
@@ -309,7 +329,7 @@ def test_regions_consistency(tmp_path, monkeypatch):
     assert any(str(rid_neutral) in f and "MORYTANIA" in f for f in findings)
 
 
-def test_regions_consistency_clean(tmp_path, monkeypatch):
+def test_regions_consistency_clean(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     vd = load_vd()
     plugin = tmp_path / "sp"
     bboxes = tmp_path / "leagues_regions.tsv"
@@ -328,13 +348,13 @@ def test_regions_consistency_clean(tmp_path, monkeypatch):
 # ---------- destinations advisory check ----------
 
 
-def _exceptions_file(path, rows):
+def _exceptions_file(path: Path, rows: list[str]) -> None:
     path.write_text(
         "# destination walkability exceptions\n" + "\n".join(rows) + ("\n" if rows else "")
     )
 
 
-def _destination_fixture(plugin, rows):
+def _destination_fixture(plugin: Path, rows: list[str]) -> str:
     return _write_tsv(
         plugin,
         "src/main/resources/destinations/game_features/bank.tsv",
@@ -343,7 +363,9 @@ def _destination_fixture(plugin, rows):
     )
 
 
-def test_destinations_advisory_lists_blocked_tiles(tmp_path, monkeypatch):
+def test_destinations_advisory_lists_blocked_tiles(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     vd = load_vd()
     plugin = tmp_path / "sp"
     rel = _destination_fixture(
@@ -367,7 +389,7 @@ def test_destinations_advisory_lists_blocked_tiles(tmp_path, monkeypatch):
     assert not any("Open Bank" in f for f in findings)
 
 
-def test_destinations_exceptions_suppress(tmp_path, monkeypatch):
+def test_destinations_exceptions_suppress(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     vd = load_vd()
     plugin = tmp_path / "sp"
     rel = _destination_fixture(
@@ -384,7 +406,9 @@ def test_destinations_exceptions_suppress(tmp_path, monkeypatch):
     assert vd.CHECKS["destinations"]() == []
 
 
-def test_destinations_never_gates(tmp_path, monkeypatch, capsys):
+def test_destinations_never_gates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     vd = load_vd()
     plugin = tmp_path / "sp"
     rel = _destination_fixture(
@@ -407,7 +431,7 @@ def test_destinations_never_gates(tmp_path, monkeypatch, capsys):
     assert "Summary:" in out
 
 
-def test_exceptions_file_malformed_row(tmp_path, monkeypatch):
+def test_exceptions_file_malformed_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     vd = load_vd()
     plugin = tmp_path / "sp"
     rel = _destination_fixture(plugin, ["1950 2570 0\tB\t\t\t\t"])
@@ -428,7 +452,7 @@ def test_exceptions_file_malformed_row(tmp_path, monkeypatch):
 # ---------- region-override check ----------
 
 
-def _region_override_fixture(plugin, rows):
+def _region_override_fixture(plugin: Path, rows: list[str]) -> str:
     return _write_tsv(
         plugin,
         "src/main/resources/transports/seasonal_transports.tsv",
@@ -437,7 +461,7 @@ def _region_override_fixture(plugin, rows):
     )
 
 
-def test_region_override_flags_typo(tmp_path, monkeypatch):
+def test_region_override_flags_typo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     vd = load_vd()
     plugin = tmp_path / "sp"
     rel = _region_override_fixture(
@@ -457,7 +481,7 @@ def test_region_override_flags_typo(tmp_path, monkeypatch):
     assert not any(f.startswith(f"{rel}:5") for f in findings)
 
 
-def test_region_override_case_exact(tmp_path, monkeypatch):
+def test_region_override_case_exact(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     vd = load_vd()
     plugin = tmp_path / "sp"
     # The plugin resolves overrides via LeagueRegion.valueOf — exact
@@ -468,7 +492,9 @@ def test_region_override_case_exact(tmp_path, monkeypatch):
     assert any("karamja" in f for f in findings)
 
 
-def test_region_override_skips_files_without_column(tmp_path, monkeypatch):
+def test_region_override_skips_files_without_column(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     vd = load_vd()
     plugin = tmp_path / "sp"
     rel = _write_tsv(
@@ -495,12 +521,12 @@ def test_region_override_skips_files_without_column(tmp_path, monkeypatch):
         pytest.param("bbox", id="bbox"),
     ],
 )
-def test_committed_transports_pass_check(check):
+def test_committed_transports_pass_check(check: str) -> None:
     vd = load_vd()
     assert vd.CHECKS[check]() == []
 
 
-def test_region_override_registered():
+def test_region_override_registered() -> None:
     vd = load_vd()
     assert "region-override" in vd.CHECKS
 
@@ -508,7 +534,7 @@ def test_region_override_registered():
 # ---------- anchor-cell shape (tsv-structure extension) ----------
 
 
-def _anchor_fixture(plugin, cells):
+def _anchor_fixture(plugin: Path, cells: list[str]) -> str:
     rows = ["1 2 0\t3 4 0\t" + c for c in cells]
     return _write_tsv(
         plugin,
@@ -518,11 +544,11 @@ def _anchor_fixture(plugin, cells):
     )
 
 
-def _anchor_exceptions(path, rows):
+def _anchor_exceptions(path: Path, rows: list[str]) -> None:
     path.write_text("# anchor exceptions\n" + "\n".join(rows) + ("\n" if rows else ""))
 
 
-def test_tsv_structure_anchor_shape(tmp_path, monkeypatch):
+def test_tsv_structure_anchor_shape(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     vd = load_vd()
     plugin = tmp_path / "sp"
     rel = _anchor_fixture(
@@ -547,7 +573,9 @@ def test_tsv_structure_anchor_shape(tmp_path, monkeypatch):
     assert not any(f.startswith(f"{rel}:6") for f in findings)
 
 
-def test_tsv_structure_anchor_exceptions_suppress(tmp_path, monkeypatch):
+def test_tsv_structure_anchor_exceptions_suppress(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     vd = load_vd()
     plugin = tmp_path / "sp"
     rel = _anchor_fixture(
@@ -561,9 +589,11 @@ def test_tsv_structure_anchor_exceptions_suppress(tmp_path, monkeypatch):
     _anchor_exceptions(
         exc,
         [
-            "src/main/resources/transports/transports.tsv\t"
-            "Climb-up Staircase\tMarim staircase menu text has no "
-            "object id upstream"
+            (
+                "src/main/resources/transports/transports.tsv\t"
+                "Climb-up Staircase\tMarim staircase menu text has no "
+                "object id upstream"
+            )
         ],
     )
     _patch_leaf(vd, monkeypatch, plugin, ls_files=[rel])
@@ -573,7 +603,9 @@ def test_tsv_structure_anchor_exceptions_suppress(tmp_path, monkeypatch):
     assert any(f.startswith(f"{rel}:3") and "Open Door abc" in f for f in findings)
 
 
-def test_anchor_exceptions_malformed_fails_closed(tmp_path, monkeypatch):
+def test_anchor_exceptions_malformed_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     vd = load_vd()
     plugin = tmp_path / "sp"
     rel = _anchor_fixture(plugin, ["Open Door abc"])
@@ -597,7 +629,7 @@ def test_anchor_exceptions_malformed_fails_closed(tmp_path, monkeypatch):
 # ---------- curated walkability / bbox exceptions ----------
 
 
-def test_walkability_exceptions_suppress(tmp_path, monkeypatch):
+def test_walkability_exceptions_suppress(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     vd = load_vd()
     plugin = tmp_path / "sp"
     rel = _write_tsv(
@@ -620,7 +652,7 @@ def test_walkability_exceptions_suppress(tmp_path, monkeypatch):
     assert any("1949 2570 0" in f for f in findings)
 
 
-def test_bbox_exceptions_suppress(tmp_path, monkeypatch):
+def test_bbox_exceptions_suppress(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     vd = load_vd()
     plugin = tmp_path / "sp"
     bboxes = tmp_path / "leagues_regions.tsv"
@@ -642,7 +674,7 @@ def test_bbox_exceptions_suppress(tmp_path, monkeypatch):
     assert any(f.startswith(f"{rel}:3") and "101 100 0" in f for f in findings)
 
 
-def test_new_exceptions_fail_closed(tmp_path, monkeypatch):
+def test_new_exceptions_fail_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     vd = load_vd()
     plugin = tmp_path / "sp"
     rel = _write_tsv(
@@ -683,25 +715,29 @@ def test_new_exceptions_fail_closed(tmp_path, monkeypatch):
 SUMMARY_RE = re.compile(r"^Summary: (\d+) findings across (\d+) checks$")
 
 
-def _summary(out):
+def _summary(out: str) -> tuple[int, int]:
     last = [ln for ln in out.splitlines() if ln.strip()][-1]
     m = SUMMARY_RE.match(last)
     assert m, f"no Summary line in {out!r}"
     return int(m.group(1)), int(m.group(2))
 
 
-def test_plugin_flag_rebinds_plugin_and_zip(tmp_path, monkeypatch, capsys):
+def test_plugin_flag_rebinds_plugin_and_zip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     vd = load_vd()
     plugin = tmp_path / "wt"
     plugin.mkdir()
-    monkeypatch.setattr(vd, "_git_ls_files", lambda *ps: [])
+    monkeypatch.setattr(vd, "_git_ls_files", lambda *_ps: [])
     assert vd.main(["--plugin", str(plugin), "tsv-structure"]) == 0
     assert plugin.resolve() == vd.PLUGIN
     assert (plugin.resolve() / "src/main/resources" / "collision-map.zip") == vd.COLLISION_ZIP
     assert _summary(capsys.readouterr().out) == (0, 1)
 
 
-def test_plugin_flag_alone_runs_every_check(tmp_git_repo, capsys):
+def test_plugin_flag_alone_runs_every_check(
+    tmp_git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
     repo = tmp_git_repo
     repo.commit(
         "Add data",
@@ -711,12 +747,14 @@ def test_plugin_flag_alone_runs_every_check(tmp_git_repo, capsys):
     assert len(vd.CHECKS) > 0
     rc = vd.main(["--plugin", str(repo.path)])
     assert rc in (0, 1)
-    findings, checks = _summary(capsys.readouterr().out)
+    _findings, checks = _summary(capsys.readouterr().out)
     assert checks == len(vd.CHECKS)
     assert checks > 0
 
 
-def test_plugin_flag_lints_committed_files_of_given_tree(tmp_git_repo, capsys):
+def test_plugin_flag_lints_committed_files_of_given_tree(
+    tmp_git_repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
     repo = tmp_git_repo
     bad = ["Origin", "menuOption menuTarget objectID"]
     committed = _write_tsv(
@@ -733,17 +771,19 @@ def test_plugin_flag_lints_committed_files_of_given_tree(tmp_git_repo, capsys):
     assert uncommitted not in out
 
 
-def test_plugin_flag_equals_form(tmp_path, monkeypatch, capsys):
+def test_plugin_flag_equals_form(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     vd = load_vd()
     plugin = tmp_path / "wt"
     plugin.mkdir()
-    monkeypatch.setattr(vd, "_git_ls_files", lambda *ps: [])
+    monkeypatch.setattr(vd, "_git_ls_files", lambda *_ps: [])
     assert vd.main([f"--plugin={plugin}", "tsv-structure"]) == 0
     assert plugin.resolve() == vd.PLUGIN
     assert _summary(capsys.readouterr().out) == (0, 1)
 
 
-def test_plugin_flag_requires_directory(tmp_path):
+def test_plugin_flag_requires_directory(tmp_path: Path) -> None:
     vd = load_vd()
     missing = tmp_path / "nope"
     with pytest.raises(SystemExit) as e:
@@ -755,11 +795,11 @@ def test_plugin_flag_requires_directory(tmp_path):
     assert vd.PLUGIN == vd.REPO / "shortest-path"
 
 
-def test_default_plugin_unchanged_without_flag(monkeypatch):
+def test_default_plugin_unchanged_without_flag(monkeypatch: pytest.MonkeyPatch) -> None:
     vd = load_vd()
-    calls = []
+    calls: list[list[str]] = []
 
-    def fake_run(argv, **kw):
+    def fake_run(argv: list[str], **_kw: object) -> object:
         calls.append(argv)
         return type("P", (), {"returncode": 0, "stdout": "", "stderr": ""})()
 

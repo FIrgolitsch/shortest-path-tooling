@@ -15,19 +15,25 @@ against the wiki's region categorization.
 Output: a table of mismatches grouped by relic.
 """
 
-import os
 import re
 import sys
+from pathlib import Path
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BBOX_TSV = os.path.join(REPO, "src/test/resources/leagues_regions.tsv")
-TRANSPORTS = os.path.join(
-    REPO, "shortest-path/src/main/resources/transports/seasonal_transports.tsv"
-)
+BBox = tuple[str, int, int, int, int]
+Mismatch = tuple[int, str, int, int, str, str]
+
+# Kept as strings: callers compare and join them as plain paths.
+REPO = str(Path(__file__).absolute().parent.parent)
+BBOX_TSV = str(Path(REPO) / "src/test/resources/leagues_regions.tsv")
+TRANSPORTS = str(Path(REPO) / "shortest-path/src/main/resources/transports/seasonal_transports.tsv")
+
+BBOX_FIELDS = 5  # region, xMin, xMax, yMin, yMax
+MIN_TRANSPORT_FIELDS = 7  # through the display-info column
+REGION_OVERRIDE_COLUMN = 11
 
 
-def load_bboxes(path):
-    """Returns list of (region, xMin, xMax, yMin, yMax) in file order.
+def load_bboxes(path: str | Path) -> list[BBox]:
+    """Return the list of (region, xMin, xMax, yMin, yMax) in file order.
 
     Mirrors the generator grammar in
     ``LeagueRegionDumperTest.loadSourceBoxes``: rows split on any
@@ -40,9 +46,9 @@ def load_bboxes(path):
     diagnostic — a raw traceback would propagate through
     ``maintenance.py seasonal`` as an opaque failure.
     """
-    out = []
+    out: list[BBox] = []
     try:
-        f = open(path)
+        f = Path(path).open()  # noqa: SIM115 - only the open is guarded; the with below closes it
     except OSError as exc:
         sys.exit(f"cannot read {path}: {exc.strerror or exc}")
     with f:
@@ -51,7 +57,7 @@ def load_bboxes(path):
             if not s or s.startswith("#"):
                 continue
             parts = s.split()
-            if len(parts) != 5:
+            if len(parts) != BBOX_FIELDS:
                 print(
                     f"{path}:{lineno}: skipping bbox row with "
                     f"{len(parts)} fields (expected 5): {s!r}",
@@ -70,13 +76,13 @@ def load_bboxes(path):
     return out
 
 
-def classify_chunk(cx, cy, bboxes):
+def classify_chunk(cx: int, cy: int, bboxes: list[BBox]) -> str:
     """Mimic LeagueRegionDumperTest: pick bbox with greatest overlap; ties -> earliest in file."""
     chunk_x_min = cx * 64
     chunk_x_max = chunk_x_min + 63
     chunk_y_min = cy * 64
     chunk_y_max = chunk_y_min + 63
-    best = None
+    best: str | None = None
     best_area = 0
     for r, x1, x2, y1, y2 in bboxes:
         ox1 = max(chunk_x_min, x1)
@@ -92,7 +98,8 @@ def classify_chunk(cx, cy, bboxes):
     return best or "NEUTRAL"
 
 
-def classify_tile(x, y, bboxes):
+def classify_tile(x: int, y: int, bboxes: list[BBox]) -> str:
+    """Return the region of the chunk that contains a tile."""
     cx = x >> 6
     cy = y >> 6
     return classify_chunk(cx, cy, bboxes)
@@ -526,18 +533,15 @@ BRIEFCASE = {
 _CODE_KEY = re.compile(r"[A-Z]{3}")
 
 
-def expected_region(display_info, table):
-    """Longest-key-wins match over the post-colon display text.
+def expected_region(display_info: str, table: dict[str, list[str]]) -> str | None:
+    """Return the region of the longest-key match over the post-colon display text.
 
     Name keys match as case-insensitive substrings; 3-letter code keys
-    match only as whole words. Returns the region or None.
+    match only as whole words. Returns None when nothing matches.
     """
-    if ":" in display_info:
-        rest = display_info.split(":", 1)[1].strip()
-    else:
-        rest = display_info
+    rest = display_info.split(":", 1)[1].strip() if ":" in display_info else display_info
     rest_lc = rest.lower()
-    best_region = None
+    best_region: str | None = None
     best_len = 0
     for region, keys in table.items():
         for k in keys:
@@ -551,19 +555,20 @@ def expected_region(display_info, table):
     return best_region
 
 
-def main():
+def main() -> None:
+    """Print the mismatches between the region tables and the transports file."""
     bboxes = load_bboxes(BBOX_TSV)
     if not bboxes:
         sys.exit(f"no bboxes loaded from {BBOX_TSV}")
 
-    mismatches_alacrity = []
-    mismatches_evileye = []
-    mismatches_mushroom = []
-    briefcase_neutral = []
-    unmapped = []
+    mismatches_alacrity: list[Mismatch] = []
+    mismatches_evileye: list[Mismatch] = []
+    mismatches_mushroom: list[Mismatch] = []
+    briefcase_neutral: list[Mismatch] = []
+    unmapped: list[tuple[int, str, int, int, str]] = []
 
     try:
-        transports = open(TRANSPORTS)
+        transports = Path(TRANSPORTS).open()  # noqa: SIM115 - only the open is guarded
     except OSError as exc:
         sys.exit(
             f"cannot read {TRANSPORTS}: {exc.strerror or exc} — "
@@ -575,7 +580,7 @@ def main():
             if not line.strip() or line.startswith("#"):
                 continue
             parts = line.split("\t")
-            if len(parts) < 7:
+            if len(parts) < MIN_TRANSPORT_FIELDS:
                 continue
             dest = parts[0].strip()
             display = parts[6].strip()
@@ -590,7 +595,9 @@ def main():
             # PathfinderConfig.isTransportRegionAllowed uses it as the
             # effective destination region — treat the row as matching
             # the override for verification purposes.
-            override = parts[11].strip() if len(parts) > 11 else ""
+            override = (
+                parts[REGION_OVERRIDE_COLUMN].strip() if len(parts) > REGION_OVERRIDE_COLUMN else ""
+            )
             if override:
                 actual = override.upper()
 
@@ -619,7 +626,7 @@ def main():
                 elif exp != actual:
                     briefcase_neutral.append((lineno, display, x, y, actual, exp))
 
-    def print_section(title, rows):
+    def print_section(title: str, rows: list[Mismatch]) -> None:
         print(f"\n=== {title} ({len(rows)} mismatch{'es' if len(rows) != 1 else ''}) ===")
         if not rows:
             return

@@ -16,7 +16,6 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 from collision_zip import (
     FLAG_E,
     FLAG_N,
@@ -28,17 +27,20 @@ from collision_zip import (
 
 FLAGS = (FLAG_N, FLAG_E)
 WALL_FLAGS = (FLAG_WALL_N, FLAG_WALL_E)
+MAX_LISTED_REGIONS = 8
 
 
 def region_planes(m: CollisionMap, key: tuple[int, int]) -> int:
+    """Return the number of planes stored for a region, or 0 when it is absent."""
     region = m.regions.get(key)
     return region[1] if region else 0
 
 
-def compare_region(old: CollisionMap, new: CollisionMap, key: tuple[int, int]) -> dict[str, int]:
+def compare_region(old: CollisionMap, new: CollisionMap, key: tuple[int, int]) -> Counter[str]:
+    """Count edge-flag differences between two maps for one region."""
     rx, ry = key
     pmax = max(region_planes(old, key), region_planes(new, key))
-    stats = Counter()
+    stats: Counter[str] = Counter()
     for p in range(pmax):
         for ly in range(REGION_SIZE):
             for lx in range(REGION_SIZE):
@@ -65,6 +67,7 @@ def compare_region(old: CollisionMap, new: CollisionMap, key: tuple[int, int]) -
 
 
 def probe(maps: dict[str, CollisionMap], wx: int, wy: int, p: int) -> None:
+    """Print the edge state at one world tile in each map."""
     for label, m in maps.items():
         print(
             f"{label} ({wx},{wy},{p}): N={int(m.n(wx, wy, p))} "
@@ -78,6 +81,7 @@ def probe(maps: dict[str, CollisionMap], wx: int, wy: int, p: int) -> None:
 
 
 def main() -> int:
+    """Run the comparison and print the totals."""
     ap = argparse.ArgumentParser()
     ap.add_argument("old")
     ap.add_argument("new")
@@ -95,7 +99,7 @@ def main() -> int:
     old = CollisionMap(Path(args.old))
     new = CollisionMap(Path(args.new))
 
-    totals = Counter()
+    totals: Counter[str] = Counter()
     per_region = []
     keys = set(old.regions) | set(new.regions)
     for k in keys:
@@ -113,13 +117,11 @@ def main() -> int:
     print("=" * 60)
     print(f"Regions in old: {len(old.regions)}  new: {len(new.regions)}")
     if only_old:
-        print(
-            f"Removed regions ({len(only_old)}): {only_old[:8]}{'...' if len(only_old) > 8 else ''}"
-        )
+        more = "..." if len(only_old) > MAX_LISTED_REGIONS else ""
+        print(f"Removed regions ({len(only_old)}): {only_old[:MAX_LISTED_REGIONS]}{more}")
     if only_new:
-        print(
-            f"Added regions   ({len(only_new)}): {only_new[:8]}{'...' if len(only_new) > 8 else ''}"
-        )
+        more = "..." if len(only_new) > MAX_LISTED_REGIONS else ""
+        print(f"Added regions   ({len(only_new)}): {only_new[:MAX_LISTED_REGIONS]}{more}")
     print()
     print("Edge totals:")
     for k in ("both_open", "both_blocked", "opened_to_blocked", "blocked_to_opened"):

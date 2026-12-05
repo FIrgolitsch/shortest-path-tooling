@@ -1,16 +1,17 @@
 """The benchmark smoke check accepts what osrs-benchmarks accepts and rejects the rest."""
 
 import copy
-import sys
-from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import benchmark_smoke as smoke
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
-def envelope(backend="astar"):
+
+def envelope(backend: str = "astar") -> dict[str, Any]:
     rows = []
     for suite, name, reachable in smoke.CASES:
         rows.append(
@@ -46,7 +47,7 @@ def envelope(backend="astar"):
     }
 
 
-def test_accepts_a_good_envelope():
+def test_accepts_a_good_envelope() -> None:
     smoke.check_envelope("astar", envelope())
 
 
@@ -69,7 +70,7 @@ def test_accepts_a_good_envelope():
         lambda e: e["execution_metadata"]["world"].pop("search_tiles"),
     ],
 )
-def test_rejects_what_osrs_benchmarks_would(break_it):
+def test_rejects_what_osrs_benchmarks_would(break_it: Callable[[dict[str, Any]], object]) -> None:
     bad = copy.deepcopy(envelope())
     break_it(bad)
     with pytest.raises(smoke.SmokeError):

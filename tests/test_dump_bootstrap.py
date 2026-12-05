@@ -1,5 +1,6 @@
-"""Contract tests for the cache-dump bootstrap seam in
-``src/test/java/shortestpath/dump/``.
+"""Contract tests for the cache-dump bootstrap seam.
+
+The seam lives in ``src/test/java/shortestpath/dump/``.
 
 ``CacheUtils`` owns the single ``Store``/``XteaKeyManager``/``RegionLoader``
 bootstrap for the whole dumper fleet via ``openStore``, ``loadXteaKeys`` and
@@ -39,14 +40,15 @@ BOOTSTRAP_CONSTRUCTORS = (
 HELPER_NAMES = ("openStore", "loadXteaKeys", "loadRegions")
 
 
-def _dump_sources():
+def _dump_sources() -> list[Path]:
     files = sorted(DUMP_DIR.glob("*.java"))
     assert files, f"no dump sources found under {DUMP_DIR}"
     return files
 
 
-def test_no_direct_bootstrap_outside_cacheutils():
+def test_no_direct_bootstrap_outside_cacheutils() -> None:
     """Every dumper routes its cache bootstrap through CacheUtils.
+
     A copy-pasted ``new Store(new File(`` / ``new XteaKeyManager(`` /
     ``new RegionLoader(`` outside CacheUtils.java reintroduces the
     per-class bootstrap duplication the helpers replaced.
@@ -56,18 +58,20 @@ def test_no_direct_bootstrap_outside_cacheutils():
         if path.name == "CacheUtils.java":
             continue
         text = path.read_text()
-        for needle in BOOTSTRAP_CONSTRUCTORS:
-            if needle in text:
-                offenders.append(f"{path.name}: contains {needle!r}")
+        offenders.extend(
+            f"{path.name}: contains {needle!r}"
+            for needle in BOOTSTRAP_CONSTRUCTORS
+            if needle in text
+        )
     assert not offenders, "direct cache bootstrap found outside CacheUtils.java:\n" + "\n".join(
         offenders
     )
 
 
-def test_helpers_exist():
-    """The three bootstrap helpers are the contract every dumper
-    calls — they must remain declared on CacheUtils under these exact
-    names.
+def test_helpers_exist() -> None:
+    """Keep the three bootstrap helpers declared on CacheUtils.
+
+    They are the contract every dumper calls, under these exact names.
     """
     text = CACHE_UTILS.read_text()
     for name in HELPER_NAMES:
@@ -76,9 +80,10 @@ def test_helpers_exist():
         )
 
 
-def test_assume_gates_present():
-    """Every dumper ``*Test`` self-gates on ``Assume.assumeTrue`` —
-    without the gate the class executes under plain ``./gradlew test``
+def test_assume_gates_present() -> None:
+    """Every dumper ``*Test`` self-gates on ``Assume.assumeTrue``.
+
+    Without the gate the class executes under plain ``./gradlew test``
     and tries to open a cache/keys.json that may not exist.
     """
     missing = [

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Measure the real-tokenizer token count of the plugin's src/main/java.
+r"""Measure the real-tokenizer token count of the plugin's src/main/java.
 
 The plugin-hub auto-reviewer's budget counts tokens on a rule it states
 verbatim: "Comments, resources, test sources, and the readme do not
 count".  That rule is exactly ``measure_footprint.py``'s comment
 state machine applied to ``src/main/java`` before counting, so this
-script importlib-loads that module and reuses ``git()``,
+script imports that module and reuses ``git()``,
 ``files_at_ref()``, ``strip_comments()``, and ``package_of()``
 verbatim — only the unit changes: ``tiktoken`` ``cl100k_base`` tokens
 instead of stripped characters.
@@ -43,23 +43,19 @@ stdout.  With --csv FILE also writes the per-file table.
 
 import argparse
 import csv
-import importlib.util
 from collections import defaultdict
 from pathlib import Path
 
 import tiktoken
 
-_MF_PATH = Path(__file__).resolve().parent / "measure_footprint.py"
-_spec = importlib.util.spec_from_file_location("measure_footprint", _MF_PATH)
-mf = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(mf)
+import measure_footprint as mf
 
 ENCODING = "cl100k_base"
 
 
-def measure(repo, ref, enc):
-    """{path: token-count} over the stripped blobs of src/main/java."""
-    counts = {}
+def measure(repo: str, ref: str, enc: tiktoken.Encoding) -> dict[str, int]:
+    """Return {path: token-count} over the stripped blobs of src/main/java."""
+    counts: dict[str, int] = {}
     for path in mf.require_files(repo, ref, mf.files_at_ref(repo, ref)):
         content = mf.git(repo, "show", f"{ref}:{path}")
         # disallowed_special=(): source text may legitimately contain a
@@ -68,7 +64,7 @@ def measure(repo, ref, enc):
     return counts
 
 
-def report(counts, top, show_ref=None):
+def report(counts: dict[str, int], top: int, show_ref: str | None = None) -> None:
     """Print one ref's table, package rollups and grand total."""
     ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
     if show_ref is not None:
@@ -77,7 +73,7 @@ def report(counts, top, show_ref=None):
     for path, n in shown:
         print(f"{n:>8}\t{path}")
 
-    pkgs = defaultdict(lambda: [0, 0])
+    pkgs: defaultdict[str, list[int]] = defaultdict(lambda: [0, 0])
     for path, n in counts.items():
         pk = pkgs[mf.package_of(path)]
         pk[0] += n
@@ -89,7 +85,8 @@ def report(counts, top, show_ref=None):
     print(f"\nTOTAL\t{sum(counts.values())} tokens\t{len(counts)} files")
 
 
-def main():
+def main() -> None:
+    """Count tokens for the requested refs and print the report."""
     ap = argparse.ArgumentParser()
     ap.add_argument(
         "--ref",
@@ -111,7 +108,7 @@ def main():
     # Measure every ref before emitting anything: a ref that fails to
     # resolve fails the whole run non-zero rather than printing a
     # truncated-but-green table.
-    all_counts = {}
+    all_counts: dict[str, dict[str, int]] = {}
     for ref in refs:
         try:
             all_counts[ref] = measure(args.repo, ref, enc)
@@ -120,7 +117,7 @@ def main():
 
     multi = len(refs) > 1
     if args.csv:
-        with open(args.csv, "w", newline="") as f:
+        with Path(args.csv).open("w", newline="") as f:
             w = csv.writer(f)
             if multi:
                 w.writerow(["ref", "path", "tokens"])

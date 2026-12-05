@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Run a light benchmark through the benchmark task and check its output the way
-collisionlab/osrs-benchmarks reads it.
+"""Run a light benchmark through the benchmark task and check its output.
+
+The output is checked the way collisionlab/osrs-benchmarks reads it.
 
 osrs-benchmarks (src/osrs_benchmarks/tooling.py) runs
 
@@ -21,8 +22,10 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
+FORMAT_VERSION = 2
 
 # A reachable and a curated-unreachable canonical case (gps-natural-0012's negativeProfiles is
 # [early]), and a Java scenario with overrides.
@@ -67,22 +70,23 @@ ASTAR_WORLD = ("search_tiles", "sites", "routing_components", "crossings")
 
 
 class SmokeError(Exception):
-    pass
+    """The benchmark result would not be accepted by osrs-benchmarks."""
 
 
-def manifest(backend):
+def manifest(backend: str) -> dict[str, Any]:
+    """Build the format-2 manifest for one backend."""
     return dict(
         SETTINGS[backend],
-        format_version=2,
+        format_version=FORMAT_VERSION,
         warmup=[{"suite": CASES[0][0], "scenario": CASES[0][1]}],
         cases=[{"suite": suite, "scenario": name, "repetition": 0} for suite, name, _ in CASES],
     )
 
 
-def check_envelope(backend, envelope):
-    """Raises SmokeError unless osrs-benchmarks would accept the result with every case as expected."""
+def check_envelope(backend: str, envelope: dict[str, Any]) -> None:
+    """Raise SmokeError unless osrs-benchmarks would accept the result as expected."""
     if (
-        envelope.get("format_version") != 2
+        envelope.get("format_version") != FORMAT_VERSION
         or not isinstance(envelope.get("execution_metadata"), dict)
         or not isinstance(envelope.get("observations"), list)
     ):
@@ -124,17 +128,21 @@ def check_envelope(backend, envelope):
             )
         if row["expected_reachable"] is not expected or row["reachable"] is not expected:
             raise SmokeError(
-                f"{label}: expected_reachable {row['expected_reachable']}, reachable {row['reachable']}"
+                f"{label}: expected_reachable {row['expected_reachable']}, "
+                f"reachable {row['reachable']}"
             )
         if (row["path_cost"] is None) == row["reachable"]:
             raise SmokeError(f"{label}: path_cost {row['path_cost']} disagrees with reachable")
         if row["total_ns"] is None:
             raise SmokeError(f"{label}: a measured observation needs total_ns")
-        if SETTINGS[backend].get("diagnostic") and not isinstance(row.get("graph_reused"), bool):
+        if SETTINGS[backend].get("diagnostic") is True and not isinstance(
+            row.get("graph_reused"), bool
+        ):
             raise SmokeError(f"{label}: diagnostic A* observation has no graph_reused")
 
 
-def run(backend, output_dir):
+def run(backend: str, output_dir: Path) -> dict[str, Any]:
+    """Run the benchmark task for one backend and return its parsed result."""
     output_dir.mkdir(parents=True, exist_ok=True)
     manifest_path = output_dir / f"{backend}-manifest.json"
     output = output_dir / f"{backend}.json"
@@ -154,7 +162,8 @@ def run(backend, output_dir):
     return json.loads(output.read_text())
 
 
-def main():
+def main() -> int:
+    """Check every backend and return the process exit code."""
     output_dir = ROOT / "build/benchmark-smoke"
     failures = 0
     for backend in SETTINGS:

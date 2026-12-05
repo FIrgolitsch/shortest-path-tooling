@@ -21,8 +21,7 @@ Scenarios default to all runs that differ between the two bundles
 (termination reason, reached flag, or path endpoint); --scenarios takes a
 comma-separated list of run names for an explicit subset.
 
-Requires: Pillow (e.g. `python3 -m venv build/shotenv && build/shotenv/bin/pip install pillow`)
-and scripts/collision_zip.py on sys.path when --collision-zip is given.
+Requires: Pillow (e.g. `python3 -m venv build/shotenv && build/shotenv/bin/pip install pillow`).
 """
 
 import argparse
@@ -33,8 +32,13 @@ import sys
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw  # ty: ignore[import-not-found] - Pillow is an optional tool
+
+from collision_zip import CollisionMap
+
+Run = dict[str, Any]
 
 TILE_BASE = "https://maps.runescape.wiki/osrs/versions/2026-08-12_a/tiles/rendered"
 MAP_ID = -1
@@ -53,26 +57,30 @@ TRANSPORT_COLOR = "#a855f7"
 
 
 def slug(name: str) -> str:
+    """Return a lowercase, hyphenated, length-limited form of a scenario name."""
     return re.sub(r"[^a-zA-Z0-9]+", "-", name).strip("-").lower()[:60]
 
 
-def target_xy(name: str):
+def target_xy(name: str) -> tuple[int, int, int] | None:
+    """Return the (x, y, plane) in a scenario name, or None when it has none."""
     m = re.search(r"\((\d+) (\d+) (\d+)\)", name)
-    return tuple(map(int, m.groups())) if m else None
+    return (int(m[1]), int(m[2]), int(m[3])) if m else None
 
 
-def end_pos(run):
+def end_pos(run: Run) -> tuple[Any, Any, Any] | None:
+    """Return the (x, y, plane) where a run's path ends, or None for an empty path."""
     path = run.get("path") or []
     e = path[-1] if path else None
     return (e["x"], e["y"], e["plane"]) if e else None
 
 
-def changed_names(before_runs, after_runs):
+def changed_names(before_runs: list[Run], after_runs: list[Run]) -> list[str]:
+    """Return the names of runs whose termination, endpoint or reached flag differ."""
     amap = {r["name"]: r for r in after_runs}
-    out = []
+    out: list[str] = []
     for rb in before_runs:
         ra = amap.get(rb["name"])
-        if ra and (
+        if ra is not None and (
             rb.get("terminationReason") != ra.get("terminationReason")
             or end_pos(rb) != end_pos(ra)
             or rb.get("reached") != ra.get("reached")
@@ -82,38 +90,43 @@ def changed_names(before_runs, after_runs):
 
 
 class TileSource:
-    """Fetch + cache wiki map tiles; returns a stitched PIL image for a
-    world-tile bounding box.
+    """Fetch and cache wiki map tiles.
+
+    Returns a stitched PIL image for a world-tile bounding box.
     """
 
-    def __init__(self, cache_dir: Path, zoom=NATIVE_ZOOM):
+    def __init__(self, cache_dir: Path, zoom: int = NATIVE_ZOOM) -> None:
+        """Set up the tile cache directory and the zoom-dependent scale."""
         self.cache_dir = cache_dir
         self.zoom = zoom
         self.wpt = TILE_PX >> zoom  # world tiles per map tile
         self.ppwt = TILE_PX / self.wpt  # pixels per world tile
 
-    def _tile_path(self, plane, tx, ty):
+    def _tile_path(self, plane: int, tx: int, ty: int) -> Path:
         return self.cache_dir / f"{self.zoom}_{plane}_{tx}_{ty}.png"
 
-    def _fetch(self, plane, tx, ty):
+    def _fetch(self, plane: int, tx: int, ty: int) -> Image.Image | None:
         p = self._tile_path(plane, tx, ty)
         if not p.exists():
             url = f"{TILE_BASE}/{MAP_ID}/{self.zoom}/{plane}_{tx}_{ty}.png"
             try:
-                req = urllib.request.Request(url, headers={"User-Agent": "dashboard-render-pairs"})
-                with urllib.request.urlopen(req, timeout=15) as r:
+                req = urllib.request.Request(  # noqa: S310 - fixed https tile URL
+                    url, headers={"User-Agent": "dashboard-render-pairs"}
+                )
+                with urllib.request.urlopen(req, timeout=15) as r:  # noqa: S310 - fixed https URL
                     p.parent.mkdir(parents=True, exist_ok=True)
                     p.write_bytes(r.read())
-            except Exception:
+            except Exception:  # noqa: BLE001 - any fetch failure leaves the tile blank
                 return None
         try:
             return Image.open(p).convert("RGB")
-        except Exception:
+        except Exception:  # noqa: BLE001 - an unreadable cached tile is left blank
             return None
 
-    def region(self, plane, x0, y0, x1, y1):
-        """Image covering world tiles [x0,x1) x [y0,y1); PIL y grows down so
-        the image's top row is y1.
+    def region(self, plane: int, x0: int, y0: int, x1: int, y1: int) -> Image.Image:
+        """Return an image covering world tiles [x0,x1) x [y0,y1).
+
+        PIL y grows down so the image's top row is y1.
         """
         tx0, ty0 = x0 // self.wpt, y0 // self.wpt
         tx1, ty1 = (x1 - 1) // self.wpt, (y1 - 1) // self.wpt
@@ -122,7 +135,7 @@ class TileSource:
         jobs = [(plane, tx, ty) for tx in range(tx0, tx1 + 1) for ty in range(ty0, ty1 + 1)]
         with ThreadPoolExecutor(8) as ex:
             tiles = list(ex.map(lambda j: (j, self._fetch(*j)), jobs))
-        for (plane_, tx, ty), tile in tiles:
+        for (_plane, tx, ty), tile in tiles:
             if tile is None:
                 continue
             # world (x,y) -> px: x*ppwt, and y is flipped (north up)
@@ -132,14 +145,24 @@ class TileSource:
         return img
 
 
-def world_to_px(x, y, x0, y1, ppwt):
+def world_to_px(x: float, y: float, x0: float, y1: float, ppwt: float) -> tuple[float, float]:
+    """Convert a world coordinate to image pixels (y is flipped, north up)."""
     return (x - x0) * ppwt, (y1 - y) * ppwt
 
 
-def draw_run(img, run, x0, y1, ppwt, cm, plane):
+def draw_run(
+    img: Image.Image,
+    run: Run,
+    x0: int,
+    y1: int,
+    ppwt: float,
+    cm: CollisionMap | None,
+    plane: int,
+) -> None:
+    """Draw a run's walls, transport legs, path, target and endpoint on the image."""
     d = ImageDraw.Draw(img, "RGBA")
 
-    def px(wx, wy):
+    def px(wx: float, wy: float) -> tuple[float, float]:
         return world_to_px(wx + 0.5, wy + 0.5, x0, y1, ppwt)
 
     # wall edges (structural boundary flags) for every tile in view
@@ -179,7 +202,10 @@ def draw_run(img, run, x0, y1, ppwt, cm, plane):
         d.line(pts, fill=PATH_COLOR, width=max(2, int(ppwt // 3)), joint="curve")
 
     # target marker (red square) and path end (green circle)
-    tx, ty, tz = target_xy(run["name"])
+    target = target_xy(run["name"])
+    if target is None:
+        raise ValueError(f"scenario name has no target coordinates: {run['name']}")
+    tx, ty, tz = target
     if tz == plane:
         c = px(tx, ty)
         r = ppwt * 0.9
@@ -198,6 +224,7 @@ def draw_run(img, run, x0, y1, ppwt, cm, plane):
 
 
 def main() -> int:
+    """Render the before/after image pairs and write an index."""
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -243,16 +270,11 @@ def main() -> int:
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
 
-    cm = None
-    if args.collision_zip:
-        sys.path.insert(0, str(Path(__file__).parent))
-        from collision_zip import CollisionMap
-
-        cm = CollisionMap(args.collision_zip)
+    cm = CollisionMap(args.collision_zip) if args.collision_zip else None
 
     report_dir = args.report_dir.resolve()
 
-    def load(bundle):
+    def load(bundle: str) -> list[Run]:
         return json.loads((report_dir / "bundles" / bundle / "report.json").read_text())["runs"]
 
     # panels: (label, runmap) in output order — before/after plus any extras
@@ -283,6 +305,8 @@ def main() -> int:
     for i, name in enumerate(names):
         runs = [runmap[name] for _, runmap in panels]
         t = target_xy(name)
+        if t is None:
+            raise ValueError(f"scenario name has no target coordinates: {name}")
         ends = [end_pos(r) for r in runs]
         plane = t[2]
 
@@ -303,7 +327,7 @@ def main() -> int:
 
         s = slug(name)
         frames = []
-        for label, run in zip([p[0] for p in panels], runs):
+        for label, run in zip([p[0] for p in panels], runs, strict=True):
             frame = img.copy()
             draw_run(frame, run, x0, y1, ppwt, cm, plane)
             frame.save(args.out / f"{i:03d}-{s}-{slug(label)}.png")
@@ -330,7 +354,7 @@ def main() -> int:
         combo.save(args.out / f"{i:03d}-{s}-pair.png")
 
         row = f"| {i} | {name} |"
-        for (label, run, _), e in zip(frames, ends):
+        for (_label, run, _), e in zip(frames, ends, strict=True):
             row += f" {e} | {run.get('terminationReason', '-')} |"
         manifest.append(row)
         print(f"[{i + 1}/{len(names)}] {name}")

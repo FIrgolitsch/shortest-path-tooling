@@ -14,6 +14,7 @@ that removes or weakens the gate fails the suite it gates.
 
 import tomllib
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -21,32 +22,32 @@ ROOT = Path(__file__).resolve().parent.parent
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 
 
-def _load_ci():
+def _load_ci() -> dict[Any, Any]:
     return yaml.safe_load(CI.read_text())
 
 
-def _validate_job():
+def _validate_job() -> dict[str, Any]:
     return _load_ci()["jobs"]["validate"]
 
 
-def _run_commands(job):
-    return " ".join(step.get("run", "") for step in job["steps"])
+def _run_commands(job: dict[str, Any]) -> str:
+    return str(" ".join(step.get("run", "") for step in job["steps"]))
 
 
-def test_validate_job_exists_and_runs_gate():
+def test_validate_job_exists_and_runs_gate() -> None:
     runs = _run_commands(_validate_job())
     assert "pytest tests/ -x -n auto" in runs
     assert "validate --skip-freshness" in runs
 
 
-def test_ci_has_no_cron():
+def test_ci_has_no_cron() -> None:
     doc = _load_ci()
     # PyYAML (YAML 1.1) parses the bare key ``on:`` as boolean True.
     on_block = doc.get("on") or doc.get(True) or {}
     assert "schedule" not in on_block
 
 
-def test_ci_installs_test_deps():
+def test_ci_installs_test_deps() -> None:
     job = _validate_job()
     setups = [s for s in job["steps"] if str(s.get("uses", "")).startswith("astral-sh/setup-uv")]
     assert setups, "validate job does not set up uv"
@@ -59,14 +60,14 @@ def test_ci_installs_test_deps():
         assert dep in deps
 
 
-def test_ci_checks_out_submodules():
+def test_ci_checks_out_submodules() -> None:
     steps = _validate_job()["steps"]
     checkouts = [s for s in steps if str(s.get("uses", "")).startswith("actions/checkout")]
     assert checkouts, "validate job has no actions/checkout step"
     assert checkouts[0].get("with", {}).get("submodules") == "recursive"
 
 
-def test_runbook_documents_ci_gate():
+def test_runbook_documents_ci_gate() -> None:
     text = (ROOT / "docs" / "maintenance.md").read_text()
     assert "validate --skip-freshness" in text
     assert "pytest" in text.lower()
