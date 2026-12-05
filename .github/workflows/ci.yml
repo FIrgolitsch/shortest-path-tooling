@@ -112,7 +112,7 @@ jobs:
         run: python3 -m pip install -r requirements.txt
 
       - name: Run Python test suite
-        run: python3 -m pytest tests/ -x
+        run: python3 -m pytest tests/ -x -n auto --dist worksteal
 
       - name: Validate committed data
         # Deterministic checks only — freshness needs the upstream

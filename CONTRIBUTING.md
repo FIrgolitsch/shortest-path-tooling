@@ -40,7 +40,8 @@ install the pre-push gate:
 ln -sf ../../hooks/pre-push .git/hooks/pre-push
 ```
 
-It runs the two fast CI tiers before every push (pytest ~2s +
+It runs the two fast CI tiers before every push (pytest, about a
+minute in parallel with pytest-xdist from `requirements.txt`, +
 `compileTestJava`), so a red pipeline is caught on your machine instead
 of in review. Escape hatches: `SKIP_TESTS=1`, `SKIP_COMPILE=1`,
 `git push --no-verify`.

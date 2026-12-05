@@ -2,8 +2,9 @@
 
 Parses the committed workflow and asserts the deterministic PR/push
 gate keeps its shape: a ``validate`` job that runs the pytest suite
-and ``maintenance.py validate --skip-freshness`` on Python 3.14,
-installs the suite's only third-party deps, and checks out the
+in parallel (``-n auto``) and ``maintenance.py validate
+--skip-freshness`` on Python 3.14, installs the suite's third-party
+deps including pytest-xdist, and checks out the
 submodule recursively (the leaf checks enumerate ``git -C
 shortest-path ls-files``).  Also asserts ``ci.yml`` carries no
 ``schedule`` trigger — scheduled validation was rejected in favour of
@@ -33,7 +34,7 @@ def _run_commands(job):
 
 def test_validate_job_exists_and_runs_gate():
     runs = _run_commands(_validate_job())
-    assert "pytest tests/ -x" in runs
+    assert "pytest tests/ -x -n auto" in runs
     assert "validate --skip-freshness" in runs
 
 
@@ -48,7 +49,7 @@ def test_ci_installs_test_deps():
     runs = _run_commands(_validate_job())
     assert "pip install -r requirements.txt" in runs
     deps = (ROOT / "requirements.txt").read_text().split()
-    for dep in ("pytest", "pyyaml", "tqdm"):
+    for dep in ("pytest", "pytest-xdist", "pyyaml", "tqdm"):
         assert dep in deps
 
 
@@ -64,3 +65,4 @@ def test_runbook_documents_ci_gate():
     text = (ROOT / "docs" / "maintenance.md").read_text()
     assert "validate --skip-freshness" in text
     assert "pytest" in text.lower()
+    assert "pytest tests/ -x -n auto" in text
