@@ -38,7 +38,9 @@ if [ -z "$SKIP_TESTS" ]; then
 fi
 
 if [ -z "$SKIP_COMPILE" ]; then
-    # One invocation: the compile and the plugin's checkstyle run in parallel.
-    echo "pre-push: ./gradlew compileTestJava :shortest-path:checkstyleMain :shortest-path:checkstyleTest"
-    ./gradlew -q compileTestJava :shortest-path:checkstyleMain :shortest-path:checkstyleTest
+    # One invocation: the compile and the plugin's checkstyle run in parallel, on all cores but two.
+    workers=$(( $(getconf _NPROCESSORS_ONLN) - 2 ))
+    [ "$workers" -ge 1 ] || workers=1
+    echo "pre-push: ./gradlew --max-workers=$workers compileTestJava :shortest-path:checkstyleMain :shortest-path:checkstyleTest"
+    ./gradlew -q --max-workers="$workers" compileTestJava :shortest-path:checkstyleMain :shortest-path:checkstyleTest
 fi

@@ -63,7 +63,7 @@ selects a canonical tier),
 only for datasets of ≤ 200 scenarios; pass `true`/`false` to force),
 `dashboardHeatmap` (default true; only applies when profiling is on),
 `dashboardSeasonal`, `dashboardF2p`, `dashboardThreads` (parallel scenario
-workers; default `availableProcessors()-3`), `dashboardBackend` (`legacy`
+workers; default `availableProcessors()-2`, all cores on CI), `dashboardBackend` (`legacy`
 default or `astar`; A* runs are unprofiled). Other tasks: `captureExpectedLengths` (writes actual lengths
 into `scenarios/src/main/resources/scenarios/expected-lengths/<suite>.json`) and the cache dumpers/probes in `gradle/cache-dumpers.gradle`
 (`bankTileDump`, `sailingAmenityVarbitDump`, `leagueRegionDump`,

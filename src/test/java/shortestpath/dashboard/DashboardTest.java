@@ -76,7 +76,7 @@ import shortestpath.scenarios.Suites;
  *       {@value #PROFILE_AUTO_MAX_SCENARIOS} scenarios, off above; an explicit
  *       {@code true}/{@code false} always wins</td></tr>
  *   <tr><td>{@code dashboard.heatmap}</td><td>{@code true} (profiling only)</td></tr>
- *   <tr><td>{@code dashboard.threads}</td><td>{@code availableProcessors() - 3}</td></tr>
+ *   <tr><td>{@code dashboard.threads}</td><td>{@code availableProcessors() - 2}, all cores on CI</td></tr>
  *   <tr><td>{@code reachability.maxTargets}</td><td>{@code 10000}</td></tr>
  * </table>
  */
@@ -123,14 +123,22 @@ public class DashboardTest {
     /**
      * Resolve the scenario worker count: the {@code dashboard.threads} system
      * property when set to a positive value, otherwise
-     * {@code max(1, availableProcessors() - 3)}, clamped to the scenario count.
+     * {@code max(1, availableProcessors() - 2)}, which keeps two cores free on a
+     * developer's machine, or every core on CI ({@code CI} set); clamped to the
+     * scenario count.
      */
     private static int resolveWorkerCount(int scenarioCount) {
         Integer configured = Integer.getInteger("dashboard.threads");
         int workers = configured != null && configured > 0
             ? configured
-            : Math.max(1, Runtime.getRuntime().availableProcessors() - 3);
+            : defaultWorkerCount();
         return Math.max(1, Math.min(workers, scenarioCount));
+    }
+
+    private static int defaultWorkerCount() {
+        int cores = Runtime.getRuntime().availableProcessors();
+        String ci = System.getenv("CI");
+        return ci != null && !ci.isEmpty() ? cores : Math.max(1, cores - 2);
     }
 
     @Test

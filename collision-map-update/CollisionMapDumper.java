@@ -39,6 +39,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.runelite.cache.definitions.ObjectDefinition;
 import net.runelite.cache.fs.Store;
@@ -230,7 +232,7 @@ public class CollisionMapDumper
 		return objectManager.getObject(id);
 	}
 
-	public static void main(String[] args) throws IOException
+	public static void main(String[] args) throws IOException, InterruptedException, ExecutionException
 	{
 		Options options = new Options();
 		options.addOption(Option.builder().longOpt("cachedir").hasArg().required().build());
@@ -275,11 +277,23 @@ public class CollisionMapDumper
 
 			final int total = regions.size();
 			final AtomicInteger counter = new AtomicInteger();
-			final int threads = Runtime.getRuntime().availableProcessors();
+			// Keep two cores free on a developer's machine; CI (CI set) uses them all.
+			final int cores = Runtime.getRuntime().availableProcessors();
+			final String ci = System.getenv("CI");
+			final int threads = ci != null && !ci.isEmpty() ? cores : Math.max(1, cores - 2);
 			System.out.println("Generating collision map for " + total + " regions using " + threads + " threads");
 
-			regions.parallelStream().forEach(region ->
-				dumper.makeCollisionMap(region, outputDirectory, counter.incrementAndGet(), total));
+			// A parallel stream started from a task in this pool runs on the pool, not the common one.
+			ForkJoinPool pool = new ForkJoinPool(threads);
+			try
+			{
+				pool.submit(() -> regions.parallelStream().forEach(region ->
+					dumper.makeCollisionMap(region, outputDirectory, counter.incrementAndGet(), total))).get();
+			}
+			finally
+			{
+				pool.shutdown();
+			}
 
 			Exclusion.warnUnmatched();
 		}

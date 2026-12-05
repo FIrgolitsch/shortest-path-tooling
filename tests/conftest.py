@@ -36,6 +36,13 @@ HOOK_ENV_VARS = (
 TEST_EMAIL = "tester" + chr(64) + "example.invalid"
 
 
+def pytest_xdist_auto_num_workers() -> int | None:
+    """Size ``-n auto``: all cores but two on a developer's machine, xdist's default on CI."""
+    if os.environ.get("CI", ""):
+        return None
+    return max(1, (os.process_cpu_count() or 1) - 2)
+
+
 FIRST_COMMIT_EPOCH = 1_600_000_000
 
 
