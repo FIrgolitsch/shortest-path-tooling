@@ -28,6 +28,7 @@ Each tree is exported with `git archive` and extracted with the tarfile
 Exit codes: 0 identical, 1 class files differ, 2 unusable input (javac
 failure, missing Lombok, empty export, bad classpath file, git failure).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -49,6 +50,7 @@ class UnusableInput(Exception):
 
 # ---------- seams ----------
 
+
 def run(argv):
     """Run a command given as an argument list; stdout and stderr are bytes."""
     try:
@@ -69,12 +71,15 @@ def git(repo, *args):
     """stdout (bytes) of `git -C repo args...`; a failing git is unusable input."""
     p = run(["git", "-C", str(repo), *args])
     if p.returncode != 0:
-        raise UnusableInput(f"git -C {repo} {' '.join(args)} failed with exit code "
-                            f"{p.returncode}:\n{_text(p.stderr).strip()}")
+        raise UnusableInput(
+            f"git -C {repo} {' '.join(args)} failed with exit code "
+            f"{p.returncode}:\n{_text(p.stderr).strip()}"
+        )
     return p.stdout
 
 
 # ---------- steps ----------
+
 
 def export_tree(repo, treeish, dest):
     """Extract src/main/java of `treeish` into `dest` (replaced if present);
@@ -85,8 +90,10 @@ def export_tree(repo, treeish, dest):
     dest.mkdir(parents=True)
     data = git(repo, "archive", "--format=tar", treeish, "--", SRC_ROOT)
     if not hasattr(tarfile, "data_filter"):
-        raise UnusableInput("this Python's tarfile has no extraction filters; "
-                            "use a release that does (3.12, or a security update of 3.8+)")
+        raise UnusableInput(
+            "this Python's tarfile has no extraction filters; "
+            "use a release that does (3.12, or a security update of 3.8+)"
+        )
     try:
         with tarfile.open(fileobj=io.BytesIO(data)) as tar:
             tar.extractall(dest, filter="data")
@@ -139,8 +146,7 @@ def compile_tree(javac, major, sources, out_dir, jars, lombok, listing):
     argv = [javac, "--release", RELEASE, "-g:none", "-encoding", "UTF-8", "-nowarn"]
     if major >= 21:
         argv.append("-proc:full")
-    argv += ["-processorpath", lombok, "-cp", ":".join(jars), "-d", str(out_dir),
-             f"@{listing}"]
+    argv += ["-processorpath", lombok, "-cp", ":".join(jars), "-d", str(out_dir), f"@{listing}"]
     p = run(argv)
     if p.returncode != 0:
         tail = "\n".join(_text(p.stderr).strip().splitlines()[-20:])
@@ -160,6 +166,7 @@ def count_classes(directory):
 
 # ---------- entry point ----------
 
+
 def build_parser():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--repo", required=True)
@@ -178,17 +185,29 @@ def _short(repo, treeish):
 
 def execute(args):
     jars, lombok = read_classpath(args.classpath_file)
-    work = Path(args.work) if args.work else (
-        Path("build/w/bytecode") / f"{_short(args.repo, args.base)}-"
-        f"{_short(args.repo, args.head)}")
+    work = (
+        Path(args.work)
+        if args.work
+        else (
+            Path("build/w/bytecode") / f"{_short(args.repo, args.base)}-"
+            f"{_short(args.repo, args.head)}"
+        )
+    )
     work = work.resolve()
     version, major = javac_major(args.javac)
     print(f"javac: {version}")
 
     def build(treeish, name):
         sources = export_tree(args.repo, treeish, work / name)
-        compile_tree(args.javac, major, sources, work / f"{name}-classes", jars, lombok,
-                     work / f"{name}-sources.txt")
+        compile_tree(
+            args.javac,
+            major,
+            sources,
+            work / f"{name}-classes",
+            jars,
+            lombok,
+            work / f"{name}-sources.txt",
+        )
         return work / f"{name}-classes"
 
     base_out = build(args.base, "base")
@@ -196,8 +215,10 @@ def execute(args):
         again = build(args.base, "base2")
         rc, lines = compare_dirs(base_out, again)
         if rc != 0:
-            raise UnusableInput("two compiles of the same tree differ (javac or Lombok "
-                                "is not deterministic here):\n" + "\n".join(lines))
+            raise UnusableInput(
+                "two compiles of the same tree differ (javac or Lombok "
+                "is not deterministic here):\n" + "\n".join(lines)
+            )
         print(f"self-check: two compiles of {args.base} are identical")
     head_out = build(args.head, "head")
     rc, lines = compare_dirs(base_out, head_out)

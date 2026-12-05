@@ -150,8 +150,7 @@ def test_cache_invokes_download_with_repo_cwd(tmp_path, monkeypatch):
         # The script drops ./cache and ./keys.json into its cwd.
         (repo / "cache").mkdir(exist_ok=True)
         (repo / "cache" / "main_file_cache.idx255").write_bytes(b"idx")
-        (repo / "keys.json").write_text(
-            (FIXTURES / "keys_raw.json").read_text())
+        (repo / "keys.json").write_text((FIXTURES / "keys_raw.json").read_text())
         return cp(cmd)
 
     monkeypatch.setattr(mm, "run", fake_run)
@@ -160,8 +159,7 @@ def test_cache_invokes_download_with_repo_cwd(tmp_path, monkeypatch):
     assert rc == 0
     assert len(calls) == 1
     cmd, cwd, timeout = calls[0]
-    assert cmd == [
-        str(repo / "collision-map-update" / "download-latest-cache.sh")]
+    assert cmd == [str(repo / "collision-map-update" / "download-latest-cache.sh")]
     assert isinstance(cmd, list)
     assert cwd == repo
     assert timeout > 0
@@ -192,8 +190,7 @@ def test_cache_empty_dir_fails(tmp_path, monkeypatch, capsys):
 
     def fake_run(cmd, *, cwd=None, timeout=None, binary=False, stream=False, on_line=None):
         (repo / "cache").mkdir(exist_ok=True)
-        (repo / "keys.json").write_text(
-            (FIXTURES / "keys_raw.json").read_text())
+        (repo / "keys.json").write_text((FIXTURES / "keys_raw.json").read_text())
         return cp(cmd)
 
     monkeypatch.setattr(mm, "run", fake_run)
@@ -246,12 +243,22 @@ def collision_kind(cmd):
     return f"other:{cmd}"
 
 
-def make_collision_run(calls, *, status_out="", heads=("oldsha", "newsha"),
-                       fetch_rc=0, merge_rc=0, show_bytes=b"ZIPBYTES",
-                       show_rc=0, show_stderr=b"",
-                       diff_stdout="EDGE TOTALS\n",
-                       diff_rc=0, short="newsha1",
-                       add_rc=0, commit_rc=0):
+def make_collision_run(
+    calls,
+    *,
+    status_out="",
+    heads=("oldsha", "newsha"),
+    fetch_rc=0,
+    merge_rc=0,
+    show_bytes=b"ZIPBYTES",
+    show_rc=0,
+    show_stderr=b"",
+    diff_stdout="EDGE TOTALS\n",
+    diff_rc=0,
+    short="newsha1",
+    add_rc=0,
+    commit_rc=0,
+):
     """fake mm.run for the primary submodule-bump path."""
     remaining = list(heads)
 
@@ -261,25 +268,21 @@ def make_collision_run(calls, *, status_out="", heads=("oldsha", "newsha"),
         if kind == "status":
             return cp(cmd, status_out)
         if kind == "rev-parse":
-            head = remaining.pop(0) if len(remaining) > 1 \
-                else remaining[0]
+            head = remaining.pop(0) if len(remaining) > 1 else remaining[0]
             return cp(cmd, head)
         if kind == "rev-parse-short":
             return cp(cmd, short)
         if kind == "fetch":
             return cp(cmd, rc=fetch_rc)
         if kind == "merge":
-            return cp(cmd, stderr="fatal: Not possible to "
-                                  "fast-forward", rc=merge_rc)
+            return cp(cmd, stderr="fatal: Not possible to fast-forward", rc=merge_rc)
         if kind == "show":
             assert binary is True, "git show of a zip must be binary"
-            return subprocess.CompletedProcess(
-                cmd, show_rc, show_bytes, show_stderr)
+            return subprocess.CompletedProcess(cmd, show_rc, show_bytes, show_stderr)
         if kind == "add":
             return cp(cmd, stderr="add failed", rc=add_rc)
         if kind == "commit":
-            return cp(cmd, stderr="hook declined the commit",
-                      rc=commit_rc)
+            return cp(cmd, stderr="hook declined the commit", rc=commit_rc)
         if kind == "compare":
             return cp(cmd, diff_stdout, rc=diff_rc)
         raise AssertionError(f"unexpected argv: {cmd}")
@@ -290,14 +293,18 @@ def make_collision_run(calls, *, status_out="", heads=("oldsha", "newsha"),
 def test_collision_map_bump_diff_sequence(tmp_path, monkeypatch, capsys):
     repo, submodule = redirect_repo(tmp_path, monkeypatch)
     calls = []
-    monkeypatch.setattr(
-        mm, "run",
-        make_collision_run(calls, heads=["oldsha0000", "newsha1111"]))
+    monkeypatch.setattr(mm, "run", make_collision_run(calls, heads=["oldsha0000", "newsha1111"]))
     rc = mm.main(["collision-map"])
     assert rc == 0
     assert [collision_kind(c) for c in calls] == [
-        "status", "rev-parse", "fetch", "merge", "rev-parse",
-        "show", "compare"]
+        "status",
+        "rev-parse",
+        "fetch",
+        "merge",
+        "rev-parse",
+        "show",
+        "compare",
+    ]
     show = calls[5]
     assert show[3] == "show"
     assert show[4] == "oldsha0000:src/main/resources/collision-map.zip"
@@ -306,22 +313,18 @@ def test_collision_map_bump_diff_sequence(tmp_path, monkeypatch, capsys):
     compare = calls[6]
     assert compare[1].endswith("compare_collision_maps.py")
     assert compare[2] == str(old_zip)
-    assert compare[3] == str(
-        submodule / "src" / "main" / "resources" / "collision-map.zip")
+    assert compare[3] == str(submodule / "src" / "main" / "resources" / "collision-map.zip")
     assert "EDGE TOTALS" in capsys.readouterr().out
 
 
 def test_collision_map_already_up_to_date(tmp_path, monkeypatch, capsys):
     repo, _ = redirect_repo(tmp_path, monkeypatch)
     calls = []
-    monkeypatch.setattr(
-        mm, "run",
-        make_collision_run(calls, heads=["samesha", "samesha"]))
+    monkeypatch.setattr(mm, "run", make_collision_run(calls, heads=["samesha", "samesha"]))
     rc = mm.main(["collision-map"])
     assert rc == 0
     kinds = [collision_kind(c) for c in calls]
-    assert kinds == ["status", "rev-parse", "fetch", "merge",
-                     "rev-parse"]
+    assert kinds == ["status", "rev-parse", "fetch", "merge", "rev-parse"]
     assert "show" not in kinds and "compare" not in kinds
     assert "up to date" in capsys.readouterr().out
 
@@ -329,8 +332,7 @@ def test_collision_map_already_up_to_date(tmp_path, monkeypatch, capsys):
 def test_collision_map_dirty_worktree_refused(tmp_path, monkeypatch):
     repo, _ = redirect_repo(tmp_path, monkeypatch)
     calls = []
-    monkeypatch.setattr(
-        mm, "run", make_collision_run(calls, status_out=" M file"))
+    monkeypatch.setattr(mm, "run", make_collision_run(calls, status_out=" M file"))
     with pytest.raises(SystemExit):
         mm.main(["collision-map"])
     kinds = [collision_kind(c) for c in calls]
@@ -340,25 +342,21 @@ def test_collision_map_dirty_worktree_refused(tmp_path, monkeypatch):
 def test_collision_map_diverged_fails(tmp_path, monkeypatch, capsys):
     repo, _ = redirect_repo(tmp_path, monkeypatch)
     calls = []
-    monkeypatch.setattr(
-        mm, "run", make_collision_run(calls, merge_rc=128))
+    monkeypatch.setattr(mm, "run", make_collision_run(calls, merge_rc=128))
     rc = mm.main(["collision-map"])
     assert rc == 1
     err = capsys.readouterr().err
     assert "merge or rebase" in err
 
 
-def test_collision_map_show_failure_with_bytes_stderr(
-        tmp_path, monkeypatch, capsys):
+def test_collision_map_show_failure_with_bytes_stderr(tmp_path, monkeypatch, capsys):
     # binary=True captures stderr as bytes — the diagnostic path must
     # decode it and return 1, not crash on a TypeError.
     repo, _ = redirect_repo(tmp_path, monkeypatch)
     calls = []
     monkeypatch.setattr(
-        mm, "run",
-        make_collision_run(
-            calls, show_rc=128,
-            show_stderr=b"fatal: path does not exist"))
+        mm, "run", make_collision_run(calls, show_rc=128, show_stderr=b"fatal: path does not exist")
+    )
     rc = mm.main(["collision-map"])
     assert rc == 1
     err = capsys.readouterr().err
@@ -371,8 +369,7 @@ def test_collision_map_show_failure_with_bytes_stderr(
 def test_collision_map_commit_flag(tmp_path, monkeypatch):
     repo, _ = redirect_repo(tmp_path, monkeypatch)
     calls = []
-    monkeypatch.setattr(
-        mm, "run", make_collision_run(calls, short="abc1234"))
+    monkeypatch.setattr(mm, "run", make_collision_run(calls, short="abc1234"))
     rc = mm.main(["collision-map", "--commit"])
     assert rc == 0
     kinds = [collision_kind(c) for c in calls]
@@ -380,26 +377,22 @@ def test_collision_map_commit_flag(tmp_path, monkeypatch):
     add = calls[-2]
     commit = calls[-1]
     assert add == ["git", "add", "shortest-path"]
-    assert commit == ["git", "commit", "-m",
-                      "chore: update shortest-path submodule to abc1234"]
+    assert commit == ["git", "commit", "-m", "chore: update shortest-path submodule to abc1234"]
 
 
-def test_collision_map_commit_failures_return_1(tmp_path, monkeypatch,
-                                                capsys):
+def test_collision_map_commit_failures_return_1(tmp_path, monkeypatch, capsys):
     # A failed `git add` or `git commit` (hook, git error) must
     # surface — an unchecked failure silently loses the gitlink bump.
     for i, kwargs in enumerate(({"add_rc": 1}, {"commit_rc": 1})):
         repo, _ = redirect_repo(tmp_path / str(i), monkeypatch)
         calls = []
-        monkeypatch.setattr(
-            mm, "run", make_collision_run(calls, **kwargs))
+        monkeypatch.setattr(mm, "run", make_collision_run(calls, **kwargs))
         rc = mm.main(["collision-map", "--commit"])
         assert rc == 1
         assert "failed" in capsys.readouterr().err
 
 
-def test_collision_map_no_commit_prints_hint(tmp_path, monkeypatch,
-                                             capsys):
+def test_collision_map_no_commit_prints_hint(tmp_path, monkeypatch, capsys):
     repo, _ = redirect_repo(tmp_path, monkeypatch)
     calls = []
     monkeypatch.setattr(mm, "run", make_collision_run(calls))
@@ -451,20 +444,33 @@ def local_kind(cmd):
     return f"other:{cmd}"
 
 
-def make_local_run(repo, calls, *, branch="maint-x",
-                   upstream="origin/maint-x", upstream_rc=0,
-                   status_out="", download_rc=0,
-                   fetch_rc=0, reset_rc=0, clone_rc=0,
-                   apply_check_rc=0, reverse_check_rc=1, apply_rc=0,
-                   shadow_rc=0, java_rc=0, zip_rc=0, cuts_rc=0,
-                   components_rc=0,
-                   diff_stdout="EDGE TOTALS\n"):
+def make_local_run(
+    repo,
+    calls,
+    *,
+    branch="maint-x",
+    upstream="origin/maint-x",
+    upstream_rc=0,
+    status_out="",
+    download_rc=0,
+    fetch_rc=0,
+    reset_rc=0,
+    clone_rc=0,
+    apply_check_rc=0,
+    reverse_check_rc=1,
+    apply_rc=0,
+    shadow_rc=0,
+    java_rc=0,
+    zip_rc=0,
+    cuts_rc=0,
+    components_rc=0,
+    diff_stdout="EDGE TOTALS\n",
+):
     """fake mm.run for the --local pipeline; fabricates the filesystem
     effects each step would produce under the tmp repo."""
     runelite = repo / "build" / "runelite-work" / "runelite"
     cache_mod = runelite / "cache"
-    download_script = str(
-        repo / "collision-map-update" / "download-latest-cache.sh")
+    download_script = str(repo / "collision-map-update" / "download-latest-cache.sh")
 
     def fake_run(cmd, *, cwd=None, timeout=None, binary=False, stream=False, on_line=None):
         calls.append((list(cmd), cwd))
@@ -472,23 +478,25 @@ def make_local_run(repo, calls, *, branch="maint-x",
         if kind == "branch":
             return cp(cmd, branch)
         if kind == "upstream":
-            return cp(cmd, upstream if upstream_rc == 0 else "",
-                      "" if upstream_rc == 0 else "no upstream",
-                      rc=upstream_rc)
+            return cp(
+                cmd,
+                upstream if upstream_rc == 0 else "",
+                "" if upstream_rc == 0 else "no upstream",
+                rc=upstream_rc,
+            )
         if kind == "status":
             return cp(cmd, status_out)
         if kind == "download":
             (repo / "cache").mkdir(exist_ok=True)
-            (repo / "cache" / "main_file_cache.idx255").write_bytes(
-                b"idx")
-            (repo / "keys.json").write_text(
-                (FIXTURES / "keys_raw.json").read_text())
+            (repo / "cache" / "main_file_cache.idx255").write_bytes(b"idx")
+            (repo / "keys.json").write_text((FIXTURES / "keys_raw.json").read_text())
             return cp(cmd, rc=download_rc)
         if kind == "clone":
             if clone_rc == 0:
                 target = Path(cmd[-1])
-                (target / "cache" / "src" / "main" / "java" / "net" /
-                 "runelite" / "cache").mkdir(parents=True)
+                (target / "cache" / "src" / "main" / "java" / "net" / "runelite" / "cache").mkdir(
+                    parents=True
+                )
                 (target / ".git").mkdir()
             return cp(cmd, stderr="clone failed", rc=clone_rc)
         if kind == "fetch":
@@ -496,8 +504,7 @@ def make_local_run(repo, calls, *, branch="maint-x",
         if kind == "reset":
             return cp(cmd, stderr="reset failed", rc=reset_rc)
         if kind == "apply-check":
-            return cp(cmd, stderr="patch does not apply",
-                      rc=apply_check_rc)
+            return cp(cmd, stderr="patch does not apply", rc=apply_check_rc)
         if kind == "apply-reverse-check":
             return cp(cmd, rc=reverse_check_rc)
         if kind == "apply":
@@ -528,16 +535,16 @@ def make_local_run(repo, calls, *, branch="maint-x",
     return fake_run
 
 
-def prepare_local(tmp_path, monkeypatch, *, cache_ready=True,
-                  existing_zip=True, new_layout=False, **run_kwargs):
+def prepare_local(
+    tmp_path, monkeypatch, *, cache_ready=True, existing_zip=True, new_layout=False, **run_kwargs
+):
     """Common --local setup: redirected repo, stubbed tool check, fake
     run seam.  Returns (repo, submodule, calls)."""
     repo, submodule = redirect_repo(tmp_path, monkeypatch)
     monkeypatch.setattr(mm, "check_tools", lambda names: None)
     # The pipeline copies real inputs out of collision-map-update/ —
     # mirror the directory into the scratch repo.
-    shutil.copytree(ROOT / "collision-map-update",
-                    repo / "collision-map-update")
+    shutil.copytree(ROOT / "collision-map-update", repo / "collision-map-update")
     resources = submodule / "src" / "main" / "resources"
     resources.mkdir(parents=True)
     if existing_zip:
@@ -550,11 +557,9 @@ def prepare_local(tmp_path, monkeypatch, *, cache_ready=True,
         (test_resources / "routing-cuts.bin").write_bytes(b"CUTS")
     if cache_ready:
         (repo / "cache").mkdir()
-        (repo / "keys.json").write_text(
-            (FIXTURES / "keys_patched.json").read_text())
+        (repo / "keys.json").write_text((FIXTURES / "keys_patched.json").read_text())
     calls = []
-    monkeypatch.setattr(
-        mm, "run", make_local_run(repo, calls, **run_kwargs))
+    monkeypatch.setattr(mm, "run", make_local_run(repo, calls, **run_kwargs))
     # The write path regenerates routing-cuts.bin via KaHIP's
     # node_separator — give the tests a fake one on PATH by default.
     fakebin = tmp_path / "bin"
@@ -569,15 +574,24 @@ def prepare_local(tmp_path, monkeypatch, *, cache_ready=True,
 def test_collision_map_local_sequence(tmp_path, monkeypatch, capsys):
     # Cache absent -> the pipeline downloads it first; existing
     # submodule zip -> snapshotted as the diff baseline.
-    repo, submodule, calls = prepare_local(
-        tmp_path, monkeypatch, cache_ready=False)
+    repo, submodule, calls = prepare_local(tmp_path, monkeypatch, cache_ready=False)
     rc = mm.main(["collision-map", "--local"])
     assert rc == 0
     kinds = [local_kind(c) for c, _ in calls]
     assert kinds == [
-        "branch", "upstream", "status", "download", "clone",
-        "apply-check", "apply", "shadowJar", "java", "zip",
-        "routingCuts", "compare"]
+        "branch",
+        "upstream",
+        "status",
+        "download",
+        "clone",
+        "apply-check",
+        "apply",
+        "shadowJar",
+        "java",
+        "zip",
+        "routingCuts",
+        "compare",
+    ]
 
     runelite = repo / "build" / "runelite-work" / "runelite"
     build = repo / "build"
@@ -588,10 +602,14 @@ def test_collision_map_local_sequence(tmp_path, monkeypatch, capsys):
     assert clone[5] == str(runelite)
 
     gradle = next(c for c, _ in calls if local_kind(c) == "shadowJar")
-    assert gradle == [str(runelite / "gradlew"), ":cache:shadowJar",
-                      "-x", "test", "--dependency-verification=off"]
-    gradle_cwd = next(w for c, w in calls
-                      if local_kind(c) == "shadowJar")
+    assert gradle == [
+        str(runelite / "gradlew"),
+        ":cache:shadowJar",
+        "-x",
+        "test",
+        "--dependency-verification=off",
+    ]
+    gradle_cwd = next(w for c, w in calls if local_kind(c) == "shadowJar")
     assert gradle_cwd == runelite
 
     java = next(c for c, _ in calls if local_kind(c) == "java")
@@ -599,8 +617,7 @@ def test_collision_map_local_sequence(tmp_path, monkeypatch, capsys):
     assert str(build / "collision-output") in java
 
     # The new zip landed in the submodule; the old one was preserved.
-    new_zip = (submodule / "src" / "main" / "resources" /
-               "collision-map.zip")
+    new_zip = submodule / "src" / "main" / "resources" / "collision-map.zip"
     assert new_zip.read_bytes() == b"NEWZIP"
     assert (build / "old-collision-map.zip").read_bytes() == b"OLDZIP"
     compare = next(c for c, _ in calls if local_kind(c) == "compare")
@@ -609,8 +626,7 @@ def test_collision_map_local_sequence(tmp_path, monkeypatch, capsys):
     assert "EDGE TOTALS" in capsys.readouterr().out
 
 
-def test_collision_map_local_regenerates_routing_cuts(
-        tmp_path, monkeypatch):
+def test_collision_map_local_regenerates_routing_cuts(tmp_path, monkeypatch):
     # The write path must run routingCuts after the zip lands so the
     # committed cuts fingerprint stays in sync with the new map.
     repo, submodule, calls = prepare_local(tmp_path, monkeypatch)
@@ -618,13 +634,11 @@ def test_collision_map_local_regenerates_routing_cuts(
     assert rc == 0
     cuts = next(c for c, _ in calls if local_kind(c) == "routingCuts")
     assert cuts[1] == "routingCuts"
-    assert str(submodule / "src" / "main" / "resources" /
-               "routing-cuts.bin") in cuts[3]
+    assert str(submodule / "src" / "main" / "resources" / "routing-cuts.bin") in cuts[3]
     assert "node_separator" in cuts[2]
 
 
-def test_collision_map_local_requires_separator_for_cuts(
-        tmp_path, monkeypatch):
+def test_collision_map_local_requires_separator_for_cuts(tmp_path, monkeypatch):
     # Without KaHIP's node_separator the write path must fail rather
     # than land a map whose committed cuts fingerprint is stale.
     repo, submodule, calls = prepare_local(tmp_path, monkeypatch)
@@ -645,91 +659,92 @@ def test_collision_map_local_skip_cuts(tmp_path, monkeypatch, capsys):
 
 
 NEW_LAYOUT_KINDS = [
-    "branch", "upstream", "status", "download", "clone",
-    "apply-check", "apply", "shadowJar", "java", "zip",
-    "routingCuts", "routingComponents", "compare"]
+    "branch",
+    "upstream",
+    "status",
+    "download",
+    "clone",
+    "apply-check",
+    "apply",
+    "shadowJar",
+    "java",
+    "zip",
+    "routingCuts",
+    "routingComponents",
+    "compare",
+]
 
 
 def test_collision_map_local_new_layout_sequence(tmp_path, monkeypatch):
     # With the cuts in src/test/resources the layer is regenerated
     # right after the cuts and before the comparison.
     repo, submodule, calls = prepare_local(
-        tmp_path, monkeypatch, cache_ready=False, new_layout=True)
+        tmp_path, monkeypatch, cache_ready=False, new_layout=True
+    )
     rc = mm.main(["collision-map", "--local"])
     assert rc == 0
     assert [local_kind(c) for c, _ in calls] == NEW_LAYOUT_KINDS
     cuts = next(c for c, _ in calls if local_kind(c) == "routingCuts")
-    assert cuts[3] == ("-ProutingCutsOutput=" + str(
-        submodule / "src" / "test" / "resources" / "routing-cuts.bin"))
-    assert not (submodule / "src" / "main" / "resources" /
-                "routing-cuts.bin").exists()
+    assert cuts[3] == (
+        "-ProutingCutsOutput=" + str(submodule / "src" / "test" / "resources" / "routing-cuts.bin")
+    )
+    assert not (submodule / "src" / "main" / "resources" / "routing-cuts.bin").exists()
 
 
-def test_collision_map_local_new_layout_without_cuts_file_keeps_layout(
-        tmp_path, monkeypatch):
+def test_collision_map_local_new_layout_without_cuts_file_keeps_layout(tmp_path, monkeypatch):
     # A checkout that lost its cuts file is still the new layout: the
     # committed layer marks it, so the cuts are rewritten under
     # src/test/resources and no stray copy lands in the jar's
     # resources.
-    repo, submodule, calls = prepare_local(
-        tmp_path, monkeypatch, new_layout=True)
-    test_cuts = (submodule / "src" / "test" / "resources" /
-                 "routing-cuts.bin")
+    repo, submodule, calls = prepare_local(tmp_path, monkeypatch, new_layout=True)
+    test_cuts = submodule / "src" / "test" / "resources" / "routing-cuts.bin"
     test_cuts.unlink()
-    (submodule / "src" / "main" / "resources" /
-     "routing-components.bin").write_bytes(b"LAYER")
+    (submodule / "src" / "main" / "resources" / "routing-components.bin").write_bytes(b"LAYER")
     rc = mm.main(["collision-map", "--local"])
     assert rc == 0
     cuts = next(c for c, _ in calls if local_kind(c) == "routingCuts")
     assert cuts[3] == "-ProutingCutsOutput=" + str(test_cuts)
     assert test_cuts.is_file()
-    assert not (submodule / "src" / "main" / "resources" /
-                "routing-cuts.bin").exists()
+    assert not (submodule / "src" / "main" / "resources" / "routing-cuts.bin").exists()
     assert "routingComponents" in [local_kind(c) for c, _ in calls]
 
 
-def test_collision_map_local_skip_cuts_without_cuts_file_fails(
-        tmp_path, monkeypatch, capsys):
+def test_collision_map_local_skip_cuts_without_cuts_file_fails(tmp_path, monkeypatch, capsys):
     # --skip-cuts relies on the committed cuts; a missing file must
     # fail clearly instead of silently dropping the component layer.
-    repo, submodule, calls = prepare_local(
-        tmp_path, monkeypatch, new_layout=True)
-    (submodule / "src" / "test" / "resources" /
-     "routing-cuts.bin").unlink()
-    (submodule / "src" / "main" / "resources" /
-     "routing-components.bin").write_bytes(b"LAYER")
+    repo, submodule, calls = prepare_local(tmp_path, monkeypatch, new_layout=True)
+    (submodule / "src" / "test" / "resources" / "routing-cuts.bin").unlink()
+    (submodule / "src" / "main" / "resources" / "routing-components.bin").write_bytes(b"LAYER")
     rc = mm.main(["collision-map", "--local", "--skip-cuts"])
     assert rc == 1
     assert "routing-cuts.bin not found" in capsys.readouterr().err
     assert "routingComponents" not in [local_kind(c) for c, _ in calls]
 
 
-def test_collision_map_local_regenerates_routing_components(
-        tmp_path, monkeypatch, capsys):
-    repo, submodule, calls = prepare_local(
-        tmp_path, monkeypatch, new_layout=True)
+def test_collision_map_local_regenerates_routing_components(tmp_path, monkeypatch, capsys):
+    repo, submodule, calls = prepare_local(tmp_path, monkeypatch, new_layout=True)
     rc = mm.main(["collision-map", "--local"])
     assert rc == 0
-    argv, cwd = next((c, w) for c, w in calls
-                     if local_kind(c) == "routingComponents")
+    argv, cwd = next((c, w) for c, w in calls if local_kind(c) == "routingComponents")
     assert argv[0] == str(repo / "gradlew")
     assert argv[1] == "routingComponents"
-    assert "-ProutingCutsFile=" + str(
-        submodule / "src" / "test" / "resources" /
-        "routing-cuts.bin") in argv
-    assert "-ProutingComponentsOutput=" + str(
-        submodule / "src" / "main" / "resources" /
-        "routing-components.bin") in argv
+    assert (
+        "-ProutingCutsFile=" + str(submodule / "src" / "test" / "resources" / "routing-cuts.bin")
+        in argv
+    )
+    assert (
+        "-ProutingComponentsOutput="
+        + str(submodule / "src" / "main" / "resources" / "routing-components.bin")
+        in argv
+    )
     assert cwd == repo
     assert "routing-components.bin regenerated" in capsys.readouterr().out
 
 
-def test_collision_map_local_skip_cuts_still_regenerates_components(
-        tmp_path, monkeypatch, capsys):
+def test_collision_map_local_skip_cuts_still_regenerates_components(tmp_path, monkeypatch, capsys):
     # The layer must match whatever cuts are committed, so it is
     # rebuilt even when the cuts are not.
-    repo, submodule, calls = prepare_local(
-        tmp_path, monkeypatch, new_layout=True)
+    repo, submodule, calls = prepare_local(tmp_path, monkeypatch, new_layout=True)
     monkeypatch.setenv("PATH", "/nonexistent")
     rc = mm.main(["collision-map", "--local", "--skip-cuts"])
     assert rc == 0
@@ -739,10 +754,8 @@ def test_collision_map_local_skip_cuts_still_regenerates_components(
     assert "stale" in capsys.readouterr().err
 
 
-def test_collision_map_local_components_failure_fails(
-        tmp_path, monkeypatch, capsys):
-    repo, submodule, calls = prepare_local(
-        tmp_path, monkeypatch, new_layout=True, components_rc=1)
+def test_collision_map_local_components_failure_fails(tmp_path, monkeypatch, capsys):
+    repo, submodule, calls = prepare_local(tmp_path, monkeypatch, new_layout=True, components_rc=1)
     rc = mm.main(["collision-map", "--local"])
     assert rc == 1
     captured = capsys.readouterr()
@@ -751,10 +764,8 @@ def test_collision_map_local_components_failure_fails(
     assert "compare" not in [local_kind(c) for c, _ in calls]
 
 
-def test_compare_only_new_layout_skips_regeneration(
-        tmp_path, monkeypatch):
-    repo, submodule, calls = prepare_local(
-        tmp_path, monkeypatch, new_layout=True)
+def test_compare_only_new_layout_skips_regeneration(tmp_path, monkeypatch):
+    repo, submodule, calls = prepare_local(tmp_path, monkeypatch, new_layout=True)
     rc = mm.main(["collision-map", "--local", "--compare-only"])
     assert rc == 0
     kinds = [local_kind(c) for c, _ in calls]
@@ -774,8 +785,7 @@ def test_collision_map_local_cleans_stale_output(tmp_path, monkeypatch):
     rc = mm.main(["collision-map", "--local"])
     assert rc == 0
     assert not (output_dir / "stale.bin").exists()
-    new_zip = (submodule / "src" / "main" / "resources" /
-               "collision-map.zip")
+    new_zip = submodule / "src" / "main" / "resources" / "collision-map.zip"
     assert new_zip.read_bytes() == b"NEWZIP"
 
 
@@ -804,8 +814,7 @@ def test_collision_map_local_missing_tool_aborts(tmp_path, monkeypatch):
 
 
 def test_collision_map_local_refuses_master(tmp_path, monkeypatch):
-    repo, _, calls = prepare_local(
-        tmp_path, monkeypatch, branch="master")
+    repo, _, calls = prepare_local(tmp_path, monkeypatch, branch="master")
     with pytest.raises(SystemExit):
         mm.main(["collision-map", "--local"])
     kinds = [local_kind(c) for c, _ in calls]
@@ -820,10 +829,8 @@ def test_collision_map_local_refuses_detached(tmp_path, monkeypatch):
     assert kinds == ["branch"]
 
 
-def test_collision_map_local_refuses_upstream_tracking(tmp_path,
-                                                     monkeypatch):
-    repo, _, calls = prepare_local(
-        tmp_path, monkeypatch, upstream="upstream/master")
+def test_collision_map_local_refuses_upstream_tracking(tmp_path, monkeypatch):
+    repo, _, calls = prepare_local(tmp_path, monkeypatch, upstream="upstream/master")
     with pytest.raises(SystemExit):
         mm.main(["collision-map", "--local"])
     kinds = [local_kind(c) for c, _ in calls]
@@ -831,10 +838,8 @@ def test_collision_map_local_refuses_upstream_tracking(tmp_path,
     assert "clone" not in kinds and "download" not in kinds
 
 
-def test_collision_map_local_no_upstream_warns_but_allows(
-        tmp_path, monkeypatch, capsys):
-    repo, _, calls = prepare_local(
-        tmp_path, monkeypatch, upstream_rc=1, existing_zip=False)
+def test_collision_map_local_no_upstream_warns_but_allows(tmp_path, monkeypatch, capsys):
+    repo, _, calls = prepare_local(tmp_path, monkeypatch, upstream_rc=1, existing_zip=False)
     rc = mm.main(["collision-map", "--local"])
     assert rc == 0
     assert "no upstream" in capsys.readouterr().err
@@ -842,33 +847,25 @@ def test_collision_map_local_no_upstream_warns_but_allows(
     assert "clone" in kinds
 
 
-def test_collision_map_local_existing_clone_refreshed(tmp_path,
-                                                      monkeypatch):
-    repo, _, calls = prepare_local(
-        tmp_path, monkeypatch, existing_zip=False)
+def test_collision_map_local_existing_clone_refreshed(tmp_path, monkeypatch):
+    repo, _, calls = prepare_local(tmp_path, monkeypatch, existing_zip=False)
     runelite = repo / "build" / "runelite-work" / "runelite"
     cache_mod = runelite / "cache"
-    (cache_mod / "src" / "main" / "java" / "net" / "runelite" /
-     "cache").mkdir(parents=True)
+    (cache_mod / "src" / "main" / "java" / "net" / "runelite" / "cache").mkdir(parents=True)
     (runelite / ".git").mkdir()
     rc = mm.main(["collision-map", "--local"])
     assert rc == 0
     kinds = [local_kind(c) for c, _ in calls]
     assert "clone" not in kinds
     assert "fetch" in kinds and "reset" in kinds
-    assert kinds.index("fetch") < kinds.index("reset") < \
-        kinds.index("apply-check")
+    assert kinds.index("fetch") < kinds.index("reset") < kinds.index("apply-check")
 
 
-def test_collision_map_local_existing_clone_failures(
-        tmp_path, monkeypatch, capsys):
+def test_collision_map_local_existing_clone_failures(tmp_path, monkeypatch, capsys):
     # An unchecked fetch/reset builds whatever the clone happens to
     # hold — each failure must abort the pipeline with a diagnostic.
-    for i, kwargs in enumerate(({"fetch_rc": 128},
-                                {"reset_rc": 128})):
-        repo, _, calls = prepare_local(
-            tmp_path / str(i), monkeypatch, existing_zip=False,
-            **kwargs)
+    for i, kwargs in enumerate(({"fetch_rc": 128}, {"reset_rc": 128})):
+        repo, _, calls = prepare_local(tmp_path / str(i), monkeypatch, existing_zip=False, **kwargs)
         runelite = repo / "build" / "runelite-work" / "runelite"
         (runelite / ".git").mkdir(parents=True)
         rc = mm.main(["collision-map", "--local"])
@@ -878,10 +875,8 @@ def test_collision_map_local_existing_clone_failures(
         assert "shadowJar" not in kinds and "java" not in kinds
 
 
-def test_collision_map_local_clone_failure(tmp_path, monkeypatch,
-                                           capsys):
-    repo, _, calls = prepare_local(
-        tmp_path, monkeypatch, existing_zip=False, clone_rc=128)
+def test_collision_map_local_clone_failure(tmp_path, monkeypatch, capsys):
+    repo, _, calls = prepare_local(tmp_path, monkeypatch, existing_zip=False, clone_rc=128)
     rc = mm.main(["collision-map", "--local"])
     assert rc == 1
     assert "git clone of runelite failed" in capsys.readouterr().err
@@ -891,10 +886,8 @@ def test_collision_map_local_clone_failure(tmp_path, monkeypatch,
     assert "apply-check" not in kinds and "shadowJar" not in kinds
 
 
-def test_collision_map_local_apply_failure(tmp_path, monkeypatch,
-                                           capsys):
-    repo, _, calls = prepare_local(
-        tmp_path, monkeypatch, existing_zip=False, apply_rc=1)
+def test_collision_map_local_apply_failure(tmp_path, monkeypatch, capsys):
+    repo, _, calls = prepare_local(tmp_path, monkeypatch, existing_zip=False, apply_rc=1)
     rc = mm.main(["collision-map", "--local"])
     assert rc == 1
     assert "git apply" in capsys.readouterr().err
@@ -902,11 +895,10 @@ def test_collision_map_local_apply_failure(tmp_path, monkeypatch,
     assert "shadowJar" not in kinds
 
 
-def test_collision_map_local_patch_already_applied(tmp_path,
-                                                   monkeypatch, capsys):
+def test_collision_map_local_patch_already_applied(tmp_path, monkeypatch, capsys):
     repo, _, calls = prepare_local(
-        tmp_path, monkeypatch, existing_zip=False,
-        apply_check_rc=1, reverse_check_rc=0)
+        tmp_path, monkeypatch, existing_zip=False, apply_check_rc=1, reverse_check_rc=0
+    )
     rc = mm.main(["collision-map", "--local"])
     assert rc == 0
     kinds = [local_kind(c) for c, _ in calls]
@@ -927,12 +919,10 @@ def test_collision_map_local_old_zip_preserved(tmp_path, monkeypatch):
     assert compare[2] == str(old_zip)
 
 
-def test_collision_map_local_no_baseline_no_diff_message(
-        tmp_path, monkeypatch, capsys):
+def test_collision_map_local_no_baseline_no_diff_message(tmp_path, monkeypatch, capsys):
     # With no prior collision-map.zip there is no diff — the closing
     # message must not claim there is one.
-    repo, _, calls = prepare_local(
-        tmp_path, monkeypatch, existing_zip=False)
+    repo, _, calls = prepare_local(tmp_path, monkeypatch, existing_zip=False)
     rc = mm.main(["collision-map", "--local"])
     assert rc == 0
     kinds = [local_kind(c) for c, _ in calls]
@@ -942,10 +932,8 @@ def test_collision_map_local_no_baseline_no_diff_message(
     assert "review the diff" not in out
 
 
-def test_collision_map_local_missing_cache_downloads_first(
-        tmp_path, monkeypatch):
-    repo, _, calls = prepare_local(
-        tmp_path, monkeypatch, cache_ready=False, existing_zip=False)
+def test_collision_map_local_missing_cache_downloads_first(tmp_path, monkeypatch):
+    repo, _, calls = prepare_local(tmp_path, monkeypatch, cache_ready=False, existing_zip=False)
     rc = mm.main(["collision-map", "--local"])
     assert rc == 0
     kinds = [local_kind(c) for c, _ in calls]
@@ -957,15 +945,15 @@ def test_compare_only_skips_write_gates(tmp_path, monkeypatch):
     # first gate; --compare-only writes nothing into the submodule so
     # the write-branch/clean-worktree gates do not apply.
     repo, _, calls = prepare_local(
-        tmp_path / "plain", monkeypatch, branch="master",
-        status_out=" M dirty.tsv")
+        tmp_path / "plain", monkeypatch, branch="master", status_out=" M dirty.tsv"
+    )
     with pytest.raises(SystemExit):
         mm.main(["collision-map", "--local"])
     assert [local_kind(c) for c, _ in calls] == ["branch"]
 
     repo, _, calls = prepare_local(
-        tmp_path / "compare", monkeypatch, branch="master",
-        status_out=" M dirty.tsv")
+        tmp_path / "compare", monkeypatch, branch="master", status_out=" M dirty.tsv"
+    )
     rc = mm.main(["collision-map", "--local", "--compare-only"])
     assert rc == 0
     kinds = [local_kind(c) for c, _ in calls]
@@ -978,8 +966,7 @@ def test_compare_only_diverts_output(tmp_path, monkeypatch):
     repo, submodule, calls = prepare_local(tmp_path, monkeypatch)
     rc = mm.main(["collision-map", "--local", "--compare-only"])
     assert rc == 0
-    new_zip = (submodule / "src" / "main" / "resources" /
-               "collision-map.zip")
+    new_zip = submodule / "src" / "main" / "resources" / "collision-map.zip"
     assert new_zip.read_bytes() == b"OLDZIP"
     staged = repo / "build" / "validate-collision-map.zip"
     assert staged.read_bytes() == b"NEWZIP"
@@ -1022,8 +1009,7 @@ def test_local_compare_failure_returns_1(tmp_path, monkeypatch, capsys):
 
 
 def test_compare_only_no_baseline(tmp_path, monkeypatch, capsys):
-    repo, _, calls = prepare_local(tmp_path, monkeypatch,
-                                   existing_zip=False)
+    repo, _, calls = prepare_local(tmp_path, monkeypatch, existing_zip=False)
     rc = mm.main(["collision-map", "--local", "--compare-only"])
     assert rc == 0
     kinds = [local_kind(c) for c, _ in calls]
@@ -1056,8 +1042,7 @@ def test_local_unchanged(tmp_path, monkeypatch, capsys):
     assert rc == 0
     kinds = [local_kind(c) for c, _ in calls]
     assert kinds[:3] == ["branch", "upstream", "status"]
-    new_zip = (submodule / "src" / "main" / "resources" /
-               "collision-map.zip")
+    new_zip = submodule / "src" / "main" / "resources" / "collision-map.zip"
     assert new_zip.read_bytes() == b"NEWZIP"
     assert not (repo / "build" / "validate-collision-map.zip").exists()
     assert "commit on your origin" in capsys.readouterr().out
@@ -1075,21 +1060,35 @@ def write_gate_kind(cmd):
     return f"other:{cmd}"
 
 
-def make_dump_run(repo, calls, *, branch="maint-x",
-                  upstream="origin/maint-x", upstream_rc=0,
-                  status_out="", league_rc=0, f2p_rc=0, bank_rc=0,
-                  script_rc=0, script_stdout=""):
+def make_dump_run(
+    repo,
+    calls,
+    *,
+    branch="maint-x",
+    upstream="origin/maint-x",
+    upstream_rc=0,
+    status_out="",
+    league_rc=0,
+    f2p_rc=0,
+    bank_rc=0,
+    script_rc=0,
+    script_stdout="",
+):
     """fake mm.run for the regions/bank subcommands: answers the
     write-gate git probes and fabricates each dumper's build/ output."""
+
     def fake_run(cmd, *, cwd=None, timeout=None, binary=False, stream=False, on_line=None):
         calls.append((list(cmd), cwd, timeout))
         kind = write_gate_kind(cmd)
         if kind == "branch":
             return cp(cmd, branch)
         if kind == "upstream":
-            return cp(cmd, upstream if upstream_rc == 0 else "",
-                      "" if upstream_rc == 0 else "no upstream",
-                      rc=upstream_rc)
+            return cp(
+                cmd,
+                upstream if upstream_rc == 0 else "",
+                "" if upstream_rc == 0 else "no upstream",
+                rc=upstream_rc,
+            )
         if kind == "status":
             return cp(cmd, status_out)
         if cmd[:2] == ["./gradlew", "leagueRegionDump"]:
@@ -1114,17 +1113,16 @@ def make_dump_run(repo, calls, *, branch="maint-x",
     return fake_run
 
 
-def prepare_dump_repo(tmp_path, monkeypatch, *, cache_ready=True,
-                      f2p_resources=False, f2p_java=False,
-                      **run_kwargs):
+def prepare_dump_repo(
+    tmp_path, monkeypatch, *, cache_ready=True, f2p_resources=False, f2p_java=False, **run_kwargs
+):
     """Common regions/bank setup: redirected repo with cache + keys and
     the submodule's existing leagues/ resource dir.  Returns
     (repo, submodule, calls)."""
     repo, submodule = redirect_repo(tmp_path, monkeypatch)
     if cache_ready:
         (repo / "cache").mkdir()
-        (repo / "keys.json").write_text(
-            (FIXTURES / "keys_patched.json").read_text())
+        (repo / "keys.json").write_text((FIXTURES / "keys_patched.json").read_text())
     resources = submodule / "src" / "main" / "resources"
     (resources / "leagues").mkdir(parents=True)
     (resources / "leagues" / "regions.tsv").write_text("OLD\n")
@@ -1133,11 +1131,9 @@ def prepare_dump_repo(tmp_path, monkeypatch, *, cache_ready=True,
     if f2p_java:
         pkg = submodule / "src" / "main" / "java" / "shortestpath" / "f2p"
         pkg.mkdir(parents=True)
-        (pkg / "F2pRegionChecker.java").write_text(
-            "class F2pRegionChecker {}\n")
+        (pkg / "F2pRegionChecker.java").write_text("class F2pRegionChecker {}\n")
     calls = []
-    monkeypatch.setattr(
-        mm, "run", make_dump_run(repo, calls, **run_kwargs))
+    monkeypatch.setattr(mm, "run", make_dump_run(repo, calls, **run_kwargs))
     return repo, submodule, calls
 
 
@@ -1151,12 +1147,18 @@ def test_regions_invokes_both_dumps_sequentially(tmp_path, monkeypatch):
     assert rc == 0
     dumps = gradle_calls(calls)
     assert dumps == [
-        ["./gradlew", "leagueRegionDump",
-         f"-PleagueRegionsCacheDir={repo / 'cache'}",
-         f"-PleagueRegionsXteaPath={repo / 'keys.json'}"],
-        ["./gradlew", "f2pRegionDump",
-         f"-Pf2pRegionsCacheDir={repo / 'cache'}",
-         f"-Pf2pRegionsXteaPath={repo / 'keys.json'}"],
+        [
+            "./gradlew",
+            "leagueRegionDump",
+            f"-PleagueRegionsCacheDir={repo / 'cache'}",
+            f"-PleagueRegionsXteaPath={repo / 'keys.json'}",
+        ],
+        [
+            "./gradlew",
+            "f2pRegionDump",
+            f"-Pf2pRegionsCacheDir={repo / 'cache'}",
+            f"-Pf2pRegionsXteaPath={repo / 'keys.json'}",
+        ],
     ]
     for cmd, cwd, timeout in calls:
         if cmd[0] == "./gradlew":
@@ -1168,44 +1170,36 @@ def test_regions_copies_leagues_unconditionally(tmp_path, monkeypatch):
     repo, submodule, calls = prepare_dump_repo(tmp_path, monkeypatch)
     rc = mm.main(["regions"])
     assert rc == 0
-    copied = (submodule / "src" / "main" / "resources" / "leagues" /
-              "regions.tsv")
+    copied = submodule / "src" / "main" / "resources" / "leagues" / "regions.tsv"
     assert copied.read_text() == "1\tVARLAMORE\n"
 
 
-def test_regions_f2p_skipped_without_consumer(tmp_path, monkeypatch,
-                                              capsys):
+def test_regions_f2p_skipped_without_consumer(tmp_path, monkeypatch, capsys):
     repo, submodule, calls = prepare_dump_repo(tmp_path, monkeypatch)
     rc = mm.main(["regions"])
     assert rc == 0
-    f2p_out = (submodule / "src" / "main" / "resources" / "f2p" /
-               "regions.tsv")
+    f2p_out = submodule / "src" / "main" / "resources" / "f2p" / "regions.tsv"
     assert not f2p_out.exists()
     # The dump still ran — only the copy is gated.
-    assert any(c[:2] == ["./gradlew", "f2pRegionDump"]
-               for c in gradle_calls(calls))
+    assert any(c[:2] == ["./gradlew", "f2pRegionDump"] for c in gradle_calls(calls))
     out = capsys.readouterr().out
     assert "build/f2p-regions/regions.tsv" in out
     assert "--f2p" in out
 
 
 def test_regions_f2p_copied_when_consumer_present(tmp_path, monkeypatch):
-    repo, submodule, calls = prepare_dump_repo(
-        tmp_path, monkeypatch, f2p_resources=True)
+    repo, submodule, calls = prepare_dump_repo(tmp_path, monkeypatch, f2p_resources=True)
     rc = mm.main(["regions"])
     assert rc == 0
-    copied = (submodule / "src" / "main" / "resources" / "f2p" /
-              "regions.tsv")
+    copied = submodule / "src" / "main" / "resources" / "f2p" / "regions.tsv"
     assert copied.read_text() == "2\tF2P\n"
 
 
 def test_regions_f2p_copied_when_java_consumer(tmp_path, monkeypatch):
-    repo, submodule, calls = prepare_dump_repo(
-        tmp_path, monkeypatch, f2p_java=True)
+    repo, submodule, calls = prepare_dump_repo(tmp_path, monkeypatch, f2p_java=True)
     rc = mm.main(["regions"])
     assert rc == 0
-    copied = (submodule / "src" / "main" / "resources" / "f2p" /
-              "regions.tsv")
+    copied = submodule / "src" / "main" / "resources" / "f2p" / "regions.tsv"
     assert copied.read_text() == "2\tF2P\n"
 
 
@@ -1213,23 +1207,20 @@ def test_regions_f2p_forced_flag(tmp_path, monkeypatch):
     repo, submodule, calls = prepare_dump_repo(tmp_path, monkeypatch)
     rc = mm.main(["regions", "--f2p"])
     assert rc == 0
-    copied = (submodule / "src" / "main" / "resources" / "f2p" /
-              "regions.tsv")
+    copied = submodule / "src" / "main" / "resources" / "f2p" / "regions.tsv"
     assert copied.read_text() == "2\tF2P\n"
 
 
 def test_regions_refuses_on_master_and_detached(tmp_path, monkeypatch):
     for name, branch in (("a", "master"), ("b", "HEAD")):
-        repo, _, calls = prepare_dump_repo(
-            tmp_path / name, monkeypatch, branch=branch)
+        repo, _, calls = prepare_dump_repo(tmp_path / name, monkeypatch, branch=branch)
         rc = mm.main(["regions"])
         assert rc == 1
         assert gradle_calls(calls) == []
 
 
 def test_regions_missing_cache_refuses(tmp_path, monkeypatch, capsys):
-    repo, _, calls = prepare_dump_repo(
-        tmp_path, monkeypatch, cache_ready=False)
+    repo, _, calls = prepare_dump_repo(tmp_path, monkeypatch, cache_ready=False)
     rc = mm.main(["regions"])
     assert rc == 1
     assert "maintenance.py cache" in capsys.readouterr().err
@@ -1241,34 +1232,36 @@ def test_bank_sequence(tmp_path, monkeypatch):
     rc = mm.main(["bank"])
     assert rc == 0
     dumps = gradle_calls(calls)
-    assert dumps == [[
-        "./gradlew", "bankTileDump",
-        f"-PbankTileCacheDir={repo / 'cache'}",
-        f"-PbankTileXteaPath={repo / 'keys.json'}"]]
+    assert dumps == [
+        [
+            "./gradlew",
+            "bankTileDump",
+            f"-PbankTileCacheDir={repo / 'cache'}",
+            f"-PbankTileXteaPath={repo / 'keys.json'}",
+        ]
+    ]
     # The dump must use its default output path — the same hardcoded
     # PLACEMENTS_TSV rebuild_bank_tsv.py reads.
     assert not any("bankTileOutput" in arg for arg in dumps[0])
     script_calls = [c for c, _, _ in calls if c[0] == sys.executable]
-    assert script_calls == [[
-        sys.executable,
-        str(repo / "scripts" / "rebuild_bank_tsv.py")]]
-    kinds = [("dump" if c[0] == "./gradlew" else "script")
-             for c, _, _ in calls if c[0] in ("./gradlew",
-                                              sys.executable)]
+    assert script_calls == [[sys.executable, str(repo / "scripts" / "rebuild_bank_tsv.py")]]
+    kinds = [
+        ("dump" if c[0] == "./gradlew" else "script")
+        for c, _, _ in calls
+        if c[0] in ("./gradlew", sys.executable)
+    ]
     assert kinds == ["dump", "script"]
 
 
 def test_bank_refuses_on_master(tmp_path, monkeypatch):
-    repo, _, calls = prepare_dump_repo(
-        tmp_path, monkeypatch, branch="master")
+    repo, _, calls = prepare_dump_repo(tmp_path, monkeypatch, branch="master")
     rc = mm.main(["bank"])
     assert rc == 1
     assert gradle_calls(calls) == []
 
 
 def test_bank_missing_cache_refuses(tmp_path, monkeypatch, capsys):
-    repo, _, calls = prepare_dump_repo(
-        tmp_path, monkeypatch, cache_ready=False)
+    repo, _, calls = prepare_dump_repo(tmp_path, monkeypatch, cache_ready=False)
     rc = mm.main(["bank"])
     assert rc == 1
     assert "maintenance.py cache" in capsys.readouterr().err
@@ -1281,9 +1274,10 @@ def test_bank_missing_cache_refuses(tmp_path, monkeypatch, capsys):
 def load_vsr():
     """Load scripts/verify_seasonal_regions.py as a module."""
     import os  # noqa: F401  (kept local: vsr constants are os.path-based)
+
     spec = importlib.util.spec_from_file_location(
-        "verify_seasonal_regions",
-        ROOT / "scripts" / "verify_seasonal_regions.py")
+        "verify_seasonal_regions", ROOT / "scripts" / "verify_seasonal_regions.py"
+    )
     vsr = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(vsr)
     return vsr
@@ -1291,17 +1285,18 @@ def load_vsr():
 
 def test_transports_path_points_at_submodule():
     import os
+
     vsr = load_vsr()
     expected = os.path.join(
-        vsr.REPO,
-        "shortest-path/src/main/resources/transports/"
-        "seasonal_transports.tsv")
+        vsr.REPO, "shortest-path/src/main/resources/transports/seasonal_transports.tsv"
+    )
     assert vsr.TRANSPORTS == expected
     assert ".." not in vsr.TRANSPORTS
 
 
 def test_transports_path_resolves_inside_submodule():
     import os
+
     vsr = load_vsr()
     sub = os.path.realpath(os.path.join(vsr.REPO, "shortest-path"))
     assert os.path.realpath(vsr.TRANSPORTS).startswith(sub + os.sep)
@@ -1312,18 +1307,17 @@ def test_vsr_codes_match_only_as_whole_words():
     # Fairy-ring codes match only as whole words — a destination name
     # that merely contains the letters must not claim the code's
     # region.
-    assert vsr.expected_region(
-        "Fairy Mushroom: Morytania - CKS (Canifis)",
-        vsr.MUSHROOM) == "MORYTANIA"
-    assert vsr.expected_region(
-        "Fairy Mushroom: Nowhere - Blocksdale", vsr.MUSHROOM) is None
-    assert vsr.expected_region(
-        "Fairy Mushroom: Nowhere - Distant Shore",
-        vsr.MUSHROOM) is None
+    assert (
+        vsr.expected_region("Fairy Mushroom: Morytania - CKS (Canifis)", vsr.MUSHROOM)
+        == "MORYTANIA"
+    )
+    assert vsr.expected_region("Fairy Mushroom: Nowhere - Blocksdale", vsr.MUSHROOM) is None
+    assert vsr.expected_region("Fairy Mushroom: Nowhere - Distant Shore", vsr.MUSHROOM) is None
     # Named destinations still match as substrings.
-    assert vsr.expected_region(
-        "Fairy Mushroom: Asgarnia - Port Sarim (planted)",
-        vsr.MUSHROOM) == "ASGARNIA"
+    assert (
+        vsr.expected_region("Fairy Mushroom: Asgarnia - Port Sarim (planted)", vsr.MUSHROOM)
+        == "ASGARNIA"
+    )
 
 
 def test_vsr_load_bboxes_missing_file_exits(tmp_path):
@@ -1350,12 +1344,12 @@ def test_vsr_load_bboxes_matches_generator_grammar(tmp_path, capsys):
     vsr = load_vsr()
     tsv = tmp_path / "bboxes.tsv"
     tsv.write_text(
-        "VARLAMORE 1 2 3 4\n"        # space-separated: accepted
-        "karamja\t5\t6\t7\t8\n"      # lower-case name: upper-cased
-        "DESERT\t9\n"                # wrong arity: skipped + diagnostic
-        "WILDERNESS\t5\t1\t0\t1\n")  # inverted box: skipped + diagnostic
-    assert vsr.load_bboxes(tsv) == [("VARLAMORE", 1, 2, 3, 4),
-                                    ("KARAMJA", 5, 6, 7, 8)]
+        "VARLAMORE 1 2 3 4\n"  # space-separated: accepted
+        "karamja\t5\t6\t7\t8\n"  # lower-case name: upper-cased
+        "DESERT\t9\n"  # wrong arity: skipped + diagnostic
+        "WILDERNESS\t5\t1\t0\t1\n"
+    )  # inverted box: skipped + diagnostic
+    assert vsr.load_bboxes(tsv) == [("VARLAMORE", 1, 2, 3, 4), ("KARAMJA", 5, 6, 7, 8)]
     err = capsys.readouterr().err
     assert "expected 5" in err
     assert "inverted" in err
@@ -1372,10 +1366,13 @@ def test_seasonal_invokes_script(tmp_path, monkeypatch):
     monkeypatch.setattr(mm, "run", fake_run)
     rc = mm.main(["seasonal"])
     assert rc == 2
-    assert calls == [([sys.executable,
-                      str(repo / "scripts" /
-                          "verify_seasonal_regions.py")],
-                      repo, mm.SCRIPT_TIMEOUT_SECONDS)]
+    assert calls == [
+        (
+            [sys.executable, str(repo / "scripts" / "verify_seasonal_regions.py")],
+            repo,
+            mm.SCRIPT_TIMEOUT_SECONDS,
+        )
+    ]
 
 
 def test_seasonal_does_not_require_branch(tmp_path, monkeypatch):
@@ -1399,19 +1396,24 @@ def test_seasonal_does_not_require_branch(tmp_path, monkeypatch):
 # ---------- refresh chain + probes ----------
 
 
-def make_gate_run(calls, *, branch="maint-x", upstream="origin/maint-x",
-                  upstream_rc=0, status_out=""):
+def make_gate_run(
+    calls, *, branch="maint-x", upstream="origin/maint-x", upstream_rc=0, status_out=""
+):
     """fake mm.run answering only the write-gate git probes; any other
     argv fails the test."""
+
     def fake_run(cmd, *, cwd=None, timeout=None, binary=False, stream=False, on_line=None):
         calls.append(list(cmd))
         kind = write_gate_kind(cmd)
         if kind == "branch":
             return cp(cmd, branch)
         if kind == "upstream":
-            return cp(cmd, upstream if upstream_rc == 0 else "",
-                      "" if upstream_rc == 0 else "no upstream",
-                      rc=upstream_rc)
+            return cp(
+                cmd,
+                upstream if upstream_rc == 0 else "",
+                "" if upstream_rc == 0 else "no upstream",
+                rc=upstream_rc,
+            )
         if kind == "status":
             return cp(cmd, status_out)
         raise AssertionError(f"unexpected argv: {cmd}")
@@ -1434,11 +1436,11 @@ def install_refresh_spies(monkeypatch, results=None):
             events.append(name)
             captured[name] = a
             return results.get(name, 0)
+
         return one_arg
 
     monkeypatch.setattr(mm, "do_collision_map", spy("collision"))
-    monkeypatch.setattr(mm, "do_collision_map_local",
-                        spy("collision-local"))
+    monkeypatch.setattr(mm, "do_collision_map_local", spy("collision-local"))
 
     def cache_spy():
         events.append("cache")
@@ -1463,8 +1465,7 @@ def test_refresh_order(tmp_path, monkeypatch):
     events, _, _ = prepare_refresh(tmp_path, monkeypatch)
     rc = mm.main(["refresh"])
     assert rc == 0
-    assert events == ["collision", "cache", "regions", "bank",
-                      "seasonal"]
+    assert events == ["collision", "cache", "regions", "bank", "seasonal"]
 
 
 def test_refresh_args_cover_step_attrs(tmp_path, monkeypatch):
@@ -1485,8 +1486,7 @@ def test_refresh_local_forwarded(tmp_path, monkeypatch):
 
 
 def test_refresh_aborts_on_first_failure(tmp_path, monkeypatch, capsys):
-    events, _, _ = prepare_refresh(
-        tmp_path, monkeypatch, {"regions": 1})
+    events, _, _ = prepare_refresh(tmp_path, monkeypatch, {"regions": 1})
     rc = mm.main(["refresh"])
     assert rc == 1
     assert events == ["collision", "cache", "regions"]
@@ -1501,8 +1501,7 @@ def test_refresh_skip_collision(tmp_path, monkeypatch):
 
 
 def test_refresh_requires_write_branch_up_front(tmp_path, monkeypatch):
-    events, _, _ = prepare_refresh(
-        tmp_path, monkeypatch, branch="master")
+    events, _, _ = prepare_refresh(tmp_path, monkeypatch, branch="master")
     rc = mm.main(["refresh"])
     assert rc == 1
     assert events == []
@@ -1511,6 +1510,7 @@ def test_refresh_requires_write_branch_up_front(tmp_path, monkeypatch):
 def make_probe_run(calls, *, fail=()):
     """fake mm.run for the probes subcommand — records each gradle
     argv; tasks named in ``fail`` exit 1."""
+
     def fake_run(cmd, *, cwd=None, timeout=None, binary=False, stream=False, on_line=None):
         calls.append((list(cmd), cwd, timeout))
         assert cmd[0] == "./gradlew", f"non-gradle argv: {cmd}"
@@ -1520,13 +1520,11 @@ def make_probe_run(calls, *, fail=()):
     return fake_run
 
 
-def prepare_probes_repo(tmp_path, monkeypatch, *, cache_ready=True,
-                        **run_kwargs):
+def prepare_probes_repo(tmp_path, monkeypatch, *, cache_ready=True, **run_kwargs):
     repo, _ = redirect_repo(tmp_path, monkeypatch)
     if cache_ready:
         (repo / "cache").mkdir()
-        (repo / "keys.json").write_text(
-            (FIXTURES / "keys_patched.json").read_text())
+        (repo / "keys.json").write_text((FIXTURES / "keys_patched.json").read_text())
     calls = []
     monkeypatch.setattr(mm, "run", make_probe_run(calls, **run_kwargs))
     return repo, calls
@@ -1538,21 +1536,17 @@ def test_probes_default_sequence(tmp_path, monkeypatch):
     assert rc == 0
     expected = [
         ("leagueIdProbe", "leagueId", "leagueId"),
-        ("leagueTeleportItemDump", "leagueTeleportItem",
-         "leagueTeleportItem"),
+        ("leagueTeleportItemDump", "leagueTeleportItem", "leagueTeleportItem"),
         ("leagueAreaStructDump", "leagueAreaStruct", "leagueAreaStruct"),
         ("leagueScriptScan", "leagueScript", "leagueScript"),
         ("briefcaseEnumProbe", "briefcaseEnum", "briefcaseEnum"),
-        ("briefcaseParamScriptScan", "briefcaseParam",
-         "briefcaseParam"),
+        ("briefcaseParamScriptScan", "briefcaseParam", "briefcaseParam"),
         ("briefcaseTeleportTables", "briefcaseTt", None),
-        ("sailingAmenityVarbitDump", "sailingAmenity",
-         "sailingAmenity"),
+        ("sailingAmenityVarbitDump", "sailingAmenity", "sailingAmenity"),
     ]
     built = []
     for task, cache_prop, xtea_prop in expected:
-        argv = ["./gradlew", task,
-                f"-P{cache_prop}CacheDir={repo / 'cache'}"]
+        argv = ["./gradlew", task, f"-P{cache_prop}CacheDir={repo / 'cache'}"]
         if xtea_prop:
             argv.append(f"-P{xtea_prop}XteaPath={repo / 'keys.json'}")
         built.append(argv)
@@ -1571,16 +1565,25 @@ def test_probes_names_file_unlocks_scans(tmp_path, monkeypatch):
     argv = [c for c, _, _ in calls]
     assert len(argv) == 11
     assert argv[8:] == [
-        ["./gradlew", "briefcaseDestOverlapScan",
-         f"-PbriefcaseDestCacheDir={repo / 'cache'}",
-         f"-PbriefcaseDestXteaPath={repo / 'keys.json'}",
-         f"-PbriefcaseDestNamesFile={names}"],
-        ["./gradlew", "briefcaseStructHunt",
-         f"-PbriefcaseStructCacheDir={repo / 'cache'}",
-         f"-PbriefcaseStructNamesFile={names}"],
-        ["./gradlew", "briefcaseDbRowScan",
-         f"-PbriefcaseDbCacheDir={repo / 'cache'}",
-         f"-PbriefcaseDbNamesFile={names}"],
+        [
+            "./gradlew",
+            "briefcaseDestOverlapScan",
+            f"-PbriefcaseDestCacheDir={repo / 'cache'}",
+            f"-PbriefcaseDestXteaPath={repo / 'keys.json'}",
+            f"-PbriefcaseDestNamesFile={names}",
+        ],
+        [
+            "./gradlew",
+            "briefcaseStructHunt",
+            f"-PbriefcaseStructCacheDir={repo / 'cache'}",
+            f"-PbriefcaseStructNamesFile={names}",
+        ],
+        [
+            "./gradlew",
+            "briefcaseDbRowScan",
+            f"-PbriefcaseDbCacheDir={repo / 'cache'}",
+            f"-PbriefcaseDbNamesFile={names}",
+        ],
     ]
 
 
@@ -1619,25 +1622,21 @@ def test_probes_names_file_relative_to_repo_not_cwd(tmp_path, monkeypatch):
 
 def test_probes_names_file_must_exist(tmp_path, monkeypatch):
     repo, calls = prepare_probes_repo(tmp_path, monkeypatch)
-    rc = mm.main(["probes", "--names-file",
-                  str(repo / "missing-names.txt")])
+    rc = mm.main(["probes", "--names-file", str(repo / "missing-names.txt")])
     assert rc == 1
     assert calls == []
 
 
 def test_probes_missing_cache_refuses(tmp_path, monkeypatch, capsys):
-    repo, calls = prepare_probes_repo(
-        tmp_path, monkeypatch, cache_ready=False)
+    repo, calls = prepare_probes_repo(tmp_path, monkeypatch, cache_ready=False)
     rc = mm.main(["probes"])
     assert rc == 1
     assert calls == []
     assert "maintenance.py cache" in capsys.readouterr().err
 
 
-def test_probes_failure_continues_and_reports(tmp_path, monkeypatch,
-                                              capsys):
-    repo, calls = prepare_probes_repo(
-        tmp_path, monkeypatch, fail={"leagueScriptScan"})
+def test_probes_failure_continues_and_reports(tmp_path, monkeypatch, capsys):
+    repo, calls = prepare_probes_repo(tmp_path, monkeypatch, fail={"leagueScriptScan"})
     rc = mm.main(["probes"])
     assert rc == 1
     # One failing probe must not mask the remaining output.
@@ -1663,15 +1662,23 @@ DASHBOARD_CSVS = [
 ]
 
 
-def make_run_record(name="alpha scenario", reached=True,
-                    assertion_passed=True, assertion_message=None,
-                    expected_reachable=None):
+def make_run_record(
+    name="alpha scenario",
+    reached=True,
+    assertion_passed=True,
+    assertion_message=None,
+    expected_reachable=None,
+):
     """A report.json run record in the DashboardBundlePublisher
     shape."""
-    rec = {"name": name, "reached": reached, "pathLength": 12,
-           "assertionPassed": assertion_passed,
-           "assertionMessage": assertion_message,
-           "stats": {"elapsedNanos": 123456}}
+    rec = {
+        "name": name,
+        "reached": reached,
+        "pathLength": 12,
+        "assertionPassed": assertion_passed,
+        "assertionMessage": assertion_message,
+        "stats": {"elapsedNanos": 123456},
+    }
     # The field is emitted only when the caller sets it — matching
     # Gson's absent-field semantics for reports written before
     # expectedReachable existed (absent means "expected reachable").
@@ -1688,12 +1695,14 @@ def write_report(path, runs):
 
 
 def test_scan_report_flags_unreachable_and_failed_assertion(tmp_path):
-    report = write_report(tmp_path / "report.json", [
-        make_run_record("gone", reached=False),
-        make_run_record("bad", assertion_passed=False,
-                        assertion_message="expected 10 got 12"),
-        make_run_record("fine"),
-    ])
+    report = write_report(
+        tmp_path / "report.json",
+        [
+            make_run_record("gone", reached=False),
+            make_run_record("bad", assertion_passed=False, assertion_message="expected 10 got 12"),
+            make_run_record("fine"),
+        ],
+    )
     failures = mm.scan_report(report)
     assert "gone: unreachable" in failures
     assert "bad: expected 10 got 12" in failures
@@ -1714,8 +1723,7 @@ def test_scan_report_wrong_shape_fails_closed(tmp_path):
     # Syntactically valid JSON of the wrong shape must not crash the
     # verify run — it fails the dashboard tier closed instead.
     bad = tmp_path / "report.json"
-    for payload in ("[]", '"text"', "42", '{"runs": "oops"}',
-                    '{"runs": [42]}'):
+    for payload in ("[]", '"text"', "42", '{"runs": "oops"}', '{"runs": [42]}'):
         bad.write_text(payload)
         failures = mm.scan_report(bad)
         assert failures and str(bad) in failures[0], payload
@@ -1734,19 +1742,25 @@ def test_scan_report_rejects_empty_runs(tmp_path):
 def test_scan_report_exempts_expected_unreachable(tmp_path):
     # An explicit expectedReachable=false exempts an unreached run —
     # intentional-failure dataset rows must not read as failures.
-    report = write_report(tmp_path / "report.json", [
-        make_run_record("neg", reached=False, expected_reachable=False),
-        make_run_record("bad", reached=False),
-    ])
+    report = write_report(
+        tmp_path / "report.json",
+        [
+            make_run_record("neg", reached=False, expected_reachable=False),
+            make_run_record("bad", reached=False),
+        ],
+    )
     assert mm.scan_report(report) == ["bad: unreachable"]
 
 
 def test_scan_report_unreached_without_field_still_fails(tmp_path):
     # Reports written before the field existed carry no expectation —
     # an unreached run there is a real failure, not an exemption.
-    report = write_report(tmp_path / "report.json", [
-        make_run_record("old", reached=False),
-    ])
+    report = write_report(
+        tmp_path / "report.json",
+        [
+            make_run_record("old", reached=False),
+        ],
+    )
     assert mm.scan_report(report) == ["old: unreachable"]
 
 
@@ -1762,14 +1776,19 @@ def test_scan_report_reached_expected_unreachable_is_a_failure(tmp_path):
     # reached=true on an expected-unreachable row never enters the
     # unreached branch — the harness's assertion failure surfaces
     # verbatim instead.
-    report = write_report(tmp_path / "report.json", [
-        make_run_record("reach", reached=True, expected_reachable=False,
-                        assertion_passed=False,
-                        assertion_message="Expected unreachable but "
-                                          "path found"),
-    ])
-    assert mm.scan_report(report) == [
-        "reach: Expected unreachable but path found"]
+    report = write_report(
+        tmp_path / "report.json",
+        [
+            make_run_record(
+                "reach",
+                reached=True,
+                expected_reachable=False,
+                assertion_passed=False,
+                assertion_message="Expected unreachable but path found",
+            ),
+        ],
+    )
+    assert mm.scan_report(report) == ["reach: Expected unreachable but path found"]
 
 
 def test_scan_report_flags_expected_runs_mismatch(tmp_path):
@@ -1790,13 +1809,24 @@ def test_scan_report_flags_expected_runs_mismatch(tmp_path):
     assert mm.scan_report(report) == []
 
 
-def make_verify_run(repo, calls, *, datasets=None, compile_rc=0,
-                    lint_rc=0, dep_lint_rc=0, dashboard_rc=0,
-                    runs_for=None,
-                    missing_reports=(), ls_tree_rc=0,
-                    gitlink="160000 commit deadbeefcafe\tshortest-path",
-                    show_bytes=b"OLDZIP", show_rc=0,
-                    diff_stdout="EDGE TOTALS\n", diff_rc=0):
+def make_verify_run(
+    repo,
+    calls,
+    *,
+    datasets=None,
+    compile_rc=0,
+    lint_rc=0,
+    dep_lint_rc=0,
+    dashboard_rc=0,
+    runs_for=None,
+    missing_reports=(),
+    ls_tree_rc=0,
+    gitlink="160000 commit deadbeefcafe\tshortest-path",
+    show_bytes=b"OLDZIP",
+    show_rc=0,
+    diff_stdout="EDGE TOTALS\n",
+    diff_rc=0,
+):
     """fake mm.run for the verify subcommand — answers git ls-files /
     ls-tree / show, every gradle tier, and the compare script; writes a
     report.json bundle under build/ for each dashboard run."""
@@ -1811,13 +1841,10 @@ def make_verify_run(repo, calls, *, datasets=None, compile_rc=0,
             return cp(cmd, gitlink, rc=ls_tree_rc)
         if cmd[:4] == ["git", "-C", "shortest-path", "show"]:
             assert binary is True, "git show of a zip must be binary"
-            return subprocess.CompletedProcess(
-                cmd, show_rc, show_bytes, b"")
+            return subprocess.CompletedProcess(cmd, show_rc, show_bytes, b"")
         if cmd[:2] == ["./gradlew", "dashboard"]:
-            suite = next(a.split("=", 1)[1] for a in cmd
-                         if a.startswith("-PdashboardSuite="))
-            tier = next((a.split("=", 1)[1] for a in cmd
-                         if a.startswith("-PdashboardTier=")), "")
+            suite = next(a.split("=", 1)[1] for a in cmd if a.startswith("-PdashboardSuite="))
+            tier = next((a.split("=", 1)[1] for a in cmd if a.startswith("-PdashboardTier=")), "")
             # all-mode runs every listed suite in one invocation and
             # publishes each bundle incrementally under its own slug;
             # a selected tier joins the stem the way dashboards.gradle's
@@ -1826,18 +1853,22 @@ def make_verify_run(repo, calls, *, datasets=None, compile_rc=0,
             for csv in suites:
                 stem = csv + ("_" + tier if tier else "")
                 slug = stem.lower().replace("_", "-")
-                runs = (runs_for(csv) if runs_for
-                        else [make_run_record(csv)])
+                runs = runs_for(csv) if runs_for else [make_run_record(csv)]
                 if csv not in missing_reports:
                     write_report(
-                        repo / "build" / "reports" /
-                        "pathfinder-dashboard" / "bundles" / slug /
-                        "report.json", runs)
+                        repo
+                        / "build"
+                        / "reports"
+                        / "pathfinder-dashboard"
+                        / "bundles"
+                        / slug
+                        / "report.json",
+                        runs,
+                    )
             return cp(cmd, f"dashboard {suite}\n", rc=dashboard_rc)
         if cmd[:2] == ["./gradlew", "compileTestJava"]:
             return cp(cmd, rc=compile_rc)
-        if cmd[:5] == ["./gradlew", "-p", "shortest-path", "test",
-                       "--tests"]:
+        if cmd[:5] == ["./gradlew", "-p", "shortest-path", "test", "--tests"]:
             return cp(cmd, rc=dep_lint_rc)
         if cmd[:4] == ["./gradlew", "-p", "shortest-path", "test"]:
             return cp(cmd, rc=lint_rc)
@@ -1848,8 +1879,7 @@ def make_verify_run(repo, calls, *, datasets=None, compile_rc=0,
     return fake_run
 
 
-def prepare_verify(tmp_path, monkeypatch, *, new_zip=b"OLDZIP",
-                   **run_kwargs):
+def prepare_verify(tmp_path, monkeypatch, *, new_zip=b"OLDZIP", **run_kwargs):
     """Common verify setup: redirected repo + the submodule's worktree
     collision-map.zip.  Returns (repo, submodule, calls)."""
     repo, submodule = redirect_repo(tmp_path, monkeypatch)
@@ -1858,8 +1888,7 @@ def prepare_verify(tmp_path, monkeypatch, *, new_zip=b"OLDZIP",
     if new_zip is not None:
         (resources / "collision-map.zip").write_bytes(new_zip)
     calls = []
-    monkeypatch.setattr(
-        mm, "run", make_verify_run(repo, calls, **run_kwargs))
+    monkeypatch.setattr(mm, "run", make_verify_run(repo, calls, **run_kwargs))
     return repo, submodule, calls
 
 
@@ -1876,8 +1905,7 @@ def verify_kind(cmd):
     return "git"
 
 
-def test_verify_derives_datasets_from_scenario_suites(tmp_path,
-                                                   monkeypatch):
+def test_verify_derives_datasets_from_scenario_suites(tmp_path, monkeypatch):
     repo, _, calls = prepare_verify(tmp_path, monkeypatch)
     seen = []
     real = mm.scan_report
@@ -1889,23 +1917,20 @@ def test_verify_derives_datasets_from_scenario_suites(tmp_path,
     monkeypatch.setattr(mm, "scan_report", spy)
     rc = mm.main(["verify"])
     assert rc == 0
-    dashboards = [c for c, _ in calls
-                  if c[:2] == ["./gradlew", "dashboard"]]
+    dashboards = [c for c, _ in calls if c[:2] == ["./gradlew", "dashboard"]]
     # The sweep is exactly one JVM invocation — the per-suite Gradle
     # loop is gone.
-    assert dashboards == [["./gradlew", "dashboard",
-                           "-PdashboardSuite=all",
-                           "-PdashboardProfile=false"]]
+    assert dashboards == [
+        ["./gradlew", "dashboard", "-PdashboardSuite=all", "-PdashboardProfile=false"]
+    ]
     # The list comes from the Java suite registry, never a directory glob.
     assert ["./gradlew", "-q", "scenarioIndex"] in [c for c, _ in calls]
     # Every suite's report is still scanned individually by slug.
     scanned = sorted(p.parent.name for p in seen)
-    assert scanned == sorted(
-        s.lower().replace("_", "-") for s in DASHBOARD_CSVS)
+    assert scanned == sorted(s.lower().replace("_", "-") for s in DASHBOARD_CSVS)
 
 
-def test_verify_unparseable_index_fails_closed(tmp_path, monkeypatch,
-                                               capsys):
+def test_verify_unparseable_index_fails_closed(tmp_path, monkeypatch, capsys):
     # An index that is not JSON lists no suites, which fails the tier.
     repo, _, calls = prepare_verify(tmp_path, monkeypatch, datasets=[])
     real = mm.run
@@ -1924,12 +1949,10 @@ def test_verify_unparseable_index_fails_closed(tmp_path, monkeypatch,
 def test_verify_datasets_single_suite(tmp_path, monkeypatch):
     # Even a one-suite index goes through the consolidated all-mode
     # call — the sweep never reverts to a per-suite argv.
-    repo, _, calls = prepare_verify(
-        tmp_path, monkeypatch, datasets=["routes"])
+    repo, _, calls = prepare_verify(tmp_path, monkeypatch, datasets=["routes"])
     rc = mm.main(["verify"])
     assert rc == 0
-    dashboards = [c for c, _ in calls
-                  if c[:2] == ["./gradlew", "dashboard"]]
+    dashboards = [c for c, _ in calls if c[:2] == ["./gradlew", "dashboard"]]
     assert len(dashboards) == 1
     assert "-PdashboardSuite=all" in dashboards[0]
 
@@ -1941,20 +1964,17 @@ def test_verify_overlay_flags(tmp_path, monkeypatch):
     repo, _, calls = prepare_verify(tmp_path, monkeypatch)
     rc = mm.main(["verify"])
     assert rc == 0
-    dashboards = [c for c, _ in calls
-                  if c[:2] == ["./gradlew", "dashboard"]]
+    dashboards = [c for c, _ in calls if c[:2] == ["./gradlew", "dashboard"]]
     assert len(dashboards) == 1
     assert not any("dashboardSeasonal" in a for a in dashboards[0])
     assert not any("dashboardF2p" in a for a in dashboards[0])
 
 
-def test_verify_missing_suite_report_names_the_suite(
-        tmp_path, monkeypatch, capsys):
+def test_verify_missing_suite_report_names_the_suite(tmp_path, monkeypatch, capsys):
     # A suite the index lists but whose bundle never landed must fail
     # the tier attributed by slug — the consolidated call's exit code
     # carries no per-suite signal.
-    repo, _, calls = prepare_verify(
-        tmp_path, monkeypatch, missing_reports=["f2p-routes"])
+    repo, _, calls = prepare_verify(tmp_path, monkeypatch, missing_reports=["f2p-routes"])
     rc = mm.main(["verify"])
     assert rc == 1
     out = capsys.readouterr().out
@@ -1962,16 +1982,21 @@ def test_verify_missing_suite_report_names_the_suite(
     assert "f2p-routes" in out
 
 
-def test_verify_stale_bundle_never_scans_green(tmp_path, monkeypatch,
-                                              capsys):
+def test_verify_stale_bundle_never_scans_green(tmp_path, monkeypatch, capsys):
     # A suite the sweep never reached must fail on a missing report —
     # not pass on the previous run's bundle, which a crashed sweep
     # would leave under the same slug.  do_verify wipes each stem's
     # bundle dir before the sweep republishes it.
-    repo, _, calls = prepare_verify(
-        tmp_path, monkeypatch, missing_reports=["f2p-routes"])
-    stale = (repo / "build" / "reports" / "pathfinder-dashboard" /
-             "bundles" / "f2p-routes" / "report.json")
+    repo, _, calls = prepare_verify(tmp_path, monkeypatch, missing_reports=["f2p-routes"])
+    stale = (
+        repo
+        / "build"
+        / "reports"
+        / "pathfinder-dashboard"
+        / "bundles"
+        / "f2p-routes"
+        / "report.json"
+    )
     write_report(stale, [make_run_record("green last run")])
     rc = mm.main(["verify"])
     assert rc == 1
@@ -1981,15 +2006,20 @@ def test_verify_stale_bundle_never_scans_green(tmp_path, monkeypatch,
     assert "f2p-routes" in out
 
 
-def test_verify_fast_wipes_stale_smoke_bundle(tmp_path, monkeypatch,
-                                              capsys):
+def test_verify_fast_wipes_stale_smoke_bundle(tmp_path, monkeypatch, capsys):
     # The --fast path is covered too: the canonical-smoke bundle is
     # deleted before the narrowed run, so a stale smoke report cannot
     # substitute for a crashed one.
-    repo, _, calls = prepare_verify(
-        tmp_path, monkeypatch, missing_reports=["canonical"])
-    stale = (repo / "build" / "reports" / "pathfinder-dashboard" /
-             "bundles" / "canonical-smoke" / "report.json")
+    repo, _, calls = prepare_verify(tmp_path, monkeypatch, missing_reports=["canonical"])
+    stale = (
+        repo
+        / "build"
+        / "reports"
+        / "pathfinder-dashboard"
+        / "bundles"
+        / "canonical-smoke"
+        / "report.json"
+    )
     write_report(stale, [make_run_record("green last run")])
     rc = mm.main(["verify", "--fast"])
     assert rc == 1
@@ -2011,12 +2041,16 @@ def test_verify_fast(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(mm, "scan_report", spy)
     rc = mm.main(["verify", "--fast"])
     assert rc == 0
-    dashboards = [c for c, _ in calls
-                  if c[:2] == ["./gradlew", "dashboard"]]
-    assert dashboards == [["./gradlew", "dashboard",
-                           "-PdashboardSuite=canonical",
-                           "-PdashboardTier=smoke",
-                           "-PdashboardProfile=false"]]
+    dashboards = [c for c, _ in calls if c[:2] == ["./gradlew", "dashboard"]]
+    assert dashboards == [
+        [
+            "./gradlew",
+            "dashboard",
+            "-PdashboardSuite=canonical",
+            "-PdashboardTier=smoke",
+            "-PdashboardProfile=false",
+        ]
+    ]
     assert [p.parent.name for p in seen] == ["canonical-smoke"]
     assert "PASS dashboard" in capsys.readouterr().out
 
@@ -2025,53 +2059,43 @@ def test_verify_fast(tmp_path, monkeypatch, capsys):
     repo, _, calls = prepare_verify(tmp_path / "narrow", monkeypatch)
     rc = mm.main(["verify", "--fast", "--skip-lint", "--skip-diff"])
     assert rc == 0
-    assert not any(c[:4] == ["./gradlew", "-p", "shortest-path", "test"]
-                   for c, _ in calls)
+    assert not any(c[:4] == ["./gradlew", "-p", "shortest-path", "test"] for c, _ in calls)
     assert not any(c[:3] == ["git", "ls-tree", "HEAD"] for c, _ in calls)
-    assert any("-PdashboardTier=smoke" in a for c, _ in calls
-               for a in c)
+    assert any("-PdashboardTier=smoke" in a for c, _ in calls for a in c)
 
     # A vacuous smoke report fails the tier — catching exactly this is
     # the point of the fast path.
-    repo, _, calls = prepare_verify(
-        tmp_path / "empty", monkeypatch, runs_for=lambda csv: [])
+    repo, _, calls = prepare_verify(tmp_path / "empty", monkeypatch, runs_for=lambda csv: [])
     rc = mm.main(["verify", "--fast"])
     assert rc == 1
     assert "empty report" in capsys.readouterr().out
 
 
-def test_verify_compile_failure_marks_tier_but_continues(
-        tmp_path, monkeypatch, capsys):
-    repo, _, calls = prepare_verify(tmp_path, monkeypatch,
-                                    compile_rc=1)
+def test_verify_compile_failure_marks_tier_but_continues(tmp_path, monkeypatch, capsys):
+    repo, _, calls = prepare_verify(tmp_path, monkeypatch, compile_rc=1)
     rc = mm.main(["verify"])
     assert rc == 1
     out = capsys.readouterr().out
     assert "FAIL compile" in out
     # A red tier must not hide the rest — every later tier still ran.
-    assert any(c[:4] == ["./gradlew", "-p", "shortest-path", "test"]
-               for c, _ in calls)
+    assert any(c[:4] == ["./gradlew", "-p", "shortest-path", "test"] for c, _ in calls)
     assert any(c[:2] == ["./gradlew", "dashboard"] for c, _ in calls)
     assert any(c[:3] == ["git", "ls-tree", "HEAD"] for c, _ in calls)
 
 
-def test_verify_missing_report_fails_tier(tmp_path, monkeypatch,
-                                          capsys):
-    repo, _, calls = prepare_verify(
-        tmp_path, monkeypatch, missing_reports=DASHBOARD_CSVS)
+def test_verify_missing_report_fails_tier(tmp_path, monkeypatch, capsys):
+    repo, _, calls = prepare_verify(tmp_path, monkeypatch, missing_reports=DASHBOARD_CSVS)
     rc = mm.main(["verify"])
     assert rc == 1
     assert "FAIL dashboard" in capsys.readouterr().out
 
 
-def test_verify_dashboard_nonzero_exit_fails_tier(tmp_path, monkeypatch,
-                                                  capsys):
+def test_verify_dashboard_nonzero_exit_fails_tier(tmp_path, monkeypatch, capsys):
     # Under ignoreFailures a nonzero dashboard exit can only be
     # infrastructure failure (compile error, task misconfiguration,
     # JVM death) — the tier must fail on it even when every scanned
     # report is green.
-    repo, _, calls = prepare_verify(
-        tmp_path, monkeypatch, dashboard_rc=1)
+    repo, _, calls = prepare_verify(tmp_path, monkeypatch, dashboard_rc=1)
     rc = mm.main(["verify"])
     assert rc == 1
     out = capsys.readouterr().out
@@ -2079,38 +2103,31 @@ def test_verify_dashboard_nonzero_exit_fails_tier(tmp_path, monkeypatch,
     assert "dashboard sweep exited 1" in out
 
 
-def test_verify_dashboard_nonzero_exit_fast(tmp_path, monkeypatch,
-                                            capsys):
-    repo, _, calls = prepare_verify(
-        tmp_path, monkeypatch, dashboard_rc=1)
+def test_verify_dashboard_nonzero_exit_fast(tmp_path, monkeypatch, capsys):
+    repo, _, calls = prepare_verify(tmp_path, monkeypatch, dashboard_rc=1)
     rc = mm.main(["verify", "--fast"])
     assert rc == 1
     assert "FAIL dashboard" in capsys.readouterr().out
 
 
-def test_verify_dashboard_tier_reads_bundles(tmp_path, monkeypatch,
-                                             capsys):
+def test_verify_dashboard_tier_reads_bundles(tmp_path, monkeypatch, capsys):
     # The publisher has always written
     # build/reports/pathfinder-dashboard/bundles/{slug}/report.json —
     # a clean report at the real location must pass the tier.
-    repo, _, calls = prepare_verify(
-        tmp_path, monkeypatch, datasets=["routes"])
+    repo, _, calls = prepare_verify(tmp_path, monkeypatch, datasets=["routes"])
     rc = mm.main(["verify"])
     assert rc == 0
     assert "PASS dashboard" in capsys.readouterr().out
 
 
-def test_verify_dashboard_tier_still_fails_closed(tmp_path, monkeypatch,
-                                                  capsys):
+def test_verify_dashboard_tier_still_fails_closed(tmp_path, monkeypatch, capsys):
     # A reachable-looking path fix must not soften the tier: an
     # unreached run still names itself, and an absent report still
     # fails closed on the path.
     def runs_for(csv):
         return [make_run_record("no path", reached=False)]
 
-    repo, _, calls = prepare_verify(
-        tmp_path, monkeypatch, datasets=["routes"],
-        runs_for=runs_for)
+    repo, _, calls = prepare_verify(tmp_path, monkeypatch, datasets=["routes"], runs_for=runs_for)
     rc = mm.main(["verify"])
     assert rc == 1
     out = capsys.readouterr().out
@@ -2118,8 +2135,8 @@ def test_verify_dashboard_tier_still_fails_closed(tmp_path, monkeypatch,
     assert "no path: unreachable" in out
 
     repo, _, calls = prepare_verify(
-        tmp_path / "missing", monkeypatch, datasets=["routes"],
-        missing_reports=["routes"])
+        tmp_path / "missing", monkeypatch, datasets=["routes"], missing_reports=["routes"]
+    )
     rc = mm.main(["verify"])
     assert rc == 1
     assert "missing or unreadable report" in capsys.readouterr().out
@@ -2129,8 +2146,7 @@ def test_verify_scan_path_contains_bundles(tmp_path, monkeypatch):
     # Regression: the path do_verify hands scan_report must keep the
     # bundles/ segment the publisher always writes — a future layout
     # edit cannot silently re-break the tier.
-    repo, _, calls = prepare_verify(
-        tmp_path, monkeypatch, datasets=["routes"])
+    repo, _, calls = prepare_verify(tmp_path, monkeypatch, datasets=["routes"])
     seen = []
     real = mm.scan_report
 
@@ -2144,10 +2160,8 @@ def test_verify_scan_path_contains_bundles(tmp_path, monkeypatch):
     assert "bundles" in seen[0].parts
 
 
-def test_verify_edge_diff_identity_passes(tmp_path, monkeypatch,
-                                          capsys):
-    repo, _, calls = prepare_verify(
-        tmp_path, monkeypatch, show_bytes=b"OLDZIP", new_zip=b"OLDZIP")
+def test_verify_edge_diff_identity_passes(tmp_path, monkeypatch, capsys):
+    repo, _, calls = prepare_verify(tmp_path, monkeypatch, show_bytes=b"OLDZIP", new_zip=b"OLDZIP")
     rc = mm.main(["verify"])
     assert rc == 0
     out = capsys.readouterr().out
@@ -2162,36 +2176,30 @@ def test_verify_edge_diff_override_args(tmp_path, monkeypatch):
     b = tmp_path / "b.zip"
     a.write_bytes(b"AAAA")
     b.write_bytes(b"BBBB")
-    rc = mm.main(["verify", "--old-zip", str(a),
-                  "--new-zip", str(b)])
+    rc = mm.main(["verify", "--old-zip", str(a), "--new-zip", str(b)])
     assert rc == 0
     # Overrides skip the gitlink baseline derivation entirely.
-    assert not any(c[:3] == ["git", "ls-tree", "HEAD"]
-                   for c, _ in calls)
-    assert not any(c[:4] == ["git", "-C", "shortest-path", "show"]
-                   for c, _ in calls)
-    compare = next(c for c, _ in calls
-                   if c[0] == sys.executable)
+    assert not any(c[:3] == ["git", "ls-tree", "HEAD"] for c, _ in calls)
+    assert not any(c[:4] == ["git", "-C", "shortest-path", "show"] for c, _ in calls)
+    compare = next(c for c, _ in calls if c[0] == sys.executable)
     assert compare[1].endswith("compare_collision_maps.py")
     assert compare[2] == str(a)
     assert compare[3] == str(b)
 
 
-def test_verify_gitlink_must_be_a_commit(tmp_path, monkeypatch,
-                                         capsys):
+def test_verify_gitlink_must_be_a_commit(tmp_path, monkeypatch, capsys):
     # If shortest-path were ever tracked as a plain tree, the gitlink
     # SHA would be a tree — report the real problem instead of a
     # confusing "could not extract" from git show.
     repo, _, calls = prepare_verify(
-        tmp_path, monkeypatch,
-        gitlink="040000 tree deadbeefcafe\tshortest-path")
+        tmp_path, monkeypatch, gitlink="040000 tree deadbeefcafe\tshortest-path"
+    )
     rc = mm.main(["verify"])
     assert rc == 1
     out = capsys.readouterr().out
     assert "FAIL diff" in out
     assert "gitlink" in out
-    assert not any(c[:4] == ["git", "-C", "shortest-path", "show"]
-                   for c, _ in calls)
+    assert not any(c[:4] == ["git", "-C", "shortest-path", "show"] for c, _ in calls)
 
 
 def test_verify_zip_args_both_or_neither(tmp_path, monkeypatch):
@@ -2208,26 +2216,23 @@ def test_verify_zip_args_both_or_neither(tmp_path, monkeypatch):
 def test_verify_skip_flags(tmp_path, monkeypatch):
     repo, _, calls = prepare_verify(tmp_path / "a", monkeypatch)
     assert mm.main(["verify", "--skip-dashboard"]) == 0
-    assert not any(c[:2] == ["./gradlew", "dashboard"]
-                   for c, _ in calls)
+    assert not any(c[:2] == ["./gradlew", "dashboard"] for c, _ in calls)
 
     repo, _, calls = prepare_verify(tmp_path / "b", monkeypatch)
     assert mm.main(["verify", "--skip-compile"]) == 0
-    assert not any(c[:2] == ["./gradlew", "compileTestJava"]
-                   for c, _ in calls)
+    assert not any(c[:2] == ["./gradlew", "compileTestJava"] for c, _ in calls)
 
     repo, _, calls = prepare_verify(tmp_path / "c", monkeypatch)
     assert mm.main(["verify", "--skip-lint"]) == 0
-    assert not any(c[:4] == ["./gradlew", "-p", "shortest-path",
-                             "test"] for c, _ in calls)
+    assert not any(c[:4] == ["./gradlew", "-p", "shortest-path", "test"] for c, _ in calls)
     # --skip-lint also omits the named dep-lint leg — same tier.
-    assert not any(c[:5] == ["./gradlew", "-p", "shortest-path", "test",
-                             "--tests"] for c, _ in calls)
+    assert not any(
+        c[:5] == ["./gradlew", "-p", "shortest-path", "test", "--tests"] for c, _ in calls
+    )
 
     repo, _, calls = prepare_verify(tmp_path / "d", monkeypatch)
     assert mm.main(["verify", "--skip-diff"]) == 0
-    assert not any(c[:3] == ["git", "ls-tree", "HEAD"]
-                   for c, _ in calls)
+    assert not any(c[:3] == ["git", "ls-tree", "HEAD"] for c, _ in calls)
     assert not any(c[0] == sys.executable for c, _ in calls)
 
 
@@ -2241,22 +2246,24 @@ def test_verify_runs_dep_lint(tmp_path, monkeypatch):
     rc = mm.main(["verify"])
     assert rc == 0
     kinds = [verify_kind(c) for c, _ in calls]
-    assert ["./gradlew", "-p", "shortest-path", "test", "--tests",
-            "shortestpath.PluginDependencyRuleTest"] in [
-        c for c, _ in calls]
+    assert [
+        "./gradlew",
+        "-p",
+        "shortest-path",
+        "test",
+        "--tests",
+        "shortestpath.PluginDependencyRuleTest",
+    ] in [c for c, _ in calls]
     # Both legs land in the lint tier, submodule blob first.
     lints = [c for c, _ in calls if verify_kind(c) == "lint"]
     assert lints[0][:4] == ["./gradlew", "-p", "shortest-path", "test"]
-    assert lints[1][:5] == ["./gradlew", "-p", "shortest-path", "test",
-                           "--tests"]
+    assert lints[1][:5] == ["./gradlew", "-p", "shortest-path", "test", "--tests"]
 
 
-def test_verify_dep_lint_failure_fails_lint_tier(tmp_path, monkeypatch,
-                                                  capsys):
+def test_verify_dep_lint_failure_fails_lint_tier(tmp_path, monkeypatch, capsys):
     # A red dep-lint marks FAIL lint and names the filtered command —
     # the gate is blocking, not advisory.
-    repo, _, calls = prepare_verify(tmp_path, monkeypatch,
-                                    dep_lint_rc=1)
+    repo, _, calls = prepare_verify(tmp_path, monkeypatch, dep_lint_rc=1)
     rc = mm.main(["verify"])
     assert rc == 1
     out = capsys.readouterr().out
@@ -2264,15 +2271,13 @@ def test_verify_dep_lint_failure_fails_lint_tier(tmp_path, monkeypatch,
     assert "PluginDependencyRuleTest" in out
 
 
-def test_verify_returns_nonzero_on_any_tier_failure(
-        tmp_path, monkeypatch, capsys):
+def test_verify_returns_nonzero_on_any_tier_failure(tmp_path, monkeypatch, capsys):
     def runs_for(csv):
         if csv == "routes":
             return [make_run_record("broken route", reached=False)]
         return [make_run_record(csv)]
 
-    repo, _, calls = prepare_verify(
-        tmp_path, monkeypatch, runs_for=runs_for)
+    repo, _, calls = prepare_verify(tmp_path, monkeypatch, runs_for=runs_for)
     rc = mm.main(["verify"])
     assert rc == 1
     out = capsys.readouterr().out
@@ -2282,15 +2287,13 @@ def test_verify_returns_nonzero_on_any_tier_failure(
 
 
 def test_verify_all_pass_summary(tmp_path, monkeypatch, capsys):
-    repo, _, calls = prepare_verify(
-        tmp_path, monkeypatch, show_bytes=b"OLDZIP", new_zip=b"OLDZIP")
+    repo, _, calls = prepare_verify(tmp_path, monkeypatch, show_bytes=b"OLDZIP", new_zip=b"OLDZIP")
     rc = mm.main(["verify"])
     assert rc == 0
     assert "verify: 4/4 tiers passed" in capsys.readouterr().out
 
 
-def test_verify_summary_counts_only_ran_tiers(tmp_path, monkeypatch,
-                                              capsys):
+def test_verify_summary_counts_only_ran_tiers(tmp_path, monkeypatch, capsys):
     repo, _, calls = prepare_verify(tmp_path, monkeypatch)
     rc = mm.main(["verify", "--skip-dashboard"])
     assert rc == 0
@@ -2304,24 +2307,36 @@ def test_verify_summary_counts_only_ran_tiers(tmp_path, monkeypatch,
 def load_vd():
     """Load scripts/validate_data.py as a module."""
     spec = importlib.util.spec_from_file_location(
-        "validate_data", ROOT / "scripts" / "validate_data.py")
+        "validate_data", ROOT / "scripts" / "validate_data.py"
+    )
     vd = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(vd)
     return vd
 
 
-def make_validate_run(repo, calls, *, check_rc=None, check_stdout=None,
-                      fetch_rc=0, fetch_stderr="",
-                      caches=None, curl_rc=0, curl_stdout=None,
-                      auto_commit="2026-09-10T01:18:05Z",
-                      auto_commit_rc=0,
-                      ahead="", ahead_rc=0,
-                      gitlink="160000 commit deadbeefcafe\tshortest-path",
-                      ls_tree_rc=0,
-                      drift_rc=0, drift_stdout="drift output\n",
-                      probe_rc=0,
-                      seasonal_stdout="Summary: 0 Alacrity\n",
-                      seasonal_rc=0):
+def make_validate_run(
+    repo,
+    calls,
+    *,
+    check_rc=None,
+    check_stdout=None,
+    fetch_rc=0,
+    fetch_stderr="",
+    caches=None,
+    curl_rc=0,
+    curl_stdout=None,
+    auto_commit="2026-09-10T01:18:05Z",
+    auto_commit_rc=0,
+    ahead="",
+    ahead_rc=0,
+    gitlink="160000 commit deadbeefcafe\tshortest-path",
+    ls_tree_rc=0,
+    drift_rc=0,
+    drift_stdout="drift output\n",
+    probe_rc=0,
+    seasonal_stdout="Summary: 0 Alacrity\n",
+    seasonal_rc=0,
+):
     """fake mm.run for the validate subcommand — answers the leaf
     checks, the freshness git/curl probes, the drift Gradle task, and
     the season leaf + league probes, all keyed by argv content.
@@ -2331,18 +2346,25 @@ def make_validate_run(repo, calls, *, check_rc=None, check_stdout=None,
     check_rc = check_rc or {}
     check_stdout = check_stdout or {}
     if caches is None:
-        caches = [{"game": "oldschool", "environment": "live",
-                   "id": 2695, "timestamp": "2026-09-08T10:30:08Z"}]
+        caches = [
+            {
+                "game": "oldschool",
+                "environment": "live",
+                "id": 2695,
+                "timestamp": "2026-09-08T10:30:08Z",
+            }
+        ]
 
     def fake_run(cmd, *, cwd=None, timeout=None, binary=False, stream=False, on_line=None):
         calls.append((list(cmd), cwd))
-        if (cmd[0] == sys.executable and len(cmd) >= 3
-                and cmd[1].endswith("validate_data.py")):
+        if cmd[0] == sys.executable and len(cmd) >= 3 and cmd[1].endswith("validate_data.py"):
             name = cmd[2]
-            return cp(cmd, check_stdout.get(name, ""),
-                      rc=check_rc.get(name, 0))
-        if (cmd[0] == sys.executable and len(cmd) >= 2
-                and cmd[1].endswith("verify_seasonal_regions.py")):
+            return cp(cmd, check_stdout.get(name, ""), rc=check_rc.get(name, 0))
+        if (
+            cmd[0] == sys.executable
+            and len(cmd) >= 2
+            and cmd[1].endswith("verify_seasonal_regions.py")
+        ):
             return cp(cmd, seasonal_stdout, rc=seasonal_rc)
         if cmd[:4] == ["git", "-C", "shortest-path", "fetch"]:
             return cp(cmd, stderr=fetch_stderr, rc=fetch_rc)
@@ -2353,8 +2375,7 @@ def make_validate_run(repo, calls, *, check_rc=None, check_stdout=None,
                 return cp(cmd, ahead, rc=ahead_rc)
             return cp(cmd, auto_commit, rc=auto_commit_rc)
         if cmd[:2] == ["curl", "-s"]:
-            out = (json.dumps(caches) if curl_stdout is None
-                   else curl_stdout)
+            out = json.dumps(caches) if curl_stdout is None else curl_stdout
             return cp(cmd, out, rc=curl_rc)
         if cmd[:2] == ["./gradlew", "transportAnchorDrift"]:
             return cp(cmd, drift_stdout, rc=drift_rc)
@@ -2369,8 +2390,7 @@ def make_validate_run(repo, calls, *, check_rc=None, check_stdout=None,
     return fake_run
 
 
-def prepare_validate(tmp_path, monkeypatch, *, marker=False,
-                     cache_ready=False, **run_kwargs):
+def prepare_validate(tmp_path, monkeypatch, *, marker=False, cache_ready=False, **run_kwargs):
     """Common validate setup: redirected repo + recording fake run.
     Returns (repo, submodule, calls)."""
     repo, submodule = redirect_repo(tmp_path, monkeypatch)
@@ -2378,38 +2398,30 @@ def prepare_validate(tmp_path, monkeypatch, *, marker=False,
     # repoint it at the scratch tree so the committed file can never
     # leak into tests.
     marker_path = repo / "src" / "test" / "resources" / "season_active"
-    monkeypatch.setattr(mm, "SEASON_MARKER", marker_path,
-                        raising=False)
+    monkeypatch.setattr(mm, "SEASON_MARKER", marker_path, raising=False)
     if marker:
         marker_path.parent.mkdir(parents=True, exist_ok=True)
-        marker_path.write_text("# gates the season tier\n"
-                               "Demonic Pacts\n")
+        marker_path.write_text("# gates the season tier\nDemonic Pacts\n")
     if cache_ready:
         (repo / "cache").mkdir()
-        (repo / "keys.json").write_text(
-            (FIXTURES / "keys_patched.json").read_text())
+        (repo / "keys.json").write_text((FIXTURES / "keys_patched.json").read_text())
     calls = []
-    monkeypatch.setattr(
-        mm, "run", make_validate_run(repo, calls, **run_kwargs))
+    monkeypatch.setattr(mm, "run", make_validate_run(repo, calls, **run_kwargs))
     return repo, submodule, calls
 
 
 def validate_kind(cmd):
     """Bucket a recorded argv into the validate step it runs."""
-    if (cmd[0] == sys.executable and len(cmd) >= 3
-            and cmd[1].endswith("validate_data.py")):
+    if cmd[0] == sys.executable and len(cmd) >= 3 and cmd[1].endswith("validate_data.py"):
         return cmd[2]
-    if (cmd[0] == sys.executable and len(cmd) >= 2
-            and cmd[1].endswith("verify_seasonal_regions.py")):
+    if cmd[0] == sys.executable and len(cmd) >= 2 and cmd[1].endswith("verify_seasonal_regions.py"):
         return "seasonal-leaf"
     if cmd[:4] == ["git", "-C", "shortest-path", "fetch"]:
         return "fetch"
     if cmd[:3] == ["git", "ls-tree", "HEAD"]:
         return "ls-tree"
     if cmd[:4] == ["git", "-C", "shortest-path", "log"]:
-        return "log-pin" if any(
-            a.endswith("..upstream/master") for a in cmd) \
-            else "log-auto"
+        return "log-pin" if any(a.endswith("..upstream/master") for a in cmd) else "log-auto"
     if cmd[:2] == ["curl", "-s"]:
         return "curl"
     if cmd[0] == "./gradlew":
@@ -2419,9 +2431,11 @@ def validate_kind(cmd):
 
 def leaf_names(calls):
     """The validate_data.py leaf checks a recorded run invoked."""
-    return [c[2] for c, _ in calls
-            if c[0] == sys.executable and len(c) >= 3
-            and c[1].endswith("validate_data.py")]
+    return [
+        c[2]
+        for c, _ in calls
+        if c[0] == sys.executable and len(c) >= 3 and c[1].endswith("validate_data.py")
+    ]
 
 
 def hard_names():
@@ -2440,8 +2454,7 @@ def advisory_leaf_names():
     return [n for n, k in mm.VALIDATE_ADVISORY_CHECKS if k == "leaf"]
 
 
-def test_validate_registered_and_dispatches(tmp_path, monkeypatch,
-                                            capsys):
+def test_validate_registered_and_dispatches(tmp_path, monkeypatch, capsys):
     prepare_validate(tmp_path, monkeypatch)
     rc = mm.main(["validate"])
     assert rc == 0
@@ -2460,32 +2473,34 @@ def test_validate_leaf_invocation_per_check(tmp_path, monkeypatch):
     expected = hard_leaf_names() + advisory_leaf_names()
     assert names == expected
     for cmd, cwd in calls:
-        if (cmd[0] == sys.executable and len(cmd) >= 3
-                and cmd[1].endswith("validate_data.py")):
+        if cmd[0] == sys.executable and len(cmd) >= 3 and cmd[1].endswith("validate_data.py"):
             assert cwd == repo
 
 
 def test_validate_hard_failure_gates_rc(tmp_path, monkeypatch, capsys):
     _, _, calls = prepare_validate(
-        tmp_path, monkeypatch,
+        tmp_path,
+        monkeypatch,
         check_rc={"tsv-structure": 1},
-        check_stdout={"tsv-structure": "FAIL x.tsv:3: bad row\n"})
+        check_stdout={"tsv-structure": "FAIL x.tsv:3: bad row\n"},
+    )
     rc = mm.main(["validate"])
     out = capsys.readouterr().out
     assert rc == 1
     assert "FAIL tsv-structure" in out
     # A failed leaf must not stop later checks — every registered
     # leaf check is still invoked exactly once.
-    assert leaf_names(calls) == \
-        hard_leaf_names() + advisory_leaf_names()
+    assert leaf_names(calls) == hard_leaf_names() + advisory_leaf_names()
 
 
 def test_validate_advisory_never_gates(tmp_path, monkeypatch, capsys):
     prepare_validate(
-        tmp_path, monkeypatch,
-        check_stdout={"destinations":
-                      "=== Destination walkability (2 findings) ===\n"
-                      "  a.tsv:1 1 2 3 Bank\n"})
+        tmp_path,
+        monkeypatch,
+        check_stdout={
+            "destinations": "=== Destination walkability (2 findings) ===\n  a.tsv:1 1 2 3 Bank\n"
+        },
+    )
     assert "destinations" in advisory_names()
     rc = mm.main(["validate"])
     out = capsys.readouterr().out
@@ -2508,16 +2523,14 @@ def test_validate_destinations_skip_flag(tmp_path, monkeypatch, capsys):
     # Hard leaf checks are unaffected by the advisory skip flag; the
     # skipped check's leaf call is the only one removed.
     assert sorted(names) == sorted(
-        n for n in (hard_leaf_names() + advisory_leaf_names())
-        if n != "destinations")
+        n for n in (hard_leaf_names() + advisory_leaf_names()) if n != "destinations"
+    )
 
 
-def test_validate_destinations_advisory_rc_ignored(tmp_path,
-                                                 monkeypatch, capsys):
+def test_validate_destinations_advisory_rc_ignored(tmp_path, monkeypatch, capsys):
     # Even a nonzero leaf rc on an advisory check cannot move the
     # overall exit code.
-    prepare_validate(tmp_path, monkeypatch,
-                     check_rc={"destinations": 1})
+    prepare_validate(tmp_path, monkeypatch, check_rc={"destinations": 1})
     rc = mm.main(["validate"])
     out = capsys.readouterr().out
     assert rc == 0
@@ -2535,8 +2548,8 @@ def test_validate_skip_flags(tmp_path, monkeypatch, capsys):
     names = leaf_names(calls)
     assert "tsv-structure" not in names
     assert sorted(names) == sorted(
-        n for n in (hard_leaf_names() + advisory_leaf_names())
-        if n != "tsv-structure")
+        n for n in (hard_leaf_names() + advisory_leaf_names()) if n != "tsv-structure"
+    )
     # The denominator counts only ran hard checks.
     n = len(mm.VALIDATE_HARD_CHECKS) - 1
     assert f"validate: {n}/{n} checks passed" in out
@@ -2552,8 +2565,7 @@ def test_validate_summary_line(tmp_path, monkeypatch, capsys):
     assert f"validate: {n}/{n} checks passed" in out
 
 
-def test_validate_region_override_skip_flag(tmp_path, monkeypatch,
-                                            capsys):
+def test_validate_region_override_skip_flag(tmp_path, monkeypatch, capsys):
     _, _, calls = prepare_validate(tmp_path, monkeypatch)
     rc = mm.main(["validate", "--skip-region-override"])
     out = capsys.readouterr().out
@@ -2562,8 +2574,8 @@ def test_validate_region_override_skip_flag(tmp_path, monkeypatch,
     names = leaf_names(calls)
     assert "region-override" not in names
     assert sorted(names) == sorted(
-        n for n in (hard_leaf_names() + advisory_leaf_names())
-        if n != "region-override")
+        n for n in (hard_leaf_names() + advisory_leaf_names()) if n != "region-override"
+    )
     n = len(mm.VALIDATE_HARD_CHECKS) - 1
     assert f"validate: {n}/{n} checks passed" in out
 
@@ -2581,14 +2593,18 @@ def test_validate_data_structure_check(tmp_path, monkeypatch, capsys):
     vd = load_vd()
     plugin = tmp_path / "shortest-path"
     rel = "src/main/resources/transports/transports.tsv"
-    _write_tsv(plugin, rel,
-               ["Origin", "Destination",
-                "menuOption menuTarget objectID", "Bogus"],
-               ["1 2 0\t3 4 0\tOpen Door 1\tok",
-                "1 2 0",
-                "not-a-coord\t3 4 0\tX",
-                "# a section comment",
-                "\t3 4 0\tY"])
+    _write_tsv(
+        plugin,
+        rel,
+        ["Origin", "Destination", "menuOption menuTarget objectID", "Bogus"],
+        [
+            "1 2 0\t3 4 0\tOpen Door 1\tok",
+            "1 2 0",
+            "not-a-coord\t3 4 0\tX",
+            "# a section comment",
+            "\t3 4 0\tY",
+        ],
+    )
     monkeypatch.setattr(vd, "PLUGIN", plugin)
     monkeypatch.setattr(vd, "_git_ls_files", lambda *ps: [rel])
     rc = vd.main(["tsv-structure"])
@@ -2607,16 +2623,16 @@ def test_validate_data_structure_check(tmp_path, monkeypatch, capsys):
     assert "Summary:" in out
 
 
-def test_validate_data_structure_check_clean(tmp_path, monkeypatch,
-                                           capsys):
+def test_validate_data_structure_check_clean(tmp_path, monkeypatch, capsys):
     vd = load_vd()
     plugin = tmp_path / "shortest-path"
     rel = "src/main/resources/transports/transports.tsv"
-    _write_tsv(plugin, rel,
-               ["Origin", "Destination",
-                "menuOption menuTarget objectID"],
-               ["1 2 0\t\tOpen Door 1",
-                "\t3 4 0\tOpen Door 1"])
+    _write_tsv(
+        plugin,
+        rel,
+        ["Origin", "Destination", "menuOption menuTarget objectID"],
+        ["1 2 0\t\tOpen Door 1", "\t3 4 0\tOpen Door 1"],
+    )
     monkeypatch.setattr(vd, "PLUGIN", plugin)
     monkeypatch.setattr(vd, "_git_ls_files", lambda *ps: [rel])
     rc = vd.main(["tsv-structure"])
@@ -2655,9 +2671,17 @@ def test_freshness_missed_bump(tmp_path, monkeypatch, capsys):
     # Latest live cache is more than a weekly cadence newer than the
     # last auto-commit — upstream ran but skipped the bump.
     prepare_validate(
-        tmp_path, monkeypatch,
-        caches=[{"game": "oldschool", "environment": "live",
-                 "id": 1, "timestamp": "2026-09-25T00:00:00Z"}])
+        tmp_path,
+        monkeypatch,
+        caches=[
+            {
+                "game": "oldschool",
+                "environment": "live",
+                "id": 1,
+                "timestamp": "2026-09-25T00:00:00Z",
+            }
+        ],
+    )
     rc = mm.main(["validate"])
     out = capsys.readouterr().out
     assert rc == 1
@@ -2668,8 +2692,7 @@ def test_freshness_missed_bump(tmp_path, monkeypatch, capsys):
 def test_freshness_stale_pin(tmp_path, monkeypatch, capsys):
     # Collision-map commits on upstream/master that the submodule pin
     # lacks — the gitlink needs bumping.
-    prepare_validate(tmp_path, monkeypatch,
-                     ahead="deadbeefcafe\nbeefcafe1234\n")
+    prepare_validate(tmp_path, monkeypatch, ahead="deadbeefcafe\nbeefcafe1234\n")
     rc = mm.main(["validate"])
     out = capsys.readouterr().out
     assert rc == 1
@@ -2681,14 +2704,12 @@ def test_freshness_fails_closed(tmp_path, monkeypatch, capsys):
     # Every unresolvable input is a FAIL naming what could not be
     # determined — never a silent pass.
     cases = (
-        ({"fetch_rc": 128, "fetch_stderr": "fatal: unreachable"},
-         "upstream"),
+        ({"fetch_rc": 128, "fetch_stderr": "fatal: unreachable"}, "upstream"),
         ({"curl_rc": 7}, "caches.json"),
         ({"curl_stdout": "{not json"}, "caches.json"),
         ({"caches": []}, "caches.json"),
         ({"ls_tree_rc": 128}, "gitlink"),
-        ({"gitlink": "040000 tree deadbeefcafe\tshortest-path"},
-         "gitlink"),
+        ({"gitlink": "040000 tree deadbeefcafe\tshortest-path"}, "gitlink"),
     )
     for i, (kwargs, needle) in enumerate(cases):
         prepare_validate(tmp_path / str(i), monkeypatch, **kwargs)
@@ -2699,8 +2720,7 @@ def test_freshness_fails_closed(tmp_path, monkeypatch, capsys):
         assert needle in out, (kwargs, needle)
 
 
-def test_freshness_missing_tool_is_finding(tmp_path, monkeypatch,
-                                           capsys):
+def test_freshness_missing_tool_is_finding(tmp_path, monkeypatch, capsys):
     prepare_validate(tmp_path, monkeypatch)
 
     def missing(names):
@@ -2718,8 +2738,7 @@ def test_freshness_missing_tool_is_finding(tmp_path, monkeypatch,
 
 
 def test_drift_skip_by_default(tmp_path, monkeypatch, capsys):
-    _, _, calls = prepare_validate(tmp_path, monkeypatch,
-                                   cache_ready=True)
+    _, _, calls = prepare_validate(tmp_path, monkeypatch, cache_ready=True)
     rc = mm.main(["validate"])
     out = capsys.readouterr().out
     assert "SKIP drift" in out
@@ -2728,31 +2747,32 @@ def test_drift_skip_by_default(tmp_path, monkeypatch, capsys):
 
 
 def test_drift_advisory(tmp_path, monkeypatch, capsys):
-    repo, _, calls = prepare_validate(tmp_path, monkeypatch,
-                                      cache_ready=True)
+    repo, _, calls = prepare_validate(tmp_path, monkeypatch, cache_ready=True)
     rc = mm.main(["validate", "--drift"])
     out = capsys.readouterr().out
-    argv = next(c for c, _ in calls
-                if c[:2] == ["./gradlew", "transportAnchorDrift"])
-    assert argv == ["./gradlew", "transportAnchorDrift",
-                    f"-PtransportDriftCacheDir={repo / 'cache'}",
-                    f"-PtransportDriftXteaPath={repo / 'keys.json'}"]
-    argv = next(c for c, _ in calls
-                if c[:2] == ["./gradlew", "destinationDrift"])
-    assert argv == ["./gradlew", "destinationDrift",
-                    f"-PdestinationDriftCacheDir={repo / 'cache'}",
-                    f"-PdestinationDriftXteaPath={repo / 'keys.json'}"]
+    argv = next(c for c, _ in calls if c[:2] == ["./gradlew", "transportAnchorDrift"])
+    assert argv == [
+        "./gradlew",
+        "transportAnchorDrift",
+        f"-PtransportDriftCacheDir={repo / 'cache'}",
+        f"-PtransportDriftXteaPath={repo / 'keys.json'}",
+    ]
+    argv = next(c for c, _ in calls if c[:2] == ["./gradlew", "destinationDrift"])
+    assert argv == [
+        "./gradlew",
+        "destinationDrift",
+        f"-PdestinationDriftCacheDir={repo / 'cache'}",
+        f"-PdestinationDriftXteaPath={repo / 'keys.json'}",
+    ]
     assert "ADVISORY drift" in out
     assert "build/transport-drift.txt" in out
     assert "build/destination-drift.txt" in out
 
 
-def test_drift_advisory_detector_error_never_counts(
-        tmp_path, monkeypatch, capsys):
+def test_drift_advisory_detector_error_never_counts(tmp_path, monkeypatch, capsys):
     # A failing detector still reports ADVISORY — the exit code is
     # unreachable for the drift tier.
-    repo, _, calls = prepare_validate(tmp_path, monkeypatch,
-                                      cache_ready=True, drift_rc=1)
+    repo, _, calls = prepare_validate(tmp_path, monkeypatch, cache_ready=True, drift_rc=1)
     rc = mm.main(["validate", "--drift"])
     out = capsys.readouterr().out
     assert rc == 0
@@ -2760,10 +2780,8 @@ def test_drift_advisory_detector_error_never_counts(
     assert "detector error" in out
 
 
-def test_drift_no_cache_advises_preparation(tmp_path, monkeypatch,
-                                            capsys):
-    _, _, calls = prepare_validate(tmp_path, monkeypatch,
-                                   cache_ready=False)
+def test_drift_no_cache_advises_preparation(tmp_path, monkeypatch, capsys):
+    _, _, calls = prepare_validate(tmp_path, monkeypatch, cache_ready=False)
     rc = mm.main(["validate", "--drift"])
     out = capsys.readouterr().out
     assert rc == 0
@@ -2787,8 +2805,7 @@ def test_season_skip_and_gate(tmp_path, monkeypatch, capsys):
 
     # Flag on + cache present: wiki leaf then both league probes,
     # everything advisory.
-    repo, _, calls = prepare_validate(tmp_path / "b", monkeypatch,
-                                      cache_ready=True)
+    repo, _, calls = prepare_validate(tmp_path / "b", monkeypatch, cache_ready=True)
     rc = mm.main(["validate", "--season-active"])
     out = capsys.readouterr().out
     assert rc == 0
@@ -2801,8 +2818,7 @@ def test_season_skip_and_gate(tmp_path, monkeypatch, capsys):
 
     # The committed marker gates the tier on without the flag; with no
     # cache the probes are skipped but the tier stays advisory.
-    _, _, calls = prepare_validate(tmp_path / "c", monkeypatch,
-                                   marker=True)
+    _, _, calls = prepare_validate(tmp_path / "c", monkeypatch, marker=True)
     rc = mm.main(["validate"])
     out = capsys.readouterr().out
     assert rc == 0
@@ -2815,10 +2831,8 @@ def test_season_skip_and_gate(tmp_path, monkeypatch, capsys):
     assert "maintenance.py cache" in out
 
 
-def test_season_flagless_marker_absent_never_calls_gradle(
-        tmp_path, monkeypatch):
-    _, _, calls = prepare_validate(tmp_path, monkeypatch,
-                                   cache_ready=True)
+def test_season_flagless_marker_absent_never_calls_gradle(tmp_path, monkeypatch):
+    _, _, calls = prepare_validate(tmp_path, monkeypatch, cache_ready=True)
     mm.main(["validate"])
     assert not any(c[0] == "./gradlew" for c, _ in calls)
 
@@ -2832,15 +2846,23 @@ RUNBOOK = ROOT / "docs" / "maintenance.md"
 def test_runbook_exists_and_names_every_subcommand():
     assert RUNBOOK.exists()
     doc = RUNBOOK.read_text()
-    for sub in ("cache", "collision-map", "regions", "bank",
-                "seasonal", "refresh", "probes", "verify", "validate"):
+    for sub in (
+        "cache",
+        "collision-map",
+        "regions",
+        "bank",
+        "seasonal",
+        "refresh",
+        "probes",
+        "verify",
+        "validate",
+    ):
         assert sub in doc, f"runbook never mentions '{sub}'"
 
 
 def test_runbook_documents_three_tiers():
     doc = RUNBOOK.read_text()
-    for heading in ("Weekly refresh", "New league season",
-                    "Upstream-issue-driven"):
+    for heading in ("Weekly refresh", "New league season", "Upstream-issue-driven"):
         assert heading in doc, f"runbook lacks the '{heading}' tier"
 
 
@@ -2850,7 +2872,5 @@ def test_runbook_no_planning_literal():
 
 def test_runbook_states_key_rules():
     doc = RUNBOOK.read_text()
-    assert "workflow_dispatch" in doc, \
-        "fork-Actions workflow_dispatch-only rule undocumented"
-    assert "Region override" in doc, \
-        "Region override column rule undocumented"
+    assert "workflow_dispatch" in doc, "fork-Actions workflow_dispatch-only rule undocumented"
+    assert "Region override" in doc, "Region override column rule undocumented"

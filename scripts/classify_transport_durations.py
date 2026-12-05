@@ -46,7 +46,9 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SOURCE_TSV = REPO_ROOT / "shortest-path" / "src" / "main" / "resources" / "transports" / "transports.tsv"
+SOURCE_TSV = (
+    REPO_ROOT / "shortest-path" / "src" / "main" / "resources" / "transports" / "transports.tsv"
+)
 OUTPUT_TSV = REPO_ROOT / ".planning" / "issues" / "duration-class-map.tsv"
 
 CLASSES = ("door", "gate", "ladder", "stairs", "cave-entrance", "ride", "other")

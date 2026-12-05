@@ -42,6 +42,7 @@ Exit codes: 0 done / no offence, 1 unhandled errors left / offences listed,
 2 unusable input (dirty worktree, no fresh report, report path outside the
 worktree's src, patch that does not apply, git failure).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -64,8 +65,9 @@ TAB_WIDTH = 8
 MAX_ROUNDS = 3
 
 IDENT = r"[A-Za-z_$][A-Za-z0-9_$]*"
-_IMPORT_BODY = (r"import\s+(?:static\s+)?" + IDENT + r"(?:\s*\.\s*" + IDENT
-                + r")*(?:\s*\.\s*\*)?\s*;")
+_IMPORT_BODY = (
+    r"import\s+(?:static\s+)?" + IDENT + r"(?:\s*\.\s*" + IDENT + r")*(?:\s*\.\s*\*)?\s*;"
+)
 IMPORT_LINE = re.compile(r"[ \t]*" + _IMPORT_BODY + r"[ \t]*\r?(?:\n|\Z)")
 IMPORT_STATEMENT = re.compile(r"^[ \t]*" + _IMPORT_BODY + r"[ \t]*\r?$")
 WS = " \t\r\n\f"
@@ -78,10 +80,10 @@ class UnusableInput(Exception):
 
 # ---------- seams ----------
 
+
 def run(argv, cwd=None, env=None, input=None):
     """Run a command given as an argument list; stdout and stderr are bytes."""
-    return subprocess.run(argv, check=False, capture_output=True, cwd=cwd, env=env,
-                          input=input)
+    return subprocess.run(argv, check=False, capture_output=True, cwd=cwd, env=env, input=input)
 
 
 def clock():
@@ -98,19 +100,21 @@ def git(repo, *args, env=None, input=None):
     """stdout (text) of `git -C repo args...`; a failing git is unusable input."""
     p = run(["git", "-C", str(repo), *args], env=env, input=input)
     if p.returncode != 0:
-        raise UnusableInput(f"git -C {repo} {' '.join(args)} failed with exit code "
-                            f"{p.returncode}:\n{_text(p.stderr).strip()}")
+        raise UnusableInput(
+            f"git -C {repo} {' '.join(args)} failed with exit code "
+            f"{p.returncode}:\n{_text(p.stderr).strip()}"
+        )
     return _text(p.stdout)
 
 
 def gradle(worktree, *tasks):
     """Run Gradle on `worktree`; a red build is data.  Returns (output, rc)."""
-    p = run([str(ROOT / "gradlew"), "-p", str(worktree), *tasks, "--continue", "-q"],
-            cwd=str(ROOT))
+    p = run([str(ROOT / "gradlew"), "-p", str(worktree), *tasks, "--continue", "-q"], cwd=str(ROOT))
     return _text(p.stdout) + _text(p.stderr), p.returncode
 
 
 # ---------- checkstyle reports ----------
+
 
 @dataclass(frozen=True)
 class Error:
@@ -133,13 +137,19 @@ def parse_report(path):
             try:
                 line = int(err.get("line", ""))
             except ValueError:
-                raise UnusableInput(f"{path}: an error of {file_el.get('name')} "
-                                    "carries no line number") from None
+                raise UnusableInput(
+                    f"{path}: an error of {file_el.get('name')} carries no line number"
+                ) from None
             column = err.get("column")
-            errors.append(Error(
-                file_el.get("name", ""), line,
-                int(column) if column and column.isdigit() else None,
-                err.get("message", ""), (err.get("source") or "").rsplit(".", 1)[-1]))
+            errors.append(
+                Error(
+                    file_el.get("name", ""),
+                    line,
+                    int(column) if column and column.isdigit() else None,
+                    err.get("message", ""),
+                    (err.get("source") or "").rsplit(".", 1)[-1],
+                )
+            )
     return errors
 
 
@@ -203,7 +213,7 @@ def _fix_line(line, kinds):
     if "LeftCurly" in kinds:
         body = line.rstrip(" \t\r")
         index = len(body) - 1
-        tail = line[len(body):]
+        tail = line[len(body) :]
         head = body[:index].rstrip(" \t")
         indent = re.match(r"\t*", line).group(0)
         cr = "\r" if line.endswith("\r") else ""
@@ -240,8 +250,9 @@ def apply_fixes(worktree, errors):
         for err in errs:
             kind = classify(err)
             if not 1 <= err.line <= len(lines):
-                raise UnusableInput(f"{err.path}:{err.line}: the report is stale "
-                                    f"(the file has {len(lines)} lines)")
+                raise UnusableInput(
+                    f"{err.path}:{err.line}: the report is stale (the file has {len(lines)} lines)"
+                )
             if kind and _plan_line(err, kind, lines[err.line - 1]):
                 plan.setdefault(err.line, set()).add(kind)
                 applied[(scope_of(err.path), kind)] += 1
@@ -252,7 +263,7 @@ def apply_fixes(worktree, errors):
         if not plan:
             continue
         for number in sorted(plan, reverse=True):
-            lines[number - 1:number] = _fix_line(lines[number - 1], plan[number])
+            lines[number - 1 : number] = _fix_line(lines[number - 1], plan[number])
         path.write_bytes("\n".join(lines).encode("utf-8", errors="surrogateescape"))
     return applied, unhandled
 
@@ -268,8 +279,10 @@ def run_checkstyle(worktree):
     for report in reports:
         if not report.is_file() or report.stat().st_mtime < start:
             tail = "\n".join(output.strip().splitlines()[-15:])
-            raise UnusableInput(f"{report} was not written by this run (gradle exit {rc}); "
-                                f"a tree that does not compile writes no report:\n{tail}")
+            raise UnusableInput(
+                f"{report} was not written by this run (gradle exit {rc}); "
+                f"a tree that does not compile writes no report:\n{tail}"
+            )
     errors = []
     for report in reports:
         errors += parse_report(report)
@@ -312,9 +325,11 @@ def cmd_fix(args):
         rounds += 1
         total.update(applied)
         print(f"round {rounds}: {_describe(applied)}")
-    summary = {"rounds": rounds,
-               "applied": {f"{s}/{k}": n for (s, k), n in sorted(total.items())},
-               "unhandled": [_unhandled_line(worktree, e) for e in unhandled]}
+    summary = {
+        "rounds": rounds,
+        "applied": {f"{s}/{k}": n for (s, k), n in sorted(total.items())},
+        "unhandled": [_unhandled_line(worktree, e) for e in unhandled],
+    }
     if args.summary:
         Path(args.summary).write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(f"fixed in {rounds} round(s): {_describe(total)}")
@@ -328,6 +343,7 @@ def cmd_fix(args):
 
 
 # ---------- normalisation ----------
+
 
 def _keeps_space(before, after):
     """Deleting the whitespace between these characters would fuse two tokens."""
@@ -430,6 +446,7 @@ def normalise(text):
 
 # ---------- trees and patches ----------
 
+
 def tree_of(repo, treeish):
     return git(repo, "rev-parse", "--verify", f"{treeish}^{{tree}}").strip()
 
@@ -453,8 +470,7 @@ def patched_tree(repo, treeish, patch):
 
 def changed_java(repo, base_tree, head_tree):
     """[(status, path)] of the .java paths that differ between two trees."""
-    out = git(repo, "diff-tree", "-r", "--no-renames", "--name-status", "-z",
-              base_tree, head_tree)
+    out = git(repo, "diff-tree", "-r", "--no-renames", "--name-status", "-z", base_tree, head_tree)
     parts = out.split("\0")
     rows = []
     for k in range(0, len(parts) - 1, 2):
@@ -475,8 +491,7 @@ def count_changed_lines(repo, base_tree, head_tree, paths):
     counts = Counter({"import": 0, "whitespace": 0, "brace": 0})
     if not paths:
         return dict(counts)
-    out = git(repo, "diff", "--no-renames", "--no-color", "-U0", base_tree, head_tree,
-              "--", *paths)
+    out = git(repo, "diff", "--no-renames", "--no-color", "-U0", base_tree, head_tree, "--", *paths)
     in_hunk = False
     for line in out.split("\n"):
         if line.startswith("diff --git"):
@@ -507,20 +522,27 @@ def check_diff(repo, base, head, imports_subset=False, base_patch=None):
         if imports_subset:
             for imp in sorted(set(new_imports) - set(old_imports)):
                 offences.append(f"{path}: adds an import: {imp}")
-    summary = {"base_tree": base_tree, "head_tree": head_tree,
-               "files": len(java), "offences": offences,
-               "lines": count_changed_lines(repo, base_tree, head_tree, [p for _, p in java])}
+    summary = {
+        "base_tree": base_tree,
+        "head_tree": head_tree,
+        "files": len(java),
+        "offences": offences,
+        "lines": count_changed_lines(repo, base_tree, head_tree, [p for _, p in java]),
+    }
     return offences, summary
 
 
 def cmd_check_diff(args):
-    offences, summary = check_diff(args.repo, args.base, args.head,
-                                   args.imports_subset, args.base_patch)
+    offences, summary = check_diff(
+        args.repo, args.base, args.head, args.imports_subset, args.base_patch
+    )
     if args.summary:
         Path(args.summary).write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     lines = summary["lines"]
-    print(f"{summary['files']} java file(s) differ; changed lines: "
-          f"import={lines['import']} whitespace={lines['whitespace']} brace={lines['brace']}")
+    print(
+        f"{summary['files']} java file(s) differ; changed lines: "
+        f"import={lines['import']} whitespace={lines['whitespace']} brace={lines['brace']}"
+    )
     for offence in offences:
         print(f"offence: {offence}")
     return 1 if offences else 0
@@ -533,6 +555,7 @@ def cmd_patched_tree(args):
 
 # ---------- entry point ----------
 
+
 def build_parser():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -541,8 +564,11 @@ def build_parser():
     f.add_argument("--worktree", required=True)
     f.add_argument("--summary")
 
-    c = sub.add_parser("check-diff", help="prove the .java files of a diff only change in imports and "
-                       "whitespace (other paths are not examined)")
+    c = sub.add_parser(
+        "check-diff",
+        help="prove the .java files of a diff only change in imports and "
+        "whitespace (other paths are not examined)",
+    )
     c.add_argument("--repo", required=True)
     c.add_argument("base")
     c.add_argument("head")
@@ -560,8 +586,9 @@ def build_parser():
 def main(argv=None):
     args = build_parser().parse_args(argv)
     try:
-        return {"fix": cmd_fix, "check-diff": cmd_check_diff,
-                "patched-tree": cmd_patched_tree}[args.cmd](args)
+        return {"fix": cmd_fix, "check-diff": cmd_check_diff, "patched-tree": cmd_patched_tree}[
+            args.cmd
+        ](args)
     except UnusableInput as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

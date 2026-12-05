@@ -17,12 +17,14 @@ sys.path.insert(0, str(SCRIPTS))
 import collision_zip  # noqa: E402
 
 spec = importlib.util.spec_from_file_location(
-    "compare_collision_maps", SCRIPTS / "compare_collision_maps.py")
+    "compare_collision_maps", SCRIPTS / "compare_collision_maps.py"
+)
 ccm = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ccm)
 
-BITS_PER_PLANE = (collision_zip.REGION_SIZE * collision_zip.REGION_SIZE
-                  * collision_zip.FLAG_COUNT)  # 16384 bits = 2048 bytes
+BITS_PER_PLANE = (
+    collision_zip.REGION_SIZE * collision_zip.REGION_SIZE * collision_zip.FLAG_COUNT
+)  # 16384 bits = 2048 bytes
 
 
 def _zip_bytes(regions):
@@ -97,6 +99,5 @@ def test_main_reports_top_plane_change(tmp_path, capsys):
     assert "blocked_to_opened" in out
     # The single flipped edge must appear in the totals, not be dropped
     # with the partial plane.
-    totals_line = next(
-        l for l in out.splitlines() if "blocked_to_opened" in l)
+    totals_line = next(l for l in out.splitlines() if "blocked_to_opened" in l)
     assert totals_line.rstrip().endswith("1")

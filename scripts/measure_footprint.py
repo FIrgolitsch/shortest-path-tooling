@@ -30,6 +30,7 @@ Output: TSV of <stripped-chars>\t<path> sorted by size desc, then package
 rollups, then the grand total, on stdout. With --csv FILE also writes the
 per-file table.
 """
+
 import argparse
 import csv
 import os
@@ -119,9 +120,9 @@ def git(repo, *args):
     # translation (CRLF files would count one char per line fewer than
     # `wc -c`) and raises UnicodeDecodeError on a non-UTF-8 blob.
     try:
-        return _decode(subprocess.run(
-            ["git", "-C", repo, *args], check=True, capture_output=True
-        ).stdout)
+        return _decode(
+            subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True).stdout
+        )
     except subprocess.CalledProcessError as e:
         raise RuntimeError(
             f"git -C {repo} {' '.join(args)} failed with exit code "
@@ -187,9 +188,11 @@ def report(sizes, top, show_ref=None):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--ref", default="HEAD",
-                    help="git ref to measure; a comma-separated list "
-                         "measures each ref in turn")
+    ap.add_argument(
+        "--ref",
+        default="HEAD",
+        help="git ref to measure; a comma-separated list measures each ref in turn",
+    )
     ap.add_argument("--repo", default="shortest-path")
     ap.add_argument("--csv", default=None)
     ap.add_argument("--top", type=int, default=0, help="only print top N files")
@@ -220,8 +223,7 @@ def main():
             else:
                 w.writerow(["path", "stripped_chars"])
             for ref in refs:
-                ranked = sorted(all_sizes[ref].items(),
-                                key=lambda kv: (-kv[1], kv[0]))
+                ranked = sorted(all_sizes[ref].items(), key=lambda kv: (-kv[1], kv[0]))
                 for path, sz in ranked:
                     if multi:
                         w.writerow([ref, path, sz])

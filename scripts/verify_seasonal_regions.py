@@ -53,9 +53,11 @@ def load_bboxes(path):
                 continue
             parts = s.split()
             if len(parts) != 5:
-                print(f"{path}:{lineno}: skipping bbox row with "
-                      f"{len(parts)} fields (expected 5): {s!r}",
-                      file=sys.stderr)
+                print(
+                    f"{path}:{lineno}: skipping bbox row with "
+                    f"{len(parts)} fields (expected 5): {s!r}",
+                    file=sys.stderr,
+                )
                 continue
             r, x1, x2, y1, y2 = parts
             try:
@@ -63,8 +65,7 @@ def load_bboxes(path):
             except ValueError:
                 sys.exit(f"{path}:{lineno}: malformed bbox line: {s}")
             if x1 > x2 or y1 > y2:
-                print(f"{path}:{lineno}: skipping inverted bbox: {s!r}",
-                      file=sys.stderr)
+                print(f"{path}:{lineno}: skipping inverted bbox: {s!r}", file=sys.stderr)
                 continue
             out.append((r.upper(), x1, x2, y1, y2))
     return out
@@ -291,48 +292,111 @@ EVIL_EYE = {
 # mismatched.
 MUSHROOM = {
     "ASGARNIA": [
-        "AIQ", "Entrana", "Falador Farm", "Falador Park",
-        "Port Sarim", "Rimmington", "Taverley", "Troll Stronghold",
+        "AIQ",
+        "Entrana",
+        "Falador Farm",
+        "Falador Park",
+        "Port Sarim",
+        "Rimmington",
+        "Taverley",
+        "Troll Stronghold",
     ],
     "DESERT": [
-        "AKP", "BIQ", "DLQ", "Al Kharid",
+        "AKP",
+        "BIQ",
+        "DLQ",
+        "Al Kharid",
     ],
     "FREMENNIK": [
-        "AJR", "AJS", "ALP", "CIP", "DKS",
-        "Etceteria", "Weiss",
+        "AJR",
+        "AJS",
+        "ALP",
+        "CIP",
+        "DKS",
+        "Etceteria",
+        "Weiss",
     ],
     "KANDARIN": [
-        "AIR", "AKQ", "AKS", "ALS", "BIS", "BKP", "BLR",
-        "CIQ", "CJR", "CLR", "CLS", "DJP",
-        "Ardougne Monastery", "Battlefield of Khazard", "Catherby",
-        "Feldip Hills", "Myths' Guild", "North of Ardougne",
-        "North of McGrubor's Wood", "Poison Waste", "Tree Gnome Stronghold",
-        "Tree Gnome Village", "White Wolf Mountain", "Yanille",
+        "AIR",
+        "AKQ",
+        "AKS",
+        "ALS",
+        "BIS",
+        "BKP",
+        "BLR",
+        "CIQ",
+        "CJR",
+        "CLR",
+        "CLS",
+        "DJP",
+        "Ardougne Monastery",
+        "Battlefield of Khazard",
+        "Catherby",
+        "Feldip Hills",
+        "Myths' Guild",
+        "North of Ardougne",
+        "North of McGrubor's Wood",
+        "Poison Waste",
+        "Tree Gnome Stronghold",
+        "Tree Gnome Village",
+        "White Wolf Mountain",
+        "Yanille",
     ],
     "KARAMJA": [
-        "BJR", "BLP", "CKR", "DKP",
-        "Brimhaven", "Tai Bwo Wannai",
+        "BJR",
+        "BLP",
+        "CKR",
+        "DKP",
+        "Brimhaven",
+        "Tai Bwo Wannai",
     ],
     "KOUREND": [
-        "BLS", "CIR", "CIS", "DJR",
-        "Farming Guild", "Hosidius",
+        "BLS",
+        "CIR",
+        "CIS",
+        "DJR",
+        "Farming Guild",
+        "Hosidius",
     ],
     "MISTHALIN": [
-        "BJP", "CLP", "DIS", "DKR",
-        "Champions' Guild", "Draynor Manor", "Fossil Island", "Grand Exchange",
-        "Lumbridge", "North of Seth Groats", "Underwater", "Varrock",
+        "BJP",
+        "CLP",
+        "DIS",
+        "DKR",
+        "Champions' Guild",
+        "Draynor Manor",
+        "Fossil Island",
+        "Grand Exchange",
+        "Lumbridge",
+        "North of Seth Groats",
+        "Underwater",
+        "Varrock",
     ],
     "MORYTANIA": [
-        "ALQ", "BIP", "BKR", "CKS", "DLS",
-        "Canifis", "Harmony Island", "Port Phasmatys",
+        "ALQ",
+        "BIP",
+        "BKR",
+        "CKS",
+        "DLS",
+        "Canifis",
+        "Harmony Island",
+        "Port Phasmatys",
     ],
     "TIRANNWN": [
-        "BJS", "DLR",
-        "Lletya", "Prifddinas",
+        "BJS",
+        "DLR",
+        "Lletya",
+        "Prifddinas",
     ],
     "VARLAMORE": [
-        "AIS", "AJP", "CKQ",
-        "Aldarin", "Auburnvale", "Kastori", "Locus Oasis", "Nemus Retreat",
+        "AIS",
+        "AJP",
+        "CKQ",
+        "Aldarin",
+        "Auburnvale",
+        "Kastori",
+        "Locus Oasis",
+        "Nemus Retreat",
         "Ortus Farm",
     ],
 }
@@ -348,50 +412,111 @@ MUSHROOM = {
 # mismatched.
 BRIEFCASE = {
     "ASGARNIA": [
-        "Ancient Prison", "Camdozaal", "Crafting Guild",
-        "Falador", "Mining Guild", "Motherlode Mine", "Port Sarim",
-        "Rogues' Den", "Void Knights' Outpost", "Warriors' Guild",
+        "Ancient Prison",
+        "Camdozaal",
+        "Crafting Guild",
+        "Falador",
+        "Mining Guild",
+        "Motherlode Mine",
+        "Port Sarim",
+        "Rogues' Den",
+        "Void Knights' Outpost",
+        "Warriors' Guild",
     ],
     "DESERT": [
-        "Al Kharid", "Emir's Arena", "Mage Training Arena", "Nardah",
-        "Shantay Pass", "Sophanem", "Tombs of Amascut", "Unkah",
+        "Al Kharid",
+        "Emir's Arena",
+        "Mage Training Arena",
+        "Nardah",
+        "Shantay Pass",
+        "Sophanem",
+        "Tombs of Amascut",
+        "Unkah",
     ],
     "FREMENNIK": [
-        "Blast Furnace", "Etceteria", "Jatizso", "Keldagrim",
-        "Lunar Isle", "Neitiznot", "Peer the Seer",
+        "Blast Furnace",
+        "Etceteria",
+        "Jatizso",
+        "Keldagrim",
+        "Lunar Isle",
+        "Neitiznot",
+        "Peer the Seer",
     ],
     "KANDARIN": [
-        "Ape Atoll", "Ardougne", "Barbarian", "Castle Wars", "Catherby",
-        "Corsair Cove", "Fishing Guild", "Gnome Stronghold", "Legends' Guild",
-        "Myths' Guild", "Ourania", "Piscatoris", "Port Khazard",
-        "Seers' Village", "Yanille",
+        "Ape Atoll",
+        "Ardougne",
+        "Barbarian",
+        "Castle Wars",
+        "Catherby",
+        "Corsair Cove",
+        "Fishing Guild",
+        "Gnome Stronghold",
+        "Legends' Guild",
+        "Myths' Guild",
+        "Ourania",
+        "Piscatoris",
+        "Port Khazard",
+        "Seers' Village",
+        "Yanille",
     ],
     "KARAMJA": [
-        "Mor Ul Rek", "Rionasta", "Shilo Village", "Tzhaar City",
+        "Mor Ul Rek",
+        "Rionasta",
+        "Shilo Village",
+        "Tzhaar City",
     ],
     "KOUREND": [
-        "Arceuus", "Blast mine", "Chambers of Xeric", "Charcoal camp",
-        "Ent dungeon", "Farming Guild", "Hosidius", "Kourend Castle",
-        "Land's End", "Lovakengj", "Mount Karuulm", "Port Piscarilius",
-        "Saltpetre mine", "Shayzien", "Sulphur mine", "Vinery",
-        "Wintertodt", "Woodcutting Guild",
+        "Arceuus",
+        "Blast mine",
+        "Chambers of Xeric",
+        "Charcoal camp",
+        "Ent dungeon",
+        "Farming Guild",
+        "Hosidius",
+        "Kourend Castle",
+        "Land's End",
+        "Lovakengj",
+        "Mount Karuulm",
+        "Port Piscarilius",
+        "Saltpetre mine",
+        "Shayzien",
+        "Sulphur mine",
+        "Vinery",
+        "Wintertodt",
+        "Woodcutting Guild",
     ],
     "MORYTANIA": [
-        "Burgh de Rott", "Canifis", "Darkmeyer", "Hallowed Sepulchre",
-        "Mos Le'Harmless", "Port Phasmatys", "Tarn's Lair", "Trouble Brewing",
+        "Burgh de Rott",
+        "Canifis",
+        "Darkmeyer",
+        "Hallowed Sepulchre",
+        "Mos Le'Harmless",
+        "Port Phasmatys",
+        "Tarn's Lair",
+        "Trouble Brewing",
         "Ver Sinhaza",
     ],
     "TIRANNWN": [
-        "Gauntlet", "Lletya", "Prifddinas", "Trahaearn mine",
+        "Gauntlet",
+        "Lletya",
+        "Prifddinas",
+        "Trahaearn mine",
     ],
     "VARLAMORE": [
-        "Aldarin", "Auburn",   # matches both "Auburn Valley" pins + "Auburnvale" TSV
-        "Cam Torum", "Civitas illa Fortis", "Fortis Colosseum",
-        "Hueycoatl", "Hunter Guild", "Mistrock", "Quetzacalli Gorge",
+        "Aldarin",
+        "Auburn",  # matches both "Auburn Valley" pins + "Auburnvale" TSV
+        "Cam Torum",
+        "Civitas illa Fortis",
+        "Fortis Colosseum",
+        "Hueycoatl",
+        "Hunter Guild",
+        "Mistrock",
+        "Quetzacalli Gorge",
         "Tal Teklan",
     ],
     "WILDERNESS": [
-        "Ferox Enclave", "Mage Arena",
+        "Ferox Enclave",
+        "Mage Arena",
     ],
 }
 
@@ -418,8 +543,7 @@ def expected_region(display_info, table):
     for region, keys in table.items():
         for k in keys:
             if _CODE_KEY.fullmatch(k):
-                hit = re.search(rf"\b{k}\b", rest,
-                                re.IGNORECASE) is not None
+                hit = re.search(rf"\b{k}\b", rest, re.IGNORECASE) is not None
             else:
                 hit = k.lower() in rest_lc
             if hit and len(k) > best_len:
@@ -442,8 +566,10 @@ def main():
     try:
         transports = open(TRANSPORTS)
     except OSError as exc:
-        sys.exit(f"cannot read {TRANSPORTS}: {exc.strerror or exc} — "
-                 f"is the shortest-path submodule initialized?")
+        sys.exit(
+            f"cannot read {TRANSPORTS}: {exc.strerror or exc} — "
+            f"is the shortest-path submodule initialized?"
+        )
     with transports as f:
         for lineno, raw in enumerate(f, 1):
             line = raw.rstrip("\n")
@@ -495,32 +621,20 @@ def main():
                     briefcase_neutral.append((lineno, display, x, y, actual, exp))
 
     def print_section(title, rows):
-        print(
-            f"\n=== {title} ({len(rows)} mismatch{'es' if len(rows) != 1 else ''}) ==="
-        )
+        print(f"\n=== {title} ({len(rows)} mismatch{'es' if len(rows) != 1 else ''}) ===")
         if not rows:
             return
         for r in rows:
             ln, disp, x, y, actual, exp = r
-            print(
-                f"  L{ln:<4} ({x:>5},{y:>5})  actual={actual:<12} expected={exp:<12}  {disp}"
-            )
+            print(f"  L{ln:<4} ({x:>5},{y:>5})  actual={actual:<12} expected={exp:<12}  {disp}")
 
-    print_section(
-        "Map of Alacrity mismatches (wiki vs chunk-classifier)", mismatches_alacrity
-    )
+    print_section("Map of Alacrity mismatches (wiki vs chunk-classifier)", mismatches_alacrity)
     print_section("Evil Eye mismatches (wiki vs chunk-classifier)", mismatches_evileye)
-    print_section(
-        "Fairy Mushroom mismatches (wiki vs chunk-classifier)", mismatches_mushroom
-    )
-    print_section(
-        "Banker's Briefcase mismatches (wiki vs chunk-classifier)", briefcase_neutral
-    )
+    print_section("Fairy Mushroom mismatches (wiki vs chunk-classifier)", mismatches_mushroom)
+    print_section("Banker's Briefcase mismatches (wiki vs chunk-classifier)", briefcase_neutral)
 
     if unmapped:
-        print(
-            f"\n=== Unmapped display names ({len(unmapped)}) — not found in wiki tables ==="
-        )
+        print(f"\n=== Unmapped display names ({len(unmapped)}) — not found in wiki tables ===")
         for r in unmapped:
             ln, disp, x, y, actual = r
             print(f"  L{ln:<4} ({x:>5},{y:>5})  actual={actual:<12} {disp}")

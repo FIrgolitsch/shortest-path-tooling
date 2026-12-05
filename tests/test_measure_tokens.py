@@ -65,7 +65,8 @@ def make_fake_git_multi(listings, blobs, calls=None):
             if ref not in listings:
                 raise RuntimeError(
                     f"git -C {repo} ls-tree -r --name-only {ref} failed "
-                    f"with exit code 128:\nfatal: bad revision '{ref}'")
+                    f"with exit code 128:\nfatal: bad revision '{ref}'"
+                )
             return listings[ref]
         if args and args[0] == "show":
             ref, _, path = args[1].partition(":")
@@ -93,16 +94,11 @@ def test_measure_counts_tokens_on_stripped_text(monkeypatch):
     assert counts == {"src/main/java/shortestpath/A.java": expected}
     # Comment removal must shrink the token count, not just the chars.
     assert expected < len(ENC.encode(blob))
-    assert calls[1] == [
-        "repo", "show", "ref1:src/main/java/shortestpath/A.java"
-    ]
+    assert calls[1] == ["repo", "show", "ref1:src/main/java/shortestpath/A.java"]
 
 
 def test_measure_filters_to_java_paths(monkeypatch):
-    listing = (
-        "src/main/java/shortestpath/A.java\n"
-        "src/main/resources/data.tsv\n"
-    )
+    listing = "src/main/java/shortestpath/A.java\nsrc/main/resources/data.tsv\n"
     blobs = {"src/main/java/shortestpath/A.java": "int a;\n"}
     monkeypatch.setattr(mt.mf, "git", make_fake_git(listing, blobs))
     counts = mt.measure("repo", "r", ENC)
@@ -135,9 +131,7 @@ def test_main_prints_total_and_writes_csv(tmp_path, monkeypatch, capsys):
     calls = []
     monkeypatch.setattr(mt.mf, "git", make_fake_git(listing, blobs, calls))
     csv_path = tmp_path / "out.csv"
-    monkeypatch.setattr(
-        sys, "argv",
-        ["measure_tokens.py", "--ref", "r", "--csv", str(csv_path)])
+    monkeypatch.setattr(sys, "argv", ["measure_tokens.py", "--ref", "r", "--csv", str(csv_path)])
     mt.main()
 
     out = capsys.readouterr().out
@@ -150,9 +144,12 @@ def test_main_prints_total_and_writes_csv(tmp_path, monkeypatch, capsys):
     rows = list(csv.reader(io.StringIO(csv_path.read_text())))
     assert rows[0] == ["path", "tokens"]
     expected = sorted(
-        [("src/main/java/shortestpath/alpha/BlobA.java", total_a),
-         ("src/main/java/shortestpath/beta/BlobB.java", total_b)],
-        key=lambda kv: (-kv[1], kv[0]))
+        [
+            ("src/main/java/shortestpath/alpha/BlobA.java", total_a),
+            ("src/main/java/shortestpath/beta/BlobB.java", total_b),
+        ],
+        key=lambda kv: (-kv[1], kv[0]),
+    )
     assert rows[1:] == [[p, str(t)] for p, t in expected]
     # One ls-tree plus one show per .java file — the non-.java entry in
     # the listing is filtered before any blob read.
@@ -165,9 +162,8 @@ def test_main_top_flag_limits_stdout_not_csv(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(mt.mf, "git", make_fake_git(listing, blobs))
     csv_path = tmp_path / "out.csv"
     monkeypatch.setattr(
-        sys, "argv",
-        ["measure_tokens.py", "--ref", "r", "--csv", str(csv_path),
-         "--top", "1"])
+        sys, "argv", ["measure_tokens.py", "--ref", "r", "--csv", str(csv_path), "--top", "1"]
+    )
     mt.main()
 
     out = capsys.readouterr().out
@@ -179,8 +175,7 @@ def test_main_top_flag_limits_stdout_not_csv(tmp_path, monkeypatch, capsys):
 
 
 def test_main_rejects_negative_top(monkeypatch):
-    monkeypatch.setattr(
-        sys, "argv", ["measure_tokens.py", "--top", "-1"])
+    monkeypatch.setattr(sys, "argv", ["measure_tokens.py", "--top", "-1"])
     with pytest.raises(SystemExit):
         mt.main()
 
@@ -208,10 +203,8 @@ def _multi_blobs():
 def test_main_multi_ref_tags_each_ref_block(tmp_path, monkeypatch, capsys):
     listings, blobs = _multi_blobs()
     calls = []
-    monkeypatch.setattr(
-        mt.mf, "git", make_fake_git_multi(listings, blobs, calls))
-    monkeypatch.setattr(
-        sys, "argv", ["measure_tokens.py", "--ref", "ref1,ref2"])
+    monkeypatch.setattr(mt.mf, "git", make_fake_git_multi(listings, blobs, calls))
+    monkeypatch.setattr(sys, "argv", ["measure_tokens.py", "--ref", "ref1,ref2"])
     mt.main()
 
     out = capsys.readouterr().out
@@ -222,17 +215,14 @@ def test_main_multi_ref_tags_each_ref_block(tmp_path, monkeypatch, capsys):
     assert all("2 files" in ln for ln in totals)
 
 
-def test_main_multi_ref_csv_carries_ref_column_in_arg_order(
-        tmp_path, monkeypatch, capsys):
+def test_main_multi_ref_csv_carries_ref_column_in_arg_order(tmp_path, monkeypatch, capsys):
     listings, blobs = _multi_blobs()
     calls = []
-    monkeypatch.setattr(
-        mt.mf, "git", make_fake_git_multi(listings, blobs, calls))
+    monkeypatch.setattr(mt.mf, "git", make_fake_git_multi(listings, blobs, calls))
     csv_path = tmp_path / "out.csv"
     monkeypatch.setattr(
-        sys, "argv",
-        ["measure_tokens.py", "--ref", "ref2,ref1", "--csv",
-         str(csv_path)])
+        sys, "argv", ["measure_tokens.py", "--ref", "ref2,ref1", "--csv", str(csv_path)]
+    )
     mt.main()
     capsys.readouterr()
 
@@ -243,14 +233,10 @@ def test_main_multi_ref_csv_carries_ref_column_in_arg_order(
     path_a = "src/main/java/shortestpath/alpha/BlobA.java"
     path_b = "src/main/java/shortestpath/beta/BlobB.java"
     expected = {
-        ("ref2", path_a): _stripped_tokens(
-            ENC, blobs[("ref2", path_a)]),
-        ("ref2", path_b): _stripped_tokens(
-            ENC, blobs[("ref2", path_b)]),
-        ("ref1", path_a): _stripped_tokens(
-            ENC, blobs[("ref1", path_a)]),
-        ("ref1", path_b): _stripped_tokens(
-            ENC, blobs[("ref1", path_b)]),
+        ("ref2", path_a): _stripped_tokens(ENC, blobs[("ref2", path_a)]),
+        ("ref2", path_b): _stripped_tokens(ENC, blobs[("ref2", path_b)]),
+        ("ref1", path_a): _stripped_tokens(ENC, blobs[("ref1", path_a)]),
+        ("ref1", path_b): _stripped_tokens(ENC, blobs[("ref1", path_b)]),
     }
     for ref, path, tokens in rows[1:]:
         assert int(tokens) == expected[(ref, path)]
@@ -260,14 +246,11 @@ def test_main_multi_ref_csv_carries_ref_column_in_arg_order(
     assert rows[3][1] == path_a
 
 
-def test_main_multi_ref_reads_src_main_java_blobs_per_ref(
-        tmp_path, monkeypatch, capsys):
+def test_main_multi_ref_reads_src_main_java_blobs_per_ref(tmp_path, monkeypatch, capsys):
     listings, blobs = _multi_blobs()
     calls = []
-    monkeypatch.setattr(
-        mt.mf, "git", make_fake_git_multi(listings, blobs, calls))
-    monkeypatch.setattr(
-        sys, "argv", ["measure_tokens.py", "--ref", "ref1,ref2"])
+    monkeypatch.setattr(mt.mf, "git", make_fake_git_multi(listings, blobs, calls))
+    monkeypatch.setattr(sys, "argv", ["measure_tokens.py", "--ref", "ref1,ref2"])
     mt.main()
     capsys.readouterr()
 
@@ -277,21 +260,18 @@ def test_main_multi_ref_reads_src_main_java_blobs_per_ref(
         assert c[6] == "src/main/java"
     shows = [c[2] for c in calls if c[1] == "show"]
     assert all(
-        s.split(":", 1)[0] in ("ref1", "ref2")
-        and s.split(":", 1)[1].startswith("src/main/java/")
-        for s in shows)
+        s.split(":", 1)[0] in ("ref1", "ref2") and s.split(":", 1)[1].startswith("src/main/java/")
+        for s in shows
+    )
 
 
-def test_main_multi_ref_bad_ref_exits_nonzero(
-        tmp_path, monkeypatch, capsys):
+def test_main_multi_ref_bad_ref_exits_nonzero(tmp_path, monkeypatch, capsys):
     listings, blobs = _multi_blobs()
-    monkeypatch.setattr(
-        mt.mf, "git", make_fake_git_multi(listings, blobs))
+    monkeypatch.setattr(mt.mf, "git", make_fake_git_multi(listings, blobs))
     csv_path = tmp_path / "out.csv"
     monkeypatch.setattr(
-        sys, "argv",
-        ["measure_tokens.py", "--ref", "ref1,bogus", "--csv",
-         str(csv_path)])
+        sys, "argv", ["measure_tokens.py", "--ref", "ref1,bogus", "--csv", str(csv_path)]
+    )
     with pytest.raises(SystemExit):
         mt.main()
     captured = capsys.readouterr()
@@ -312,9 +292,7 @@ def test_measure_rejects_a_ref_with_no_java_files(monkeypatch):
 def test_main_empty_measurement_exits_nonzero(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(mt.mf, "git", make_fake_git("", {}))
     csv_path = tmp_path / "out.csv"
-    monkeypatch.setattr(
-        sys, "argv",
-        ["measure_tokens.py", "--ref", "ref1", "--csv", str(csv_path)])
+    monkeypatch.setattr(sys, "argv", ["measure_tokens.py", "--ref", "ref1", "--csv", str(csv_path)])
     with pytest.raises(SystemExit) as exc:
         mt.main()
     assert exc.value.code != 0
@@ -336,7 +314,6 @@ def test_measure_counts_special_token_literal_as_text(monkeypatch):
     monkeypatch.setattr(mt.mf, "git", make_fake_git(listing, blobs))
     counts = mt.measure("repo", "ref1", ENC)
     assert counts == {
-        "src/main/java/shortestpath/A.java": len(
-            ENC.encode(blob, disallowed_special=()))
+        "src/main/java/shortestpath/A.java": len(ENC.encode(blob, disallowed_special=()))
     }
     assert counts["src/main/java/shortestpath/A.java"] > 0

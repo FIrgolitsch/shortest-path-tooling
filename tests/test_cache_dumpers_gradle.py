@@ -37,96 +37,143 @@ mm = importlib.util.module_from_spec(spec)
 sys.modules["maintenance"] = mm
 spec.loader.exec_module(mm)
 
-EXPECTED_TASKS = frozenset({
-    "bankTileDump",
-    "sailingAmenityVarbitDump",
-    "leagueRegionDump",
-    "f2pRegionDump",
-    "leagueIdProbe",
-    "briefcaseEnumProbe",
-    "leagueTeleportItemDump",
-    "leagueAreaStructDump",
-    "leagueScriptScan",
-    "transportAnchorDrift",
-    "destinationDrift",
-    "briefcaseDestOverlapScan",
-    "briefcaseStructHunt",
-    "briefcaseParamScriptScan",
-    "briefcaseDbRowScan",
-    "briefcaseTeleportTables",
-    "sailingWaterProbe",
-    "animDurationDump",
-    "transportCandidates",
-})
+EXPECTED_TASKS = frozenset(
+    {
+        "bankTileDump",
+        "sailingAmenityVarbitDump",
+        "leagueRegionDump",
+        "f2pRegionDump",
+        "leagueIdProbe",
+        "briefcaseEnumProbe",
+        "leagueTeleportItemDump",
+        "leagueAreaStructDump",
+        "leagueScriptScan",
+        "transportAnchorDrift",
+        "destinationDrift",
+        "briefcaseDestOverlapScan",
+        "briefcaseStructHunt",
+        "briefcaseParamScriptScan",
+        "briefcaseDbRowScan",
+        "briefcaseTeleportTables",
+        "sailingWaterProbe",
+        "animDurationDump",
+        "transportCandidates",
+    }
+)
 
 # The exact -D keys each task emits — what the Java call sites read.
 EXPECTED_SYSPROPS = {
-    "bankTileDump": {"bankTiles.dump", "bankTiles.cacheDir",
-                     "bankTiles.xteaPath", "bankTiles.output"},
-    "sailingAmenityVarbitDump": {"sailing.amenity.dump",
-                                 "sailing.amenity.cacheDir",
-                                 "sailing.amenity.xteaPath"},
-    "leagueRegionDump": {"league.regions.dump", "league.regions.cacheDir",
-                         "league.regions.xteaPath", "league.regions.output"},
-    "f2pRegionDump": {"f2p.regions.dump", "f2p.regions.cacheDir",
-                      "f2p.regions.xteaPath", "f2p.regions.output"},
-    "leagueIdProbe": {"league.id.probe", "league.id.cacheDir",
-                      "league.id.xteaPath"},
-    "briefcaseEnumProbe": {"briefcase.enum.probe",
-                           "briefcase.enum.cacheDir",
-                           "briefcase.enum.xteaPath"},
-    "leagueTeleportItemDump": {"league.teleport.item.dump",
-                               "league.teleport.item.cacheDir",
-                               "league.teleport.item.xteaPath"},
-    "leagueAreaStructDump": {"league.area.struct.dump",
-                             "league.area.struct.cacheDir",
-                             "league.area.struct.xteaPath"},
-    "leagueScriptScan": {"league.script.scan", "league.script.cacheDir",
-                         "league.script.xteaPath", "league.script.outPath"},
-    "transportAnchorDrift": {"transport.drift.scan",
-                             "transport.drift.cacheDir",
-                             "transport.drift.xteaPath",
-                             "transport.drift.tsvDir",
-                             "transport.drift.outPath"},
-    "transportCandidates": {"transport.candidates.dump",
-                            "transport.candidates.cacheLabel",
-                            "transport.candidates.output",
-                            "transport.candidates.scope",
-                            "transport.candidates.pluginDir",
-                            "transport.candidates.report",
-                            "transport.candidates.cacheDir",
-                            "transport.candidates.xteaPath"},
-    "destinationDrift": {"destination.drift.scan",
-                         "destination.drift.cacheDir",
-                         "destination.drift.xteaPath",
-                         "destination.drift.tsvDir",
-                         "destination.drift.outPath",
-                         "destination.drift.exceptions"},
-    "briefcaseDestOverlapScan": {"briefcase.dest.scan",
-                                 "briefcase.dest.cacheDir",
-                                 "briefcase.dest.xteaPath",
-                                 "briefcase.dest.namesFile",
-                                 "briefcase.dest.outPath"},
-    "briefcaseStructHunt": {"briefcase.struct.hunt",
-                            "briefcase.struct.cacheDir",
-                            "briefcase.struct.namesFile",
-                            "briefcase.struct.outPath"},
-    "briefcaseParamScriptScan": {"briefcase.param.scan",
-                                 "briefcase.param.cacheDir",
-                                 "briefcase.param.xteaPath",
-                                 "briefcase.param.outPath"},
-    "briefcaseDbRowScan": {"briefcase.db.scan", "briefcase.db.cacheDir",
-                           "briefcase.db.namesFile", "briefcase.db.outPath"},
-    "briefcaseTeleportTables": {"briefcase.tt.scan",
-                                "briefcase.tt.cacheDir",
-                                "briefcase.tt.outPath"},
-    "sailingWaterProbe": {"sailing.water.probe",
-                          "sailing.water.cacheDir",
-                          "sailing.water.xteaPath"},
-    "animDurationDump": {"anim.duration.dump",
-                         "anim.duration.cacheDir",
-                         "anim.duration.xteaPath",
-                         "anim.duration.output"},
+    "bankTileDump": {
+        "bankTiles.dump",
+        "bankTiles.cacheDir",
+        "bankTiles.xteaPath",
+        "bankTiles.output",
+    },
+    "sailingAmenityVarbitDump": {
+        "sailing.amenity.dump",
+        "sailing.amenity.cacheDir",
+        "sailing.amenity.xteaPath",
+    },
+    "leagueRegionDump": {
+        "league.regions.dump",
+        "league.regions.cacheDir",
+        "league.regions.xteaPath",
+        "league.regions.output",
+    },
+    "f2pRegionDump": {
+        "f2p.regions.dump",
+        "f2p.regions.cacheDir",
+        "f2p.regions.xteaPath",
+        "f2p.regions.output",
+    },
+    "leagueIdProbe": {"league.id.probe", "league.id.cacheDir", "league.id.xteaPath"},
+    "briefcaseEnumProbe": {
+        "briefcase.enum.probe",
+        "briefcase.enum.cacheDir",
+        "briefcase.enum.xteaPath",
+    },
+    "leagueTeleportItemDump": {
+        "league.teleport.item.dump",
+        "league.teleport.item.cacheDir",
+        "league.teleport.item.xteaPath",
+    },
+    "leagueAreaStructDump": {
+        "league.area.struct.dump",
+        "league.area.struct.cacheDir",
+        "league.area.struct.xteaPath",
+    },
+    "leagueScriptScan": {
+        "league.script.scan",
+        "league.script.cacheDir",
+        "league.script.xteaPath",
+        "league.script.outPath",
+    },
+    "transportAnchorDrift": {
+        "transport.drift.scan",
+        "transport.drift.cacheDir",
+        "transport.drift.xteaPath",
+        "transport.drift.tsvDir",
+        "transport.drift.outPath",
+    },
+    "transportCandidates": {
+        "transport.candidates.dump",
+        "transport.candidates.cacheLabel",
+        "transport.candidates.output",
+        "transport.candidates.scope",
+        "transport.candidates.pluginDir",
+        "transport.candidates.report",
+        "transport.candidates.cacheDir",
+        "transport.candidates.xteaPath",
+    },
+    "destinationDrift": {
+        "destination.drift.scan",
+        "destination.drift.cacheDir",
+        "destination.drift.xteaPath",
+        "destination.drift.tsvDir",
+        "destination.drift.outPath",
+        "destination.drift.exceptions",
+    },
+    "briefcaseDestOverlapScan": {
+        "briefcase.dest.scan",
+        "briefcase.dest.cacheDir",
+        "briefcase.dest.xteaPath",
+        "briefcase.dest.namesFile",
+        "briefcase.dest.outPath",
+    },
+    "briefcaseStructHunt": {
+        "briefcase.struct.hunt",
+        "briefcase.struct.cacheDir",
+        "briefcase.struct.namesFile",
+        "briefcase.struct.outPath",
+    },
+    "briefcaseParamScriptScan": {
+        "briefcase.param.scan",
+        "briefcase.param.cacheDir",
+        "briefcase.param.xteaPath",
+        "briefcase.param.outPath",
+    },
+    "briefcaseDbRowScan": {
+        "briefcase.db.scan",
+        "briefcase.db.cacheDir",
+        "briefcase.db.namesFile",
+        "briefcase.db.outPath",
+    },
+    "briefcaseTeleportTables": {
+        "briefcase.tt.scan",
+        "briefcase.tt.cacheDir",
+        "briefcase.tt.outPath",
+    },
+    "sailingWaterProbe": {
+        "sailing.water.probe",
+        "sailing.water.cacheDir",
+        "sailing.water.xteaPath",
+    },
+    "animDurationDump": {
+        "anim.duration.dump",
+        "anim.duration.cacheDir",
+        "anim.duration.xteaPath",
+        "anim.duration.output",
+    },
 }
 
 
@@ -176,10 +223,8 @@ def _specs():
     for block in _spec_blocks(text):
         name = _field(block, "name")
         assert name, f"spec entry without a name:\n{block[:200]}"
-        sys_props = re.findall(r"'([^']+)'\s*:",
-                               _map_inner(block, "sysProps"))
-        sys_prop_keys = dict(re.findall(r"(\w+)\s*:\s*'([^']*)'",
-                                        _map_inner(block, "sysPropKeys")))
+        sys_props = re.findall(r"'([^']+)'\s*:", _map_inner(block, "sysProps"))
+        sys_prop_keys = dict(re.findall(r"(\w+)\s*:\s*'([^']*)'", _map_inner(block, "sysPropKeys")))
         specs[name] = {
             "cachePrefix": _field(block, "cachePrefix"),
             "xteaPrefix": _field(block, "xteaPrefix"),
@@ -206,17 +251,16 @@ def test_probe_task_prop_parity():
     assert tuples, "maintenance.py probe registries are empty"
     for task, cache_prop, xtea_prop, names_prop in tuples:
         entry = specs.get(task)
-        assert entry is not None, (
-            f"{task} is in maintenance.py but missing from the spec table")
+        assert entry is not None, f"{task} is in maintenance.py but missing from the spec table"
         assert entry["cachePrefix"] == cache_prop, (
-            f"{task}: cachePrefix {entry['cachePrefix']!r} != "
-            f"maintenance.py {cache_prop!r}")
+            f"{task}: cachePrefix {entry['cachePrefix']!r} != maintenance.py {cache_prop!r}"
+        )
         assert entry["xteaPrefix"] == xtea_prop, (
-            f"{task}: xteaPrefix {entry['xteaPrefix']!r} != "
-            f"maintenance.py {xtea_prop!r}")
+            f"{task}: xteaPrefix {entry['xteaPrefix']!r} != maintenance.py {xtea_prop!r}"
+        )
         assert entry["namesProp"] == names_prop, (
-            f"{task}: namesProp {entry['namesProp']!r} != "
-            f"maintenance.py {names_prop!r}")
+            f"{task}: namesProp {entry['namesProp']!r} != maintenance.py {names_prop!r}"
+        )
 
 
 def test_sysprop_keys_verbatim():
@@ -228,8 +272,8 @@ def test_sysprop_keys_verbatim():
         assert entry is not None, f"{task} missing from spec table"
         emitted = set(entry["sysProps"]) | set(entry["sysPropKeys"].values())
         assert emitted == expected, (
-            f"{task}: emitted sysprops {sorted(emitted)} != "
-            f"expected {sorted(expected)}")
+            f"{task}: emitted sysprops {sorted(emitted)} != expected {sorted(expected)}"
+        )
 
 
 def test_invariants():
@@ -254,7 +298,8 @@ def test_no_gstring_systemproperty():
             continue
         assert ".toString()" in line, (
             f"cache-dumpers.gradle:{lineno}: systemProperty with "
-            f"un-toStringed interpolation: {line.strip()}")
+            f"un-toStringed interpolation: {line.strip()}"
+        )
     # Spec-table sysProp values flow into systemProperty verbatim —
     # the same rule applies to their literals.
     for block in _spec_blocks(text):
@@ -262,8 +307,8 @@ def test_no_gstring_systemproperty():
         for key, value in re.findall(r"'([^']+)'\s*:\s*([^,\]]+)", inner):
             if "${" in value:
                 assert ".toString()" in value, (
-                    f"sysProps[{key}] is an un-toStringed GString: "
-                    f"{value.strip()}")
+                    f"sysProps[{key}] is an un-toStringed GString: {value.strip()}"
+                )
 
 
 def test_guard_checks_existence():
@@ -274,5 +319,6 @@ def test_guard_checks_existence():
     assert "isDirectory()" in text, "cache-dir existence check missing"
     assert "isFile()" in text, "xtea/names-file existence check missing"
     assert not re.search(r"\.get\(\)\.isEmpty\(\)", text), (
-        "guard regressed to an emptiness-only check")
+        "guard regressed to an emptiness-only check"
+    )
     assert "GradleException" in text

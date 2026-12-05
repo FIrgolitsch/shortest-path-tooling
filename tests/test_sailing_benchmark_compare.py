@@ -78,19 +78,24 @@ def test_the_paths_section_is_not_compared(tmp_path):
     assert sbc.main([old, new]) == 0
 
 
-@pytest.mark.parametrize("field,value", [
-    ("pathSha256", "c" * 64),
-    ("nodesChecked", 12346),
-    ("pathCost", 413),
-    ("closestTile", 5),
-    ("termination", "CUTOFF"),
-    ("reached", False),
-    ("pathLength", 413),
-    ("legs", 10),
-    ("distanceTiles", 301.7421356237310),
-    ("pathUnit", "steps"),
-])
-def test_a_deterministic_field_that_differs_exits_1_and_names_the_row_and_field(tmp_path, capsys, field, value):
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("pathSha256", "c" * 64),
+        ("nodesChecked", 12346),
+        ("pathCost", 413),
+        ("closestTile", 5),
+        ("termination", "CUTOFF"),
+        ("reached", False),
+        ("pathLength", 413),
+        ("legs", 10),
+        ("distanceTiles", 301.7421356237310),
+        ("pathUnit", "steps"),
+    ],
+)
+def test_a_deterministic_field_that_differs_exits_1_and_names_the_row_and_field(
+    tmp_path, capsys, field, value
+):
     changed = sample_rows()
     changed[1][field] = value
     old = write(tmp_path / "old.json", sample_rows())
@@ -151,4 +156,9 @@ def test_the_script_runs_as_a_program(tmp_path):
     script = str(SCRIPTS / "sailing_benchmark_compare.py")
     assert subprocess.run([sys.executable, script, old, old], capture_output=True).returncode == 0
     assert subprocess.run([sys.executable, script, old, new], capture_output=True).returncode == 1
-    assert subprocess.run([sys.executable, script, old, "missing.json"], capture_output=True).returncode == 2
+    assert (
+        subprocess.run(
+            [sys.executable, script, old, "missing.json"], capture_output=True
+        ).returncode
+        == 2
+    )

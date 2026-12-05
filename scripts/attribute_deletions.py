@@ -33,6 +33,7 @@ Usage:
 Output: '#' legend lines then one TSV row per removed range:
   path<TAB>parent-line-range<TAB>segment
 """
+
 from __future__ import annotations
 
 import argparse
@@ -119,10 +120,13 @@ def parse_blame_porcelain(text):
     line_sha = {}
     for raw in text.splitlines():
         parts = raw.split(" ")
-        if (len(parts) in (3, 4)
-                and len(parts[0]) == 40
-                and all(c in "0123456789abcdef" for c in parts[0])
-                and parts[1].isdigit() and parts[2].isdigit()):
+        if (
+            len(parts) in (3, 4)
+            and len(parts[0]) == 40
+            and all(c in "0123456789abcdef" for c in parts[0])
+            and parts[1].isdigit()
+            and parts[2].isdigit()
+        ):
             final = int(parts[2])
             count = int(parts[3]) if len(parts) == 4 else 1
             for ln in range(final, final + count):
@@ -144,13 +148,13 @@ def attribute(repo, commit, tags, post_label):
     """Return [(path, start, end, segment_label)] for a commit's removed
     src/main/java ranges.  A range's segment is the max over its lines'
     segments — the post-release lane sorts newest."""
-    diff = git(repo, "show", "--format=", "-U0", commit, "--",
-               "src/main/java/**")
+    diff = git(repo, "show", "--format=", "-U0", commit, "--", "src/main/java/**")
     seg_cache = {}
     rows = []
     for path, ranges in parse_show_u0(diff):
         line_sha = parse_blame_porcelain(
-            git(repo, "blame", "--porcelain", f"{commit}^", "--", path))
+            git(repo, "blame", "--porcelain", f"{commit}^", "--", path)
+        )
         for start, end in ranges:
             idx = -1
             for ln in range(start, end + 1):
@@ -158,8 +162,7 @@ def attribute(repo, commit, tags, post_label):
                 if sha not in seg_cache:
                     seg_cache[sha] = segment_index(repo, sha, tags)
                 idx = max(idx, seg_cache[sha])
-            rows.append((path, start, end,
-                         tags[idx] if idx < len(tags) else post_label))
+            rows.append((path, start, end, tags[idx] if idx < len(tags) else post_label))
     return rows
 
 
@@ -171,16 +174,14 @@ def main() -> int:
     ap.add_argument("--post-label", default=None)
     args = ap.parse_args()
     tags = [t.strip() for t in args.tags.split(",") if t.strip()]
-    post_label = args.post_label or (
-        f"post-{tags[-1]}" if tags else "post-release")
+    post_label = args.post_label or (f"post-{tags[-1]}" if tags else "post-release")
 
     head = git(args.repo, "log", "-1", "--format=%h %s", args.commit).strip()
     print(f"# attribution {head}")
     print("# file\tparent-lines\tsegment")
     print("# blame=last-touch; mixed-era hunks roll up by max-bucket")
 
-    for path, start, end, label in attribute(
-            args.repo, args.commit, tags, post_label):
+    for path, start, end, label in attribute(args.repo, args.commit, tags, post_label):
         rng = str(start) if start == end else f"{start}-{end}"
         print(f"{path}\t{rng}\t{label}")
     return 0

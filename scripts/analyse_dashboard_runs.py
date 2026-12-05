@@ -21,6 +21,7 @@ directory of <bundle>/report.json files, e.g.:
 When the output root's bundles/index.json is present, its entry titles are
 used as the bundle labels in the comparison output.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -66,7 +67,7 @@ def index_titles(root: Path) -> Dict[str, str]:
         return {}
     try:
         data = json.loads(index_path.read_text())
-    except (json.JSONDecodeError, OSError):
+    except json.JSONDecodeError, OSError:
         return {}
     out = {}
     for entry in data.get("bundles", []) or []:
@@ -122,7 +123,9 @@ def fmt_pct(x: float) -> str:
     return f"{sign}{x:.1f}%"
 
 
-def per_route_deltas(baseline_runs: List[Dict], candidate_runs: List[Dict]) -> Tuple[List[Tuple[str, float, float, float, bool, bool]], List[str]]:
+def per_route_deltas(
+    baseline_runs: List[Dict], candidate_runs: List[Dict]
+) -> Tuple[List[Tuple[str, float, float, float, bool, bool]], List[str]]:
     """Returns rows of (name, baseline_ms, candidate_ms, pct_change, baseline_reached, candidate_reached) and warnings."""
     b = index_by_name(baseline_runs)
     c = index_by_name(candidate_runs)
@@ -139,7 +142,9 @@ def per_route_deltas(baseline_runs: List[Dict], candidate_runs: List[Dict]) -> T
         b_reached = bool(br.get("reached"))
         c_reached = bool(cr.get("reached"))
         if b_reached != c_reached:
-            warnings.append(f"reachability mismatch: {name} baseline={b_reached} candidate={c_reached}")
+            warnings.append(
+                f"reachability mismatch: {name} baseline={b_reached} candidate={c_reached}"
+            )
         # assertionPassed covers expect_reachable, expected_length and
         # minimum_length: a reached route can still be a failing
         # regression, and an expected-unreachable row reached by both
@@ -147,13 +152,13 @@ def per_route_deltas(baseline_runs: List[Dict], candidate_runs: List[Dict]) -> T
         b_assert = br.get("assertionPassed")
         c_assert = cr.get("assertionPassed")
         if b_assert is False or c_assert is False:
-            detail = next((m for m in (cr.get("assertionMessage"),
-                                       br.get("assertionMessage")) if m),
-                          "")
+            detail = next(
+                (m for m in (cr.get("assertionMessage"), br.get("assertionMessage")) if m), ""
+            )
             warnings.append(
                 f"assertion failure: {name} baseline={b_assert} "
-                f"candidate={c_assert}"
-                + (f" ({detail})" if detail else ""))
+                f"candidate={c_assert}" + (f" ({detail})" if detail else "")
+            )
         bp = br.get("pathLength") or len(br.get("path") or [])
         cp = cr.get("pathLength") or len(cr.get("path") or [])
         if b_reached and c_reached and bp != cp:
@@ -169,7 +174,9 @@ def per_route_deltas(baseline_runs: List[Dict], candidate_runs: List[Dict]) -> T
     return rows, warnings
 
 
-def summarise(rows: List[Tuple[str, float, float, float, bool, bool]], reachable: bool) -> Dict[str, float]:
+def summarise(
+    rows: List[Tuple[str, float, float, float, bool, bool]], reachable: bool
+) -> Dict[str, float]:
     sub = [r for r in rows if r[4] == reachable and r[5] == reachable]
     bms = [r[1] for r in sub]
     cms = [r[2] for r in sub]
@@ -188,19 +195,29 @@ def summarise(rows: List[Tuple[str, float, float, float, bool, bool]], reachable
     }
 
 
-def emit_dataset(name: str, rows: List[Tuple[str, float, float, float, bool, bool]], lab_b: str, lab_c: str) -> str:
+def emit_dataset(
+    name: str, rows: List[Tuple[str, float, float, float, bool, bool]], lab_b: str, lab_c: str
+) -> str:
     r_reach = summarise(rows, True)
     r_unreach = summarise(rows, False)
     out = []
-    out.append(f"### `{name}`  ({len(rows)} scenarios: {r_reach['count']} reachable, {r_unreach['count']} unreachable)")
+    out.append(
+        f"### `{name}`  ({len(rows)} scenarios: {r_reach['count']} reachable, {r_unreach['count']} unreachable)"
+    )
     out.append("")
     out.append("**Reachable routes (the common case):**")
     out.append("")
     out.append(f"| Metric | {lab_b} | {lab_c} | Delta |")
     out.append("|---|---:|---:|---:|")
-    out.append(f"| Median latency | {fmt_ms(r_reach['baseline_median_ms'])} ms | {fmt_ms(r_reach['candidate_median_ms'])} ms | {fmt_pct(r_reach['median_pct'])} |")
-    out.append(f"| p95 latency | {fmt_ms(r_reach['baseline_p95_ms'])} ms | {fmt_ms(r_reach['candidate_p95_ms'])} ms | — |")
-    out.append(f"| Max latency | {fmt_ms(r_reach['baseline_max_ms'])} ms | {fmt_ms(r_reach['candidate_max_ms'])} ms | — |")
+    out.append(
+        f"| Median latency | {fmt_ms(r_reach['baseline_median_ms'])} ms | {fmt_ms(r_reach['candidate_median_ms'])} ms | {fmt_pct(r_reach['median_pct'])} |"
+    )
+    out.append(
+        f"| p95 latency | {fmt_ms(r_reach['baseline_p95_ms'])} ms | {fmt_ms(r_reach['candidate_p95_ms'])} ms | — |"
+    )
+    out.append(
+        f"| Max latency | {fmt_ms(r_reach['baseline_max_ms'])} ms | {fmt_ms(r_reach['candidate_max_ms'])} ms | — |"
+    )
     out.append(f"| Median per-route % | — | — | {fmt_pct(r_reach['median_pct'])} |")
     out.append("")
     if r_unreach["count"] > 0:
@@ -208,8 +225,12 @@ def emit_dataset(name: str, rows: List[Tuple[str, float, float, float, bool, boo
         out.append("")
         out.append(f"| Metric | {lab_b} | {lab_c} | Delta |")
         out.append("|---|---:|---:|---:|")
-        out.append(f"| Median latency | {fmt_ms(r_unreach['baseline_median_ms'])} ms | {fmt_ms(r_unreach['candidate_median_ms'])} ms | {fmt_pct(r_unreach['median_pct'])} |")
-        out.append(f"| Max latency | {fmt_ms(r_unreach['baseline_max_ms'])} ms | {fmt_ms(r_unreach['candidate_max_ms'])} ms | — |")
+        out.append(
+            f"| Median latency | {fmt_ms(r_unreach['baseline_median_ms'])} ms | {fmt_ms(r_unreach['candidate_median_ms'])} ms | {fmt_pct(r_unreach['median_pct'])} |"
+        )
+        out.append(
+            f"| Max latency | {fmt_ms(r_unreach['baseline_max_ms'])} ms | {fmt_ms(r_unreach['candidate_max_ms'])} ms | — |"
+        )
         out.append("")
         # Per-route unreachable list
         unreach = [r for r in rows if not r[4] and not r[5]]
@@ -258,7 +279,10 @@ def main() -> int:
     c_titles = index_titles(args.candidate_dir)
     common = sorted(set(b_bundles) & set(c_bundles))
     if not common:
-        print(f"No shared bundles between {args.baseline_dir} and {args.candidate_dir}", file=sys.stderr)
+        print(
+            f"No shared bundles between {args.baseline_dir} and {args.candidate_dir}",
+            file=sys.stderr,
+        )
         return 1
 
     all_rows = []
@@ -279,8 +303,12 @@ def main() -> int:
     print("")
     r_reach = summarise(all_rows, True)
     r_unreach = summarise(all_rows, False)
-    print(f"- Reachable routes: {r_reach['count']} total — median latency {fmt_ms(r_reach['baseline_median_ms'])} ms → {fmt_ms(r_reach['candidate_median_ms'])} ms ({fmt_pct(r_reach['median_pct'])} per route median); p95 {fmt_ms(r_reach['baseline_p95_ms'])} ms → {fmt_ms(r_reach['candidate_p95_ms'])} ms; max {fmt_ms(r_reach['baseline_max_ms'])} ms → {fmt_ms(r_reach['candidate_max_ms'])} ms.")
-    print(f"- Unreachable routes: {r_unreach['count']} total — median latency {fmt_ms(r_unreach['baseline_median_ms'])} ms → {fmt_ms(r_unreach['candidate_median_ms'])} ms; max {fmt_ms(r_unreach['baseline_max_ms'])} ms → {fmt_ms(r_unreach['candidate_max_ms'])} ms.")
+    print(
+        f"- Reachable routes: {r_reach['count']} total — median latency {fmt_ms(r_reach['baseline_median_ms'])} ms → {fmt_ms(r_reach['candidate_median_ms'])} ms ({fmt_pct(r_reach['median_pct'])} per route median); p95 {fmt_ms(r_reach['baseline_p95_ms'])} ms → {fmt_ms(r_reach['candidate_p95_ms'])} ms; max {fmt_ms(r_reach['baseline_max_ms'])} ms → {fmt_ms(r_reach['candidate_max_ms'])} ms."
+    )
+    print(
+        f"- Unreachable routes: {r_unreach['count']} total — median latency {fmt_ms(r_unreach['baseline_median_ms'])} ms → {fmt_ms(r_unreach['candidate_median_ms'])} ms; max {fmt_ms(r_unreach['baseline_max_ms'])} ms → {fmt_ms(r_unreach['candidate_max_ms'])} ms."
+    )
     return 0
 
 

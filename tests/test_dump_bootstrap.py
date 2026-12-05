@@ -58,9 +58,9 @@ def test_no_direct_bootstrap_outside_cacheutils():
         for needle in BOOTSTRAP_CONSTRUCTORS:
             if needle in text:
                 offenders.append(f"{path.name}: contains {needle!r}")
-    assert not offenders, (
-        "direct cache bootstrap found outside CacheUtils.java:\n"
-        + "\n".join(offenders))
+    assert not offenders, "direct cache bootstrap found outside CacheUtils.java:\n" + "\n".join(
+        offenders
+    )
 
 
 def test_helpers_exist():
@@ -70,7 +70,8 @@ def test_helpers_exist():
     text = CACHE_UTILS.read_text()
     for name in HELPER_NAMES:
         assert re.search(r"public static [\w<>\[\]]+ " + name + r"\(", text), (
-            f"CacheUtils.{name}() helper declaration missing")
+            f"CacheUtils.{name}() helper declaration missing"
+        )
 
 
 def test_assume_gates_present():
@@ -83,5 +84,5 @@ def test_assume_gates_present():
         if "Assume.assumeTrue" not in path.read_text()
     ]
     assert not missing, (
-        "dumper test classes missing their Assume.assumeTrue self-gate: "
-        + ", ".join(missing))
+        "dumper test classes missing their Assume.assumeTrue self-gate: " + ", ".join(missing)
+    )

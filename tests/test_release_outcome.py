@@ -35,9 +35,7 @@ MASTER_REF = "upstream/master"
 
 
 def _git(*args):
-    return subprocess.run(
-        ["git", "-C", str(REPO), *args], capture_output=True, text=True
-    )
+    return subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, text=True)
 
 
 def _have_ref(ref):

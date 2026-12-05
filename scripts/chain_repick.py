@@ -112,6 +112,7 @@ Subcommands
 Exit codes: 0 ok, 1 a check failed, 2 unusable input, 3 (pick) a conflict
 needs a hand resolution.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -159,11 +160,11 @@ class UnusableInput(Exception):
 
 # ---------- seams ----------
 
+
 def run(argv, cwd=None, env=None, input=None):
     """Run a command given as an argument list; stdout and stderr are bytes."""
     try:
-        return subprocess.run(argv, check=False, capture_output=True, cwd=cwd, env=env,
-                              input=input)
+        return subprocess.run(argv, check=False, capture_output=True, cwd=cwd, env=env, input=input)
     except OSError as e:
         raise UnusableInput(f"cannot run {argv[0]}: {e}") from e
 
@@ -187,8 +188,9 @@ def git(repo, *args, input=None, env=None):
     """stdout of `git -C repo args...`; a failing git is unusable input."""
     rc, out, err = git_rc(repo, *args, input=input, env=env)
     if rc != 0:
-        raise UnusableInput(f"git -C {repo} {' '.join(args)} failed with exit code "
-                            f"{rc}:\n{err.strip()}")
+        raise UnusableInput(
+            f"git -C {repo} {' '.join(args)} failed with exit code {rc}:\n{err.strip()}"
+        )
     return out
 
 
@@ -208,8 +210,15 @@ def commit_info(repo, shas):
         if not rec.strip():
             continue
         sha, name, email, date, subject, body = rec.lstrip("\n").split(FIELD, 5)
-        infos.append({"sha": sha, "author": f"{name} <{email}>", "date": date,
-                      "subject": subject, "message": body.strip()})
+        infos.append(
+            {
+                "sha": sha,
+                "author": f"{name} <{email}>",
+                "date": date,
+                "subject": subject,
+                "message": body.strip(),
+            }
+        )
     return infos
 
 
@@ -251,13 +260,19 @@ def conflict_blocks(text):
                 raise MalformedConflict(f"line {number + 1}: a conflict block inside one")
             current = {"start": number, "ours": [], "base": None, "theirs": []}
             side = "ours"
-        elif current is not None and line.startswith("|||||||") and (
-                len(line) == 7 or line[7] == " "):
+        elif (
+            current is not None
+            and line.startswith("|||||||")
+            and (len(line) == 7 or line[7] == " ")
+        ):
             current["base"], side = [], "base"
         elif current is not None and line == "=======":
             side = "theirs"
-        elif current is not None and line.startswith(">>>>>>>") and (
-                len(line) == 7 or line[7] == " "):
+        elif (
+            current is not None
+            and line.startswith(">>>>>>>")
+            and (len(line) == 7 or line[7] == " ")
+        ):
             current["end"] = number
             blocks.append(current)
             current, side = None, None
@@ -292,8 +307,7 @@ def import_section(lines):
         s = raw.strip()
         if in_block:
             in_block = "*/" not in s
-        elif (not s or s.startswith("//") or _MARKER.match(s)
-              or sc.IMPORT_STATEMENT.match(raw)):
+        elif not s or s.startswith("//") or _MARKER.match(s) or sc.IMPORT_STATEMENT.match(raw):
             pass
         elif s.startswith("/*") and not s.startswith("/**"):
             in_block = "*/" not in s[2:]
@@ -315,8 +329,9 @@ def hand_reason(text):
         return "no conflict block in the file"
     start, end = import_section(text.split("\n"))
     for block in blocks:
-        sides = [block["ours"], block["theirs"]] + ([block["base"]] if block["base"] is not None
-                                                    else [])
+        sides = [block["ours"], block["theirs"]] + (
+            [block["base"]] if block["base"] is not None else []
+        )
         for lines in sides:
             for line in lines:
                 if line.strip() and not sc.IMPORT_STATEMENT.match(line):
@@ -353,6 +368,7 @@ def canonical_texts(tree_texts, resolved, universe):
 
 # ---------- the sequencer loop ----------
 
+
 def unmerged_stages(wt):
     """{path: set of stages} of the unmerged index entries."""
     out = git(wt, "ls-files", "-u", "-z")
@@ -380,7 +396,7 @@ def try_resolve(wt, paths, stages, universe):
             return None
         try:
             text = (Path(wt) / path).read_bytes().decode("utf-8")
-        except (OSError, UnicodeDecodeError):
+        except OSError, UnicodeDecodeError:
             return None
         if hand_reason(text) is not None:
             return None
@@ -398,8 +414,10 @@ def try_resolve(wt, paths, stages, universe):
     for path, text in final.items():
         (Path(wt) / path).write_bytes(text.encode("utf-8"))
     git(wt, "add", "--", *sorted(final))
-    return ("import section of the picked commit; "
-            "src/main/java files canonicalised by the wildcard rewriter")
+    return (
+        "import section of the picked commit; "
+        "src/main/java files canonicalised by the wildcard rewriter"
+    )
 
 
 def load_log(path):
@@ -419,16 +437,23 @@ def finish(wt, state):
     olds = state["old"]
     news = rev_list(wt, f"{state['onto']}..HEAD")
     if len(news) != len(olds):
-        raise UnusableInput(f"{len(olds)} commits picked but {len(news)} new commits "
-                            f"follow {state['onto']}")
+        raise UnusableInput(
+            f"{len(olds)} commits picked but {len(news)} new commits follow {state['onto']}"
+        )
     old_info, new_info = commit_info(wt, olds), commit_info(wt, news)
     picks = []
     for o, n in zip(old_info, new_info):
         for key in ("author", "date", "message"):
             if o[key] != n[key]:
                 raise UnusableInput(f"{o['sha']} -> {n['sha']}: the {key} was not kept")
-        picks.append({"old": o["sha"], "new": n["sha"], "subject": o["subject"],
-                      "conflict": state["conflicts"].get(o["sha"])})
+        picks.append(
+            {
+                "old": o["sha"],
+                "new": n["sha"],
+                "subject": o["subject"],
+                "conflict": state["conflicts"].get(o["sha"]),
+            }
+        )
     state["picks"] = picks
     state["status"] = "complete"
     state["stopped"] = None
@@ -466,14 +491,19 @@ def drive(wt, state, log, universe, argv):
             save_log(log, state)
             print(f"hand resolution needed: {old} {' '.join(paths)}")
             return 3
-        state["conflicts"][old] = {"files": paths, "class": "import-section",
-                                   "resolution": resolution}
+        state["conflicts"][old] = {
+            "files": paths,
+            "class": "import-section",
+            "resolution": resolution,
+        }
         rc, _, err = git_rc(wt, "-c", "core.editor=true", "cherry-pick", "--continue")
     finish(wt, state)
     save_log(log, state)
     resolved = sum(1 for p in state["picks"] if p["conflict"])
-    print(f"picked {len(state['picks'])} commits onto {state['onto']}; "
-          f"{resolved} with a recorded conflict")
+    print(
+        f"picked {len(state['picks'])} commits onto {state['onto']}; "
+        f"{resolved} with a recorded conflict"
+    )
     return 0
 
 
@@ -497,10 +527,14 @@ def cmd_pick(args):
             raise UnusableInput(f"the worktree is not stopped at {stopped['old']}")
         if stop[1]:
             raise UnusableInput("unmerged paths remain: " + " ".join(stop[1]))
-        state["conflicts"][stopped["old"]] = {"files": stopped["files"], "class": "hand",
-                                              "resolution": args.verdict}
-        return drive(wt, state, args.log, universe,
-                     ["-c", "core.editor=true", "cherry-pick", "--continue"])
+        state["conflicts"][stopped["old"]] = {
+            "files": stopped["files"],
+            "class": "hand",
+            "resolution": args.verdict,
+        }
+        return drive(
+            wt, state, args.log, universe, ["-c", "core.editor=true", "cherry-pick", "--continue"]
+        )
     if not args.range:
         raise UnusableInput("--range A..B is required")
     require_clean(wt)
@@ -510,8 +544,14 @@ def cmd_pick(args):
     if not shas:
         raise UnusableInput(f"{args.range} holds no commits")
     onto = git(wt, "rev-parse", "HEAD").strip()
-    state = {"range": args.range, "onto": onto, "status": "running", "stopped": None,
-             "old": shas, "conflicts": {}}
+    state = {
+        "range": args.range,
+        "onto": onto,
+        "status": "running",
+        "stopped": None,
+        "old": shas,
+        "conflicts": {},
+    }
     save_log(args.log, state)
     return drive(wt, state, args.log, universe, ["cherry-pick", *PICK_FLAGS, *shas])
 
@@ -519,7 +559,8 @@ def cmd_pick(args):
 # ---------- the one to one map ----------
 
 _RANGE_ROW = re.compile(
-    r"^ *(\d+|-):\s+([0-9a-f]+|-+)\s+([=!<>])\s+(\d+|-):\s+([0-9a-f]+|-+)\s+(.*)$")
+    r"^ *(\d+|-):\s+([0-9a-f]+|-+)\s+([=!<>])\s+(\d+|-):\s+([0-9a-f]+|-+)\s+(.*)$"
+)
 
 
 def parse_range_diff(text):
@@ -557,8 +598,9 @@ def significant_changes(diff):
         elif line.startswith("@@"):
             in_hunk = True
         elif in_hunk and line[:1] in ("+", "-"):
-            (plus if line[0] == "+" else minus)[path] = (
-                (plus if line[0] == "+" else minus).get(path, "") + sc.normalise(line[1:]))
+            (plus if line[0] == "+" else minus)[path] = (plus if line[0] == "+" else minus).get(
+                path, ""
+            ) + sc.normalise(line[1:])
     out = {}
     for path in sorted(set(minus) | set(plus)):
         a, b = minus.get(path, ""), plus.get(path, "")
@@ -569,7 +611,7 @@ def significant_changes(diff):
         tail = 0
         while tail < min(len(a), len(b)) and a[-1 - tail] == b[-1 - tail]:
             tail += 1
-        a, b = a[:len(a) - tail], b[:len(b) - tail]
+        a, b = a[: len(a) - tail], b[: len(b) - tail]
         if a or b:
             out[path] = (a, b)
     return out
@@ -631,12 +673,15 @@ def classify_pair(repo, old, new, conflict=None, fix_patch=None):
     """
     if patch_id(repo, old) == patch_id(repo, new):
         return "identical"
-    diffs = [git(repo, "show", "--format=", "--no-color", "--no-renames", "-U0", sha)
-             for sha in (old, new)]
+    diffs = [
+        git(repo, "show", "--format=", "--no-color", "--no-renames", "-U0", sha)
+        for sha in (old, new)
+    ]
     if significant_changes(diffs[0]) == significant_changes(diffs[1]):
         return "import-or-whitespace"
-    if (net_changes(diffs[0]) == net_changes(diffs[1])
-            and trees_differ_only_in_imports(repo, old, new, fix_patch)):
+    if net_changes(diffs[0]) == net_changes(diffs[1]) and trees_differ_only_in_imports(
+        repo, old, new, fix_patch
+    ):
         return "import-or-whitespace"
     if conflict:
         return "conflict-recorded"
@@ -645,8 +690,9 @@ def classify_pair(repo, old, new, conflict=None, fix_patch=None):
 
 def deleted_java(repo, commit):
     """The .java paths a commit deletes."""
-    base, head = (git(repo, "rev-parse", f"{commit}{suffix}^{{tree}}").strip()
-                  for suffix in ("^", ""))
+    base, head = (
+        git(repo, "rev-parse", f"{commit}{suffix}^{{tree}}").strip() for suffix in ("^", "")
+    )
     return {path for status, path in sc.changed_java(repo, base, head) if status == "D"}
 
 
@@ -671,8 +717,11 @@ def accept_range_diff_pair(repo, old, new, joined, fix_patch=None):
         deleted = deleted_java(repo, old)
         if deleted - deleted_java(repo, new):
             return None
-        offences = [o for o in check_diff(repo, f"{old}^", old)[0]
-                    if not (o.endswith(": file deleted") and o[:-len(": file deleted")] in deleted)]
+        offences = [
+            o
+            for o in check_diff(repo, f"{old}^", old)[0]
+            if not (o.endswith(": file deleted") and o[: -len(": file deleted")] in deleted)
+        ]
         if offences:
             return None
         if check_diff(repo, old, new, base_patch=fix_patch)[0]:
@@ -682,8 +731,12 @@ def accept_range_diff_pair(repo, old, new, joined, fix_patch=None):
     rc, _, _ = git_rc(repo, "diff", "--quiet", old, new, "--", ".", ":(exclude)*.java")
     if rc != 0:
         return None
-    accepted = {"old": old, "new": new, "old_patch": "imports-or-whitespace",
-                "tree": "equal-outside-imports"}
+    accepted = {
+        "old": old,
+        "new": new,
+        "old_patch": "imports-or-whitespace",
+        "tree": "equal-outside-imports",
+    }
     if deleted:
         accepted["old_patch"] = "imports-whitespace-and-replayed-deletions"
         accepted["deleted"] = sorted(deleted)
@@ -720,9 +773,15 @@ def build_map(repo, logs, old_range, new_range, inserted, fix_patch):
         if cls == "unexplained":
             errors.append(f"{p['old']} -> {p['new']}: unexplained difference")
         counts[cls] = counts.get(cls, 0) + 1
-        pairs.append({"old": p["old"], "new": p["new"], "subject": p["subject"],
-                      "class": cls,
-                      "conflict": (p.get("conflict") or {}).get("class")})
+        pairs.append(
+            {
+                "old": p["old"],
+                "new": p["new"],
+                "subject": p["subject"],
+                "class": cls,
+                "conflict": (p.get("conflict") or {}).get("class"),
+            }
+        )
     rd = git(repo, "range-diff", "--no-color", old_range, new_range)
     rows = parse_range_diff(rd)
     marks = {m: sum(1 for r in rows if r[0] == m) for m in "=!<>"}
@@ -738,13 +797,21 @@ def build_map(repo, logs, old_range, new_range, inserted, fix_patch):
         if got:
             accepted.append(got)
         else:
-            errors.append(f"range-diff only-old row {old_abbrev} is not an accepted "
-                          "import-only pairing")
+            errors.append(
+                f"range-diff only-old row {old_abbrev} is not an accepted import-only pairing"
+            )
     if marks[">"] - len(accepted) != len(inserted):
-        errors.append(f"range-diff shows {marks['>']} only-new rows, {len(accepted)} of them "
-                      f"accepted pairs, for {len(inserted)} inserted commits")
-    return {"pairs": pairs, "counts": counts, "range_diff": marks,
-            "range_diff_accepted": accepted, "errors": errors}
+        errors.append(
+            f"range-diff shows {marks['>']} only-new rows, {len(accepted)} of them "
+            f"accepted pairs, for {len(inserted)} inserted commits"
+        )
+    return {
+        "pairs": pairs,
+        "counts": counts,
+        "range_diff": marks,
+        "range_diff_accepted": accepted,
+        "errors": errors,
+    }
 
 
 def cmd_map(args):
@@ -752,10 +819,12 @@ def cmd_map(args):
     doc = build_map(args.repo, args.log, args.old, args.new, inserted, args.fix_patch)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
-    print(f"{len(doc['pairs'])} pairs: "
-          + ", ".join(f"{k}={v}" for k, v in sorted(doc["counts"].items()))
-          + f"; range-diff {doc['range_diff']}; "
-          f"{len(doc['range_diff_accepted'])} import-only pairing(s) accepted")
+    print(
+        f"{len(doc['pairs'])} pairs: "
+        + ", ".join(f"{k}={v}" for k, v in sorted(doc["counts"].items()))
+        + f"; range-diff {doc['range_diff']}; "
+        f"{len(doc['range_diff_accepted'])} import-only pairing(s) accepted"
+    )
     for e in doc["errors"]:
         print(f"error: {e}")
     return 1 if doc["errors"] else 0
@@ -777,29 +846,43 @@ BUILD_PATHS = ("build.gradle", "settings.gradle", "gradle", "gradlew", "gradlew.
 RELEASE_TAGS = ("v1.22.2", "v1.22.3", "v1.22.4", "v1.22.5")
 CLEANUP_PREFIX = "style:"
 WILDCARD_PREFIX = "refactor: use wildcard imports"
-ATTRIBUTION = re.compile(r"(?im)^(?:co-authored-by|generated[ -]with|signed-off-by)\b|"
-                         r"cherry picked from|generated with \[?claude")
+ATTRIBUTION = re.compile(
+    r"(?im)^(?:co-authored-by|generated[ -]with|signed-off-by)\b|"
+    r"cherry picked from|generated with \[?claude"
+)
 # G2 refuses an inserted commit message that names planning internals: a decision
 # id (D-nn), a phase number ("Phase n", "36.n"), the tool's name, the planning
 # directory or a verification id (V-01).  The patterns are broad on purpose, so
 # an unrelated message that happens to match fails G2 and is reworded.
 # Bracketed letters keep this file free of the very labels it looks for.
-PLANNING_LABEL = re.compile(r"\b[D]-[0-9]{2}\b|[P]hase [0-9]|\b3[6]\.[0-9]|\b[G]SD\b|"
-                            r"\.[p]lanning|\b[V]-0[1]\b")
+PLANNING_LABEL = re.compile(
+    r"\b[D]-[0-9]{2}\b|[P]hase [0-9]|\b3[6]\.[0-9]|\b[G]SD\b|"
+    r"\.[p]lanning|\b[V]-0[1]\b"
+)
 UNIVERSE = wi.DEFAULT_UNIVERSE
 
 
 def gradle_run(worktree, *tasks):
     """Run Gradle on `worktree`; a red build is data.  Returns (output, rc)."""
-    p = run([str(ROOT / "gradlew"), "-p", str(Path(worktree).resolve()), *tasks, "--no-daemon"],
-            cwd=str(ROOT))
+    p = run(
+        [str(ROOT / "gradlew"), "-p", str(Path(worktree).resolve()), *tasks, "--no-daemon"],
+        cwd=str(ROOT),
+    )
     return _text(p.stdout) + _text(p.stderr), p.returncode
 
 
 def measure_tokens(repo, refs):
     """(output, rc) of scripts/measure_tokens.py over the refs."""
-    p = run([sys.executable, str(SCRIPTS / "measure_tokens.py"), "--ref", ",".join(refs),
-             "--repo", str(repo)])
+    p = run(
+        [
+            sys.executable,
+            str(SCRIPTS / "measure_tokens.py"),
+            "--ref",
+            ",".join(refs),
+            "--repo",
+            str(repo),
+        ]
+    )
     return _text(p.stdout), p.returncode
 
 
@@ -813,8 +896,21 @@ def quiet(func, *args):
 
 def bytecode_identity(repo, base, head, classpath_file, work):
     """(returncode, output) of the bytecode identity proof of two tree-ishes."""
-    return quiet(bi.main, ["--repo", str(repo), "--base", base, "--head", head,
-                           "--classpath-file", str(classpath_file), "--work", str(work)])
+    return quiet(
+        bi.main,
+        [
+            "--repo",
+            str(repo),
+            "--base",
+            base,
+            "--head",
+            head,
+            "--classpath-file",
+            str(classpath_file),
+            "--work",
+            str(work),
+        ],
+    )
 
 
 def wildcard_main(*args):
@@ -828,9 +924,26 @@ def ls_remote(repo, remote, *patterns):
 class Ctx:
     """The inputs of one gate run, with a few lookups shared by the gates."""
 
-    def __init__(self, repo, worktree, tag, old, new, prev_old, prev_new, inserted,
-                 fix_patch, classpath_file, tags_before, out, logs, leaf_edge_removals=(),
-                 fix_author=FIX_AUTHOR, fix_file=FIX_FILE, release_tags=RELEASE_TAGS):
+    def __init__(
+        self,
+        repo,
+        worktree,
+        tag,
+        old,
+        new,
+        prev_old,
+        prev_new,
+        inserted,
+        fix_patch,
+        classpath_file,
+        tags_before,
+        out,
+        logs,
+        leaf_edge_removals=(),
+        fix_author=FIX_AUTHOR,
+        fix_file=FIX_FILE,
+        release_tags=RELEASE_TAGS,
+    ):
         self.repo, self.worktree, self.tag = repo, worktree, tag
         self.fix_author, self.fix_file = fix_author, fix_file
         self.release_tags = tuple(release_tags)
@@ -871,8 +984,10 @@ class Ctx:
 def is_re_picked_marker(ctx, sha):
     """The tip as the re-picked marker: empty, with OLD's subject and author."""
     mine, old = ctx.info(sha), ctx.info(ctx.old)
-    empty = (git(ctx.repo, "rev-parse", f"{sha}^{{tree}}").strip()
-             == git(ctx.repo, "rev-parse", f"{sha}~1^{{tree}}").strip())
+    empty = (
+        git(ctx.repo, "rev-parse", f"{sha}^{{tree}}").strip()
+        == git(ctx.repo, "rev-parse", f"{sha}~1^{{tree}}").strip()
+    )
     return empty and mine["subject"] == old["subject"] and mine["author"] == old["author"]
 
 
@@ -884,13 +999,15 @@ def fix_patch_id(ctx):
 def gate_g1(ctx):
     detail = {}
     shutil.rmtree(Path(ctx.worktree) / "build" / "test-results" / "test", ignore_errors=True)
-    out, rc = gradle_run(ctx.worktree, "compileTestJava", "test", "checkstyleMain",
-                         "checkstyleTest")
+    out, rc = gradle_run(
+        ctx.worktree, "compileTestJava", "test", "checkstyleMain", "checkstyleTest"
+    )
     detail["gradle_exit"] = rc
     if rc != 0:
         detail["tail"] = out.strip().splitlines()[-20:]
-    deps, deps_rc = gradle_run(ctx.worktree, "dependencies", "--configuration",
-                               "compileClasspath", "-q")
+    deps, deps_rc = gradle_run(
+        ctx.worktree, "dependencies", "--configuration", "compileClasspath", "-q"
+    )
     m = re.search(r"net\.runelite:client:(\S+)(?: -> (\S+))?", deps) if deps_rc == 0 else None
     detail["runelite_client"] = (m.group(2) or m.group(1)) if m else "unresolved"
     tests = 0
@@ -898,26 +1015,29 @@ def gate_g1(ctx):
     for xml in sorted(results.glob("*.xml")):
         try:
             tests += int(ET.parse(xml).getroot().get("tests", "0"))
-        except (ET.ParseError, ValueError, OSError):
+        except ET.ParseError, ValueError, OSError:
             detail.setdefault("unreadable_results", []).append(xml.name)
     detail["tests"] = tests
     # The suite runs against whatever client the plugin's own build resolves
     # (latest.release), so a version other than the pinned one is recorded, not
     # failed; a probe that resolves nothing leaves the run unattributable.
     if detail["runelite_client"] == "unresolved":
-        detail["problem"] = "the RuneLite client version could not be read from the dependency probe"
-    return (rc == 0 and tests > 0 and "unreadable_results" not in detail
-            and "problem" not in detail), detail
+        detail["problem"] = (
+            "the RuneLite client version could not be read from the dependency probe"
+        )
+    return (
+        rc == 0 and tests > 0 and "unreadable_results" not in detail and "problem" not in detail
+    ), detail
 
 
 def gate_g2(ctx):
     problems, detail = [], {}
-    changed = git(ctx.repo, "diff", "--name-only", ctx.old, ctx.new, "--",
-                  *BUILD_PATHS).split()
+    changed = git(ctx.repo, "diff", "--name-only", ctx.old, ctx.new, "--", *BUILD_PATHS).split()
     if changed:
         problems.append("build files differ between OLD and NEW: " + ", ".join(changed))
-    outside = git(ctx.repo, "diff", "--name-only", ctx.old, ctx.new, "--", ".",
-                  ":(exclude)*.java").split()
+    outside = git(
+        ctx.repo, "diff", "--name-only", ctx.old, ctx.new, "--", ".", ":(exclude)*.java"
+    ).split()
     if outside:
         problems.append("non-java files differ between OLD and NEW: " + ", ".join(outside))
     in_range = rev_list(ctx.repo, f"{ctx.prev_new}..{ctx.new}")
@@ -943,14 +1063,14 @@ def gate_g2(ctx):
         if PLANNING_LABEL.search(info["message"]):
             problems.append(f"{sha}: the message carries an internal planning label")
     for sha in kinds["other"]:
-        touched = git(ctx.repo, "diff-tree", "--no-commit-id", "--name-only", "-r",
-                      sha).split()
+        touched = git(ctx.repo, "diff-tree", "--no-commit-id", "--name-only", "-r", sha).split()
         if ctx.fix_file not in touched:
             continue
         info = ctx.info(sha)
         if info["author"] != ctx.fix_author:
-            problems.append(f"{sha}: the compile fix is authored by {info['author']}, "
-                            f"not {ctx.fix_author}")
+            problems.append(
+                f"{sha}: the compile fix is authored by {info['author']}, not {ctx.fix_author}"
+            )
         if patch_id(ctx.repo, sha) != fix_id:
             problems.append(f"{sha}: the compile fix differs from the fix patch")
         detail.setdefault("fix_commits", []).append(sha)
@@ -965,8 +1085,12 @@ def gate_g3(ctx):
         return False, {"error": f"{len(cleanup)} inserted `style:` commits, expected one"}
     sha = cleanup[0]
     offences, summary = check_diff(ctx.repo, f"{sha}^", sha, imports_subset=True)
-    return not offences, {"commit": sha, "offences": offences, "lines": summary["lines"],
-                          "files": summary["files"]}
+    return not offences, {
+        "commit": sha,
+        "offences": offences,
+        "lines": summary["lines"],
+        "files": summary["files"],
+    }
 
 
 def gate_g4(ctx):
@@ -974,8 +1098,9 @@ def gate_g4(ctx):
     rc, out = wildcard_main("check", "--repo", str(ctx.repo), "--ref", ctx.new)
     detail["check_exit"] = rc
     if rc != 0:
-        problems.append("the rewriter's check fails at NEW: " + " | ".join(
-            out.strip().splitlines()[-3:]))
+        problems.append(
+            "the rewriter's check fails at NEW: " + " | ".join(out.strip().splitlines()[-3:])
+        )
     commits = ctx.inserted_by_kind()["wildcard"]
     if len(commits) != 1:
         problems.append(f"{len(commits)} inserted wildcard commits, expected one")
@@ -986,13 +1111,15 @@ def gate_g4(ctx):
     # The rewriter only touches src/main/java, and only that tree is compared
     # below; a wildcard commit that also edits src/test, a resource or a build
     # file would slip past G4 (and G5 tolerates import changes in any .java).
-    touched = [p for p in git(ctx.repo, "diff", "--name-only", "-z", f"{commit}^",
-                              commit).split("\0") if p]
+    touched = [
+        p for p in git(ctx.repo, "diff", "--name-only", "-z", f"{commit}^", commit).split("\0") if p
+    ]
     stray = [p for p in touched if not p.startswith(SRC_MAIN)]
     detail["files_outside_src_main"] = stray
     if stray:
-        problems.append("the wildcard commit touches files outside src/main/java: "
-                        + ", ".join(stray[:5]))
+        problems.append(
+            "the wildcard commit touches files outside src/main/java: " + ", ".join(stray[:5])
+        )
     work = ctx.out / "g4"
     shutil.rmtree(work, ignore_errors=True)
     try:
@@ -1004,14 +1131,18 @@ def gate_g4(ctx):
     if rc != 0:
         problems.append("the rewriter fails on the parent: " + out.strip()[-200:])
     else:
-        rc, lines = bi.compare_dirs(work / "parent" / "src" / "main" / "java",
-                                    work / "commit" / "src" / "main" / "java")
+        rc, lines = bi.compare_dirs(
+            work / "parent" / "src" / "main" / "java", work / "commit" / "src" / "main" / "java"
+        )
         detail["rewrite_diff_exit"] = rc
         if rc != 0:
-            problems.append("the wildcard commit is not the rewriter's output on its parent: "
-                            + "; ".join(lines[:5]))
-    rc, out = bytecode_identity(ctx.repo, f"{commit}^", commit, ctx.classpath_file,
-                                work / "bytecode")
+            problems.append(
+                "the wildcard commit is not the rewriter's output on its parent: "
+                + "; ".join(lines[:5])
+            )
+    rc, out = bytecode_identity(
+        ctx.repo, f"{commit}^", commit, ctx.classpath_file, work / "bytecode"
+    )
     detail["bytecode_exit"] = rc
     if rc != 0:
         problems.append("class files differ from the parent's: " + out.strip()[-300:])
@@ -1021,8 +1152,11 @@ def gate_g4(ctx):
 
 def leaf_edge_statement(edge):
     """Regex of the one `LEAF_EDGES.put("EDGE", "description");` statement."""
-    return re.compile(r'[ \t]*LEAF_EDGES\.put\(\s*"' + re.escape(edge)
-                      + r'"\s*,\s*"(?:[^"\\\n]|\\.)*"\s*\);[ \t]*\n?')
+    return re.compile(
+        r'[ \t]*LEAF_EDGES\.put\(\s*"'
+        + re.escape(edge)
+        + r'"\s*,\s*"(?:[^"\\\n]|\\.)*"\s*\);[ \t]*\n?'
+    )
 
 
 def apply_leaf_edge_allowances(ctx, base_tree, offences):
@@ -1061,8 +1195,9 @@ def gate_g5(ctx):
     detail, problems = {}, []
     tree = patched_tree(ctx.repo, ctx.old, ctx.fix_patch)
     detail["old_plus_fix_tree"] = tree
-    rc, out = bytecode_identity(ctx.repo, tree, ctx.new, ctx.classpath_file,
-                                ctx.out / "g5-bytecode")
+    rc, out = bytecode_identity(
+        ctx.repo, tree, ctx.new, ctx.classpath_file, ctx.out / "g5-bytecode"
+    )
     detail["bytecode_exit"] = rc
     if rc != 0:
         problems.append("class files differ: " + out.strip()[-300:])
@@ -1083,7 +1218,7 @@ def token_totals(output, refs):
     totals, current = {}, None
     for line in output.split("\n"):
         if line.startswith("# ref "):
-            current = line[len("# ref "):].strip()
+            current = line[len("# ref ") :].strip()
         elif line.startswith("TOTAL\t"):
             number = int(line.split("\t")[1].split()[0])
             totals[current if current is not None else refs[0]] = number
@@ -1112,9 +1247,12 @@ def gate_g6(ctx):
         return False, {"error": "measure_tokens.py did not report every ref", "totals": totals}
     old = git(ctx.repo, "rev-parse", ctx.old).strip()
     new = git(ctx.repo, "rev-parse", ctx.new).strip()
-    detail = {"totals": totals, "old_ref": old, "new_ref": new,
-              "steps": [{"label": label, "ref": sha, "total": totals[sha]}
-                        for label, sha in resolved]}
+    detail = {
+        "totals": totals,
+        "old_ref": old,
+        "new_ref": new,
+        "steps": [{"label": label, "ref": sha, "total": totals[sha]} for label, sha in resolved],
+    }
     return totals[new] < totals[old], detail
 
 
@@ -1124,16 +1262,20 @@ def gate_g7(ctx):
         doc = build_map(ctx.repo, ctx.logs, old_range, new_range, ctx.inserted, ctx.fix_patch)
         (ctx.out).mkdir(parents=True, exist_ok=True)
         (ctx.out / "map.json").write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
-        return not doc["errors"], {"counts": doc["counts"], "range_diff": doc["range_diff"],
-                                   "range_diff_accepted": doc["range_diff_accepted"],
-                                   "errors": doc["errors"]}
+        return not doc["errors"], {
+            "counts": doc["counts"],
+            "range_diff": doc["range_diff"],
+            "range_diff_accepted": doc["range_diff_accepted"],
+            "errors": doc["errors"],
+        }
     problems = []
     if rev_list(ctx.repo, old_range) != [ctx.old]:
         problems.append(f"{old_range} holds more than the marker but no pick log was given")
     in_range = rev_list(ctx.repo, new_range)
     if sorted(in_range) != sorted([*ctx.inserted, ctx.new]):
-        problems.append(f"{new_range} is not exactly the inserted commits plus the "
-                        "re-picked marker")
+        problems.append(
+            f"{new_range} is not exactly the inserted commits plus the re-picked marker"
+        )
     elif not is_re_picked_marker(ctx, ctx.new):
         problems.append("the tip is not an empty re-pick of OLD's marker")
     return not problems, {"inserted": len(ctx.inserted), "problems": problems}
@@ -1150,21 +1292,27 @@ def gate_g8(ctx):
         return False, {"error": f"git ls-remote upstream failed: {err.strip()}"}
     before = Path(ctx.tags_before).read_text(encoding="utf-8")
     if normalised_refs(out) != normalised_refs(before):
-        problems.append("the upstream release tags moved: now "
-                        + " | ".join(normalised_refs(out)))
+        problems.append("the upstream release tags moved: now " + " | ".join(normalised_refs(out)))
     for remote in ("upstream", "origin"):
         rc, out, err = ls_remote(ctx.repo, remote, "--heads", "refs/heads/rebuild/*")
         if rc != 0:
             problems.append(f"git ls-remote {remote} failed: {err.strip()}")
         elif out.strip():
-            problems.append(f"{remote} has rebuild/ branches: " + " | ".join(
-                normalised_refs(out)))
+            problems.append(f"{remote} has rebuild/ branches: " + " | ".join(normalised_refs(out)))
     detail["problems"] = problems
     return not problems, detail
 
 
-GATES = {"G1": gate_g1, "G2": gate_g2, "G3": gate_g3, "G4": gate_g4, "G5": gate_g5,
-         "G6": gate_g6, "G7": gate_g7, "G8": gate_g8}
+GATES = {
+    "G1": gate_g1,
+    "G2": gate_g2,
+    "G3": gate_g3,
+    "G4": gate_g4,
+    "G5": gate_g5,
+    "G6": gate_g6,
+    "G7": gate_g7,
+    "G8": gate_g8,
+}
 
 
 def run_gates(ctx):
@@ -1184,8 +1332,11 @@ def run_gates(ctx):
 
 
 def cmd_gate(args):
-    for label, path in (("fix patch", args.fix_patch), ("classpath file", args.classpath_file),
-                        ("tags-before file", args.tags_before)):
+    for label, path in (
+        ("fix patch", args.fix_patch),
+        ("classpath file", args.classpath_file),
+        ("tags-before file", args.tags_before),
+    ):
         if not Path(path).is_file():
             raise UnusableInput(f"the {label} {path} does not exist")
     wt = Path(args.worktree).resolve()
@@ -1196,16 +1347,37 @@ def cmd_gate(args):
         raise UnusableInput(f"{wt} is not at {args.new}")
     resolve = lambda ref: git(args.repo, "rev-parse", "--verify", f"{ref}^{{commit}}").strip()
     inserted = [resolve(s) for s in (args.inserted or "").split(",") if s]
-    ctx = Ctx(args.repo, wt, args.tag, resolve(args.old), new, resolve(args.prev_old),
-              resolve(args.prev_new), inserted, args.fix_patch, args.classpath_file,
-              args.tags_before, args.out, args.log or [], args.allow_leaf_edge_removal or [],
-              args.fix_author, args.fix_file,
-              [t for t in args.release_tags.split(",") if t])
+    ctx = Ctx(
+        args.repo,
+        wt,
+        args.tag,
+        resolve(args.old),
+        new,
+        resolve(args.prev_old),
+        resolve(args.prev_new),
+        inserted,
+        args.fix_patch,
+        args.classpath_file,
+        args.tags_before,
+        args.out,
+        args.log or [],
+        args.allow_leaf_edge_removal or [],
+        args.fix_author,
+        args.fix_file,
+        [t for t in args.release_tags.split(",") if t],
+    )
     ctx.out.mkdir(parents=True, exist_ok=True)
     gates = run_gates(ctx)
-    doc = {"tag": args.tag, "old": ctx.old, "new": ctx.new, "prev_old": ctx.prev_old,
-           "prev_new": ctx.prev_new, "inserted": inserted, "gates": gates,
-           "pass": all(g["pass"] for g in gates.values())}
+    doc = {
+        "tag": args.tag,
+        "old": ctx.old,
+        "new": ctx.new,
+        "prev_old": ctx.prev_old,
+        "prev_new": ctx.prev_new,
+        "inserted": inserted,
+        "gates": gates,
+        "pass": all(g["pass"] for g in gates.values()),
+    }
     (ctx.out / "gate.json").write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
     failed = [n for n, g in gates.items() if not g["pass"]]
     print(f"{args.tag}: " + ("all gates pass" if not failed else "failed " + ", ".join(failed)))
@@ -1214,13 +1386,17 @@ def cmd_gate(args):
 
 # ---------- entry point ----------
 
+
 def build_parser():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    k = sub.add_parser("pick", help="replay a range one commit at a time",
-                       description="Cherry-pick A..B oldest first, resolving conflicts that "
-                       "only touch the import section; exit 3 when a person has to resolve one.")
+    k = sub.add_parser(
+        "pick",
+        help="replay a range one commit at a time",
+        description="Cherry-pick A..B oldest first, resolving conflicts that "
+        "only touch the import section; exit 3 when a person has to resolve one.",
+    )
     k.add_argument("--worktree", required=True)
     k.add_argument("--range")
     k.add_argument("--log", required=True)
@@ -1228,15 +1404,18 @@ def build_parser():
     k.add_argument("--verdict")
     k.add_argument("--universe")
 
-    m = sub.add_parser("map", help="prove a replay is one to one",
-                       description="Pair the old and the new commits through the pick log(s), "
-                       "classify every pair and compare with git range-diff.  An only-old "
-                       "range-diff row and the only-new row of its replay are accepted only "
-                       "for a legitimately import-only pick: the log joins the two commits, "
-                       "the original's patch touches nothing but import lines and whitespace, "
-                       "and the replay's tree equals the original's tree plus the fix patch "
-                       "outside import lines and whitespace.  Every other only-old row is a "
-                       "failure.")
+    m = sub.add_parser(
+        "map",
+        help="prove a replay is one to one",
+        description="Pair the old and the new commits through the pick log(s), "
+        "classify every pair and compare with git range-diff.  An only-old "
+        "range-diff row and the only-new row of its replay are accepted only "
+        "for a legitimately import-only pick: the log joins the two commits, "
+        "the original's patch touches nothing but import lines and whitespace, "
+        "and the replay's tree equals the original's tree plus the fix patch "
+        "outside import lines and whitespace.  Every other only-old row is a "
+        "failure.",
+    )
     m.add_argument("--repo", required=True)
     m.add_argument("--log", action="append", required=True)
     m.add_argument("--old", required=True)
@@ -1245,24 +1424,51 @@ def build_parser():
     m.add_argument("--fix-patch")
     m.add_argument("--out", required=True)
 
-    gt = sub.add_parser("gate", help="check every gate of one rebuilt release tag",
-                        description="Run the suite, hygiene, cleanup, wildcard, equivalence, "
-                        "token, map and remote gates and write DIR/gate.json.")
-    for flag in ("--repo", "--worktree", "--tag", "--old", "--new", "--prev-old", "--prev-new",
-                 "--fix-patch", "--classpath-file", "--tags-before", "--out"):
+    gt = sub.add_parser(
+        "gate",
+        help="check every gate of one rebuilt release tag",
+        description="Run the suite, hygiene, cleanup, wildcard, equivalence, "
+        "token, map and remote gates and write DIR/gate.json.",
+    )
+    for flag in (
+        "--repo",
+        "--worktree",
+        "--tag",
+        "--old",
+        "--new",
+        "--prev-old",
+        "--prev-new",
+        "--fix-patch",
+        "--classpath-file",
+        "--tags-before",
+        "--out",
+    ):
         gt.add_argument(flag, required=True)
     gt.add_argument("--inserted", default="")
-    gt.add_argument("--fix-author", default=FIX_AUTHOR, metavar="'NAME <EMAIL>'",
-                    help="author G2 requires on the compile-fix commit (default: %(default)s)")
-    gt.add_argument("--fix-file", default=FIX_FILE,
-                    help="the file the compile-fix commit touches (default: %(default)s)")
-    gt.add_argument("--release-tags", default=",".join(RELEASE_TAGS),
-                    help="comma-separated upstream tags G8 expects unmoved "
-                         "(default: %(default)s)")
+    gt.add_argument(
+        "--fix-author",
+        default=FIX_AUTHOR,
+        metavar="'NAME <EMAIL>'",
+        help="author G2 requires on the compile-fix commit (default: %(default)s)",
+    )
+    gt.add_argument(
+        "--fix-file",
+        default=FIX_FILE,
+        help="the file the compile-fix commit touches (default: %(default)s)",
+    )
+    gt.add_argument(
+        "--release-tags",
+        default=",".join(RELEASE_TAGS),
+        help="comma-separated upstream tags G8 expects unmoved (default: %(default)s)",
+    )
     gt.add_argument("--log", action="append")
-    gt.add_argument("--allow-leaf-edge-removal", action="append", metavar="EDGE",
-                    help="G5 allowance: the dependency-rule test may lose exactly the "
-                         "LEAF_EDGES entry EDGE (for example 'transport -> poh')")
+    gt.add_argument(
+        "--allow-leaf-edge-removal",
+        action="append",
+        metavar="EDGE",
+        help="G5 allowance: the dependency-rule test may lose exactly the "
+        "LEAF_EDGES entry EDGE (for example 'transport -> poh')",
+    )
 
     t = sub.add_parser("patched-tree", help="print the tree of a tree-ish with a patch applied")
     t.add_argument("--repo", required=True)
@@ -1274,8 +1480,12 @@ def build_parser():
 def main(argv=None):
     args = build_parser().parse_args(argv)
     try:
-        return {"pick": cmd_pick, "map": cmd_map, "gate": cmd_gate,
-                "patched-tree": cmd_patched_tree}[args.cmd](args)
+        return {
+            "pick": cmd_pick,
+            "map": cmd_map,
+            "gate": cmd_gate,
+            "patched-tree": cmd_patched_tree,
+        }[args.cmd](args)
     except (UnusableInput, wi.UnusableInput, sc.UnusableInput, bi.UnusableInput) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

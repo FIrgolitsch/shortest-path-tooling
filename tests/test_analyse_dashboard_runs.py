@@ -16,7 +16,8 @@ SCRIPTS = ROOT / "scripts"
 
 def load_adr():
     spec = importlib.util.spec_from_file_location(
-        "analyse_dashboard_runs", SCRIPTS / "analyse_dashboard_runs.py")
+        "analyse_dashboard_runs", SCRIPTS / "analyse_dashboard_runs.py"
+    )
     adr = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(adr)
     return adr
@@ -30,8 +31,7 @@ def _write_report(bundle_dir, runs=None):
 
 
 def _write_index(bundles_dir, entries):
-    (bundles_dir / "index.json").write_text(
-        json.dumps({"bundles": entries}))
+    (bundles_dir / "index.json").write_text(json.dumps({"bundles": entries}))
 
 
 def test_find_bundles_prefers_bundles_subdir(tmp_path):
@@ -57,15 +57,14 @@ def test_index_titles_label_output(tmp_path, monkeypatch, capsys):
     baseline = tmp_path / "baseline"
     candidate = tmp_path / "candidate"
     for root in (baseline, candidate):
-        _write_report(root / "bundles" / "a",
-                      runs=[{"name": "r1", "reached": True,
-                             "stats": {"elapsedNanos": 5_000_000}}])
-        _write_index(root / "bundles",
-                     [{"name": "a", "title": "My Title",
-                       "reportPath": "a/report.json"}])
-    monkeypatch.setattr(
-        sys, "argv",
-        ["analyse_dashboard_runs.py", str(baseline), str(candidate)])
+        _write_report(
+            root / "bundles" / "a",
+            runs=[{"name": "r1", "reached": True, "stats": {"elapsedNanos": 5_000_000}}],
+        )
+        _write_index(
+            root / "bundles", [{"name": "a", "title": "My Title", "reportPath": "a/report.json"}]
+        )
+    monkeypatch.setattr(sys, "argv", ["analyse_dashboard_runs.py", str(baseline), str(candidate)])
     assert adr.main() == 0
     out = capsys.readouterr().out
     assert "My Title" in out
@@ -75,44 +74,75 @@ def test_index_titles_label_output(tmp_path, monkeypatch, capsys):
 def test_per_route_deltas_flags_assertion_failures(tmp_path):
     adr = load_adr()
     base = [
-        {"name": "ok", "reached": True, "assertionPassed": True,
-         "stats": {"elapsedNanos": 1_000_000}},
+        {
+            "name": "ok",
+            "reached": True,
+            "assertionPassed": True,
+            "stats": {"elapsedNanos": 1_000_000},
+        },
         # Reached on both sides but failed its length assertion —
         # the reached-bit comparison alone would report nothing.
-        {"name": "len-fail", "reached": True, "assertionPassed": False,
-         "assertionMessage": "Expected minimum path length 100 but got 12",
-         "stats": {"elapsedNanos": 1_000_000}},
+        {
+            "name": "len-fail",
+            "reached": True,
+            "assertionPassed": False,
+            "assertionMessage": "Expected minimum path length 100 but got 12",
+            "stats": {"elapsedNanos": 1_000_000},
+        },
         # Expected-unreachable row reached by *both* runs — an
         # assertion failure on each side, not a reachability flip.
-        {"name": "expect-unreach", "reached": True,
-         "assertionPassed": False, "expectedReachable": False,
-         "assertionMessage": "Expected unreachable",
-         "stats": {"elapsedNanos": 1_000_000}},
+        {
+            "name": "expect-unreach",
+            "reached": True,
+            "assertionPassed": False,
+            "expectedReachable": False,
+            "assertionMessage": "Expected unreachable",
+            "stats": {"elapsedNanos": 1_000_000},
+        },
         # Expected-unreachable row correctly unreached — a pass, not a
         # warning.
-        {"name": "correctly-unreached", "reached": False,
-         "assertionPassed": True, "expectedReachable": False,
-         "assertionMessage": "Expected unreachable",
-         "stats": {"elapsedNanos": 1_000_000}},
+        {
+            "name": "correctly-unreached",
+            "reached": False,
+            "assertionPassed": True,
+            "expectedReachable": False,
+            "assertionMessage": "Expected unreachable",
+            "stats": {"elapsedNanos": 1_000_000},
+        },
     ]
     cand = [
-        {"name": "ok", "reached": True, "assertionPassed": True,
-         "stats": {"elapsedNanos": 1_000_000}},
-        {"name": "len-fail", "reached": True, "assertionPassed": True,
-         "stats": {"elapsedNanos": 1_000_000}},
-        {"name": "expect-unreach", "reached": True,
-         "assertionPassed": False, "expectedReachable": False,
-         "assertionMessage": "Expected unreachable",
-         "stats": {"elapsedNanos": 1_000_000}},
-        {"name": "correctly-unreached", "reached": False,
-         "assertionPassed": True, "expectedReachable": False,
-         "assertionMessage": "Expected unreachable",
-         "stats": {"elapsedNanos": 1_000_000}},
+        {
+            "name": "ok",
+            "reached": True,
+            "assertionPassed": True,
+            "stats": {"elapsedNanos": 1_000_000},
+        },
+        {
+            "name": "len-fail",
+            "reached": True,
+            "assertionPassed": True,
+            "stats": {"elapsedNanos": 1_000_000},
+        },
+        {
+            "name": "expect-unreach",
+            "reached": True,
+            "assertionPassed": False,
+            "expectedReachable": False,
+            "assertionMessage": "Expected unreachable",
+            "stats": {"elapsedNanos": 1_000_000},
+        },
+        {
+            "name": "correctly-unreached",
+            "reached": False,
+            "assertionPassed": True,
+            "expectedReachable": False,
+            "assertionMessage": "Expected unreachable",
+            "stats": {"elapsedNanos": 1_000_000},
+        },
     ]
     rows, warnings = adr.per_route_deltas(base, cand)
     assert any("assertion failure: len-fail" in w for w in warnings)
-    assert any("assertion failure: expect-unreach" in w
-               for w in warnings)
+    assert any("assertion failure: expect-unreach" in w for w in warnings)
     assert not any("correctly-unreached" in w for w in warnings)
     assert not any("ok" in w for w in warnings)
 

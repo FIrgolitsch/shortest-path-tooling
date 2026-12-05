@@ -16,6 +16,7 @@ All sites are on floor 0. Bump a pin to refresh a list:
 
     python3 scripts/site_lists.py
 """
+
 import json
 import re
 import sys
@@ -43,7 +44,9 @@ SOURCES = {
 # ARCEUUS("Arceuus", 1683, 3746, "Book of the Dead 5"), or with a radius before the teleport text.
 FORESTRY = re.compile(r'^\s*([A-Z][A-Z0-9_]*)\("([^"]+)",\s*(\d+),\s*(\d+),', re.M)
 # RIMMINGTON_MINE("Rimmington mine", Region.ASGARNIA, new Point(2974, 3241), null,
-STAR = re.compile(r'^\s*([A-Z][A-Z0-9_]*)\("([^"]+)",\s*Region\.(\w+),\s*new Point\((\d+),\s*(\d+)\)', re.M)
+STAR = re.compile(
+    r'^\s*([A-Z][A-Z0-9_]*)\("([^"]+)",\s*Region\.(\w+),\s*new Point\((\d+),\s*(\d+)\)', re.M
+)
 
 
 def slug(text):
@@ -51,15 +54,29 @@ def slug(text):
 
 
 def forestry_sites(java, source):
-    return [{"id": f"forestry-{slug(constant)}", "name": name, "category": "forestry",
-             "target": [int(x), int(y), 0], "targetSource": f"{source} {constant}"}
-            for constant, name, x, y in FORESTRY.findall(java)]
+    return [
+        {
+            "id": f"forestry-{slug(constant)}",
+            "name": name,
+            "category": "forestry",
+            "target": [int(x), int(y), 0],
+            "targetSource": f"{source} {constant}",
+        }
+        for constant, name, x, y in FORESTRY.findall(java)
+    ]
 
 
 def star_sites(java, source):
-    return [{"id": f"star-{slug(constant)}", "name": name, "category": f"star {region.lower()}",
-             "target": [int(x), int(y), 0], "targetSource": f"{source} {constant}"}
-            for constant, name, region, x, y in STAR.findall(java)]
+    return [
+        {
+            "id": f"star-{slug(constant)}",
+            "name": name,
+            "category": f"star {region.lower()}",
+            "target": [int(x), int(y), 0],
+            "targetSource": f"{source} {constant}",
+        }
+        for constant, name, region, x, y in STAR.findall(java)
+    ]
 
 
 def render(sites):

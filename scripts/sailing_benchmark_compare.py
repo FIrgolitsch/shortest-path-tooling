@@ -16,8 +16,18 @@ import argparse
 import json
 import sys
 
-FIELDS = ("reached", "nodesChecked", "pathLength", "pathUnit", "legs", "distanceTiles",
-          "pathSha256", "pathCost", "closestTile", "termination")
+FIELDS = (
+    "reached",
+    "nodesChecked",
+    "pathLength",
+    "pathUnit",
+    "legs",
+    "distanceTiles",
+    "pathSha256",
+    "pathCost",
+    "closestTile",
+    "termination",
+)
 
 
 class Unusable(Exception):
@@ -39,8 +49,10 @@ def load(path):
         if not isinstance(row, dict) or "route" not in row or "search" not in row:
             raise Unusable("%s: a searches entry has no route and search" % path)
         if not row.get("pathSha256"):
-            raise Unusable("%s: row (%s, %s) has no pathSha256 (an older benchmark?)"
-                           % (path, row["route"], row["search"]))
+            raise Unusable(
+                "%s: row (%s, %s) has no pathSha256 (an older benchmark?)"
+                % (path, row["route"], row["search"])
+            )
         key = (row["route"], row["search"])
         if key in rows:
             raise Unusable("%s: duplicate row (%s, %s)" % (path, key[0], key[1]))
@@ -60,8 +72,9 @@ def compare(old, new):
         else:
             for field in FIELDS:
                 if old[key].get(field) != new[key].get(field):
-                    differences.append("%s: %s %r -> %r"
-                                       % (label, field, old[key].get(field), new[key].get(field)))
+                    differences.append(
+                        "%s: %s %r -> %r" % (label, field, old[key].get(field), new[key].get(field))
+                    )
     return differences
 
 

@@ -48,8 +48,9 @@ def tar_of(files):
 class Fakes:
     """Records every argv and answers git archive, javac and (optionally) diff."""
 
-    def __init__(self, trees, javac_version=b"javac 17.0.18\n", javac_rc=0, diff=None,
-                 nondeterministic=False):
+    def __init__(
+        self, trees, javac_version=b"javac 17.0.18\n", javac_rc=0, diff=None, nondeterministic=False
+    ):
         self.trees = trees
         self.nondeterministic = nondeterministic
         self.compiles = 0
@@ -99,9 +100,21 @@ def classpath(tmp_path):
 
 def invoke(monkeypatch, tmp_path, classpath, fakes, *extra):
     monkeypatch.setattr(bi, "run", fakes)
-    return bi.main(["--repo", "r", "--base", "BASE", "--head", "HEAD",
-                    "--classpath-file", str(classpath), "--work", str(tmp_path / "w"),
-                    *extra])
+    return bi.main(
+        [
+            "--repo",
+            "r",
+            "--base",
+            "BASE",
+            "--head",
+            "HEAD",
+            "--classpath-file",
+            str(classpath),
+            "--work",
+            str(tmp_path / "w"),
+            *extra,
+        ]
+    )
 
 
 SAME = {"src/main/java/x/A.java": "class A {}\n"}
@@ -109,6 +122,7 @@ OTHER = {"src/main/java/x/A.java": "class A { int v; }\n"}
 
 
 # ---------- exit codes ----------
+
 
 def test_identical_class_files_exit_0(monkeypatch, tmp_path, classpath, capsys):
     fakes = Fakes({"BASE": SAME, "HEAD": dict(SAME)})
@@ -137,8 +151,10 @@ def test_javac_failure_exits_2_with_the_stderr_tail(monkeypatch, tmp_path, class
 
 # ---------- javac argv ----------
 
+
 def test_javac_argv_carries_release_no_debug_and_the_lombok_processor(
-        monkeypatch, tmp_path, classpath):
+    monkeypatch, tmp_path, classpath
+):
     fakes = Fakes({"BASE": SAME, "HEAD": SAME})
     assert invoke(monkeypatch, tmp_path, classpath, fakes) == 0
     first = fakes.javac_calls()[0]
@@ -169,15 +185,19 @@ def test_javac_override_is_used(monkeypatch, tmp_path, classpath):
 
 
 def test_git_archive_exports_only_main_sources_after_a_double_dash(
-        monkeypatch, tmp_path, classpath):
+    monkeypatch, tmp_path, classpath
+):
     fakes = Fakes({"BASE": SAME, "HEAD": SAME})
     invoke(monkeypatch, tmp_path, classpath, fakes)
     archives = [c for c in fakes.calls if "archive" in c]
-    assert [c[-3:] for c in archives] == [["BASE", "--", "src/main/java"],
-                                          ["HEAD", "--", "src/main/java"]]
+    assert [c[-3:] for c in archives] == [
+        ["BASE", "--", "src/main/java"],
+        ["HEAD", "--", "src/main/java"],
+    ]
 
 
 # ---------- unusable input ----------
+
 
 def test_a_classpath_without_lombok_exits_2(monkeypatch, tmp_path, capsys):
     cp_file = tmp_path / "cp.txt"
@@ -210,6 +230,7 @@ def test_an_empty_export_exits_2(monkeypatch, tmp_path, classpath, capsys):
 def test_a_failing_git_exits_2(monkeypatch, tmp_path, classpath, capsys):
     def failing(argv):
         return cp(argv, stderr=b"fatal: not a valid object name", rc=128)
+
     assert invoke(monkeypatch, tmp_path, classpath, failing) == 2
     assert "not a valid object name" in capsys.readouterr().err
 
@@ -218,9 +239,22 @@ def test_a_missing_tool_exits_2_not_1(monkeypatch, tmp_path, classpath, capsys):
     # an uncaught FileNotFoundError ends the process with 1, "class files differ"
     def no_such_binary(argv, **kw):
         raise FileNotFoundError(2, "No such file or directory", argv[0])
+
     monkeypatch.setattr(bi.subprocess, "run", no_such_binary)
-    rc = bi.main(["--repo", "r", "--base", "BASE", "--head", "HEAD",
-                  "--classpath-file", str(classpath), "--work", str(tmp_path / "w")])
+    rc = bi.main(
+        [
+            "--repo",
+            "r",
+            "--base",
+            "BASE",
+            "--head",
+            "HEAD",
+            "--classpath-file",
+            str(classpath),
+            "--work",
+            str(tmp_path / "w"),
+        ]
+    )
     assert rc == 2
     assert "cannot run javac" in capsys.readouterr().err
 
@@ -234,8 +268,10 @@ def test_a_python_without_tar_filters_exits_2(monkeypatch, tmp_path, classpath, 
 
 # ---------- self-check ----------
 
+
 def test_self_check_passes_when_two_compiles_of_the_base_agree(
-        monkeypatch, tmp_path, classpath, capsys):
+    monkeypatch, tmp_path, classpath, capsys
+):
     fakes = Fakes({"BASE": SAME, "HEAD": SAME})
     assert invoke(monkeypatch, tmp_path, classpath, fakes, "--self-check") == 0
     assert "self-check" in capsys.readouterr().out
@@ -243,7 +279,8 @@ def test_self_check_passes_when_two_compiles_of_the_base_agree(
 
 
 def test_self_check_fails_with_exit_2_when_two_compiles_of_the_base_differ(
-        monkeypatch, tmp_path, classpath, capsys):
+    monkeypatch, tmp_path, classpath, capsys
+):
     fakes = Fakes({"BASE": SAME, "HEAD": SAME}, nondeterministic=True)
     assert invoke(monkeypatch, tmp_path, classpath, fakes, "--self-check") == 2
     assert "not deterministic" in capsys.readouterr().err
@@ -258,6 +295,7 @@ def test_without_self_check_the_base_is_compiled_once(monkeypatch, tmp_path, cla
 
 # ---------- work directory ----------
 
+
 def test_a_rerun_replaces_earlier_output(monkeypatch, tmp_path, classpath, capsys):
     fakes = Fakes({"BASE": SAME, "HEAD": SAME})
     assert invoke(monkeypatch, tmp_path, classpath, fakes) == 0
@@ -271,8 +309,12 @@ def test_default_work_directory_is_named_after_both_commits(monkeypatch, tmp_pat
     monkeypatch.chdir(tmp_path)
     fakes = Fakes({"BASE": SAME, "HEAD": SAME})
     monkeypatch.setattr(bi, "run", fakes)
-    assert bi.main(["--repo", "r", "--base", "BASE", "--head", "HEAD",
-                    "--classpath-file", str(classpath)]) == 0
+    assert (
+        bi.main(
+            ["--repo", "r", "--base", "BASE", "--head", "HEAD", "--classpath-file", str(classpath)]
+        )
+        == 0
+    )
     assert (tmp_path / "build" / "w" / "bytecode" / ("BASE" + "0" * 8 + "-HEAD" + "0" * 8)).is_dir()
 
 
@@ -280,15 +322,19 @@ def test_default_work_directory_is_named_after_both_commits(monkeypatch, tmp_pat
 
 needs_javac = pytest.mark.skipif(
     shutil.which("javac") is None or shutil.which("git") is None,
-    reason="needs javac and git on PATH")
+    reason="needs javac and git on PATH",
+)
 
 
 def git_repo(root, versions):
     """A git repository with one commit per entry of `versions` ({path: text});
     returns the list of commit ids."""
+
     def g(*args):
-        return subprocess.run(["git", "-C", str(root), *args], check=True,
-                              capture_output=True, text=True).stdout.strip()
+        return subprocess.run(
+            ["git", "-C", str(root), *args], check=True, capture_output=True, text=True
+        ).stdout.strip()
+
     root.mkdir(parents=True, exist_ok=True)
     g("init", "-q")
     g("config", "user.email", "t@example.com")
@@ -315,64 +361,128 @@ def real_classpath(tmp_path, lombok):
     return cp_file
 
 
-EXPLICIT = ("package x;\n\nimport java.util.List;\nimport java.util.Map;\n\n"
-            "public class A {\n    public Map<String, List<String>> m() { return null; }\n}\n")
-WILDCARD = EXPLICIT.replace("import java.util.List;\nimport java.util.Map;\n",
-                            "import java.util.*;\n")
+EXPLICIT = (
+    "package x;\n\nimport java.util.List;\nimport java.util.Map;\n\n"
+    "public class A {\n    public Map<String, List<String>> m() { return null; }\n}\n"
+)
+WILDCARD = EXPLICIT.replace(
+    "import java.util.List;\nimport java.util.Map;\n", "import java.util.*;\n"
+)
 CHANGED = EXPLICIT.replace("return null;", "return new java.util.HashMap<>();")
 
 
 @needs_javac
 def test_real_javac_finds_explicit_and_wildcard_imports_identical(tmp_path, capsys):
-    base, head = git_repo(tmp_path / "repo", [{"src/main/java/x/A.java": EXPLICIT},
-                                              {"src/main/java/x/A.java": WILDCARD}])
+    base, head = git_repo(
+        tmp_path / "repo",
+        [{"src/main/java/x/A.java": EXPLICIT}, {"src/main/java/x/A.java": WILDCARD}],
+    )
     cp_file = real_classpath(tmp_path, None)
-    rc = bi.main(["--repo", str(tmp_path / "repo"), "--base", base, "--head", head,
-                  "--classpath-file", str(cp_file), "--work", str(tmp_path / "w"),
-                  "--self-check"])
+    rc = bi.main(
+        [
+            "--repo",
+            str(tmp_path / "repo"),
+            "--base",
+            base,
+            "--head",
+            head,
+            "--classpath-file",
+            str(cp_file),
+            "--work",
+            str(tmp_path / "w"),
+            "--self-check",
+        ]
+    )
     assert rc == 0
     assert "identical: 1 class files" in capsys.readouterr().out
 
 
 @needs_javac
 def test_real_javac_finds_a_behaviour_change(tmp_path, capsys):
-    base, head = git_repo(tmp_path / "repo", [{"src/main/java/x/A.java": EXPLICIT},
-                                              {"src/main/java/x/A.java": CHANGED}])
+    base, head = git_repo(
+        tmp_path / "repo",
+        [{"src/main/java/x/A.java": EXPLICIT}, {"src/main/java/x/A.java": CHANGED}],
+    )
     cp_file = real_classpath(tmp_path, None)
-    rc = bi.main(["--repo", str(tmp_path / "repo"), "--base", base, "--head", head,
-                  "--classpath-file", str(cp_file), "--work", str(tmp_path / "w")])
+    rc = bi.main(
+        [
+            "--repo",
+            str(tmp_path / "repo"),
+            "--base",
+            base,
+            "--head",
+            head,
+            "--classpath-file",
+            str(cp_file),
+            "--work",
+            str(tmp_path / "w"),
+        ]
+    )
     assert rc == 1
     assert "A.class" in capsys.readouterr().out
 
 
 @needs_javac
 def test_real_javac_reports_a_compile_error_as_exit_2(tmp_path, capsys):
-    base, head = git_repo(tmp_path / "repo", [{"src/main/java/x/A.java": EXPLICIT},
-                                              {"src/main/java/x/A.java": "class A {"}])
+    base, head = git_repo(
+        tmp_path / "repo",
+        [{"src/main/java/x/A.java": EXPLICIT}, {"src/main/java/x/A.java": "class A {"}],
+    )
     cp_file = real_classpath(tmp_path, None)
-    rc = bi.main(["--repo", str(tmp_path / "repo"), "--base", base, "--head", head,
-                  "--classpath-file", str(cp_file), "--work", str(tmp_path / "w")])
+    rc = bi.main(
+        [
+            "--repo",
+            str(tmp_path / "repo"),
+            "--base",
+            base,
+            "--head",
+            head,
+            "--classpath-file",
+            str(cp_file),
+            "--work",
+            str(tmp_path / "w"),
+        ]
+    )
     assert rc == 2
     assert "javac failed" in capsys.readouterr().err
 
 
 LOMBOK_JAR = os.environ.get("LOMBOK_JAR")
-LOMBOK_EXPLICIT = ("package x;\n\nimport java.util.List;\nimport java.util.Map;\n"
-                   "import lombok.Getter;\n\npublic class B {\n"
-                   "    @Getter private Map<String, List<String>> m;\n}\n")
+LOMBOK_EXPLICIT = (
+    "package x;\n\nimport java.util.List;\nimport java.util.Map;\n"
+    "import lombok.Getter;\n\npublic class B {\n"
+    "    @Getter private Map<String, List<String>> m;\n}\n"
+)
 LOMBOK_WILDCARD = LOMBOK_EXPLICIT.replace(
-    "import java.util.List;\nimport java.util.Map;\n", "import java.util.*;\n")
+    "import java.util.List;\nimport java.util.Map;\n", "import java.util.*;\n"
+)
 
 
 @needs_javac
-@pytest.mark.skipif(not LOMBOK_JAR or not Path(LOMBOK_JAR or "/nonexistent").is_file(),
-                    reason="set LOMBOK_JAR to a lombok jar to run the Lombok variant")
+@pytest.mark.skipif(
+    not LOMBOK_JAR or not Path(LOMBOK_JAR or "/nonexistent").is_file(),
+    reason="set LOMBOK_JAR to a lombok jar to run the Lombok variant",
+)
 def test_real_javac_with_lombok_generates_the_same_accessors(tmp_path, capsys):
-    base, head = git_repo(tmp_path / "repo", [{"src/main/java/x/B.java": LOMBOK_EXPLICIT},
-                                              {"src/main/java/x/B.java": LOMBOK_WILDCARD}])
+    base, head = git_repo(
+        tmp_path / "repo",
+        [{"src/main/java/x/B.java": LOMBOK_EXPLICIT}, {"src/main/java/x/B.java": LOMBOK_WILDCARD}],
+    )
     cp_file = real_classpath(tmp_path, Path(LOMBOK_JAR))
-    rc = bi.main(["--repo", str(tmp_path / "repo"), "--base", base, "--head", head,
-                  "--classpath-file", str(cp_file), "--work", str(tmp_path / "w"),
-                  "--self-check"])
+    rc = bi.main(
+        [
+            "--repo",
+            str(tmp_path / "repo"),
+            "--base",
+            base,
+            "--head",
+            head,
+            "--classpath-file",
+            str(cp_file),
+            "--work",
+            str(tmp_path / "w"),
+            "--self-check",
+        ]
+    )
     assert rc == 0
     assert "identical: 1 class files" in capsys.readouterr().out

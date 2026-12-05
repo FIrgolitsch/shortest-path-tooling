@@ -42,7 +42,7 @@ def java(pkg, imports, uses=(), name="A", extra=""):
     refs = ", ".join(f"{u}.class" for u in uses)
     body = f"    Object[] o = {{ {refs} }};\n" if uses else ""
     imp = "\n".join(imports)
-    return (f"package {pkg};\n\n{imp}\n\npublic class {name} {{\n{body}{extra}}}\n")
+    return f"package {pkg};\n\n{imp}\n\npublic class {name} {{\n{body}{extra}}}\n"
 
 
 def path_of(pkg, name):
@@ -64,6 +64,7 @@ def import_block(text):
 
 def fake_git(files):
     """A `git` seam serving {path: text} for ls-tree and show."""
+
     def fake(repo, *args):
         if args[0] == "ls-tree":
             assert "-z" in args  # a quoted non-ASCII path must not reach the parser
@@ -71,10 +72,12 @@ def fake_git(files):
         if args[0] == "show":
             return files[args[1].split(":", 1)[1]]
         raise AssertionError(f"unexpected git call {args}")
+
     return fake
 
 
 # ---------- source analysis ----------
+
 
 def test_mask_source_blanks_comments_and_literals_keeping_lines():
     text = 'int a; // import x.Y;\n/* b\n c */ String s = "//no";\nchar c = \'"\';\n'
@@ -85,8 +88,10 @@ def test_mask_source_blanks_comments_and_literals_keeping_lines():
 
 
 def test_javadoc_reference():
-    text = ("package p;\n\nimport java.util.Set;\n\n/** See {@link Map} and "
-            "{@see Optional}.\n * @throws IOException on failure\n */\nclass A {}\n")
+    text = (
+        "package p;\n\nimport java.util.Set;\n\n/** See {@link Map} and "
+        "{@see Optional}.\n * @throws IOException on failure\n */\nclass A {}\n"
+    )
     src = wi.analyse("A.java", text)
     assert {"Map", "Optional", "IOException"} <= src.refs
     assert "Set" not in src.refs  # an import line is not a mention
@@ -98,8 +103,10 @@ def test_references_skip_names_after_a_dot():
 
 
 def test_commented_import():
-    text = ("package p;\n\n// import java.util.Map;\n/*\nimport java.util.Set;\n*/\n"
-            "import java.util.List;\n\nclass A { List l; }\n")
+    text = (
+        "package p;\n\n// import java.util.Map;\n/*\nimport java.util.Set;\n*/\n"
+        "import java.util.List;\n\nclass A { List l; }\n"
+    )
     src = wi.analyse("A.java", text)
     assert [i.qualifier for i in src.imports] == ["java.util.List"]
 
@@ -116,8 +123,15 @@ def test_second_statement_on_a_line():
         wi.analyse("A.java", text)
 
 
-@pytest.mark.parametrize("stmt", ["import java.util.Li-st;", "import java.util..List;",
-                                  "import java.util.List", "import 1java.List;"])
+@pytest.mark.parametrize(
+    "stmt",
+    [
+        "import java.util.Li-st;",
+        "import java.util..List;",
+        "import java.util.List",
+        "import 1java.List;",
+    ],
+)
 def test_bad_qualifier(stmt):
     text = f"package p;\n\n{stmt}\n\nclass A {{}}\n"
     with pytest.raises(wi.UnusableInput, match=r"A\.java:3"):
@@ -139,13 +153,15 @@ def test_member_names_lists_declared_members_only():
     code, _ = wi.mask_source(
         "package p;\npublic class C {\n  public static final int X = 1, Y;\n"
         "  static int f(int local, String arg) { int inner = 2; return inner; }\n"
-        "  static class Nested { int deep; }\n}\n")
+        "  static class Nested { int deep; }\n}\n"
+    )
     names = wi.member_names(code)
     assert {"X", "Y", "f", "Nested"} <= names
     assert not {"local", "arg", "inner", "deep", "static", "int"} & names
 
 
 # ---------- universe file ----------
+
 
 def test_universe_without_the_pin_is_refused(tmp_path):
     bad = tmp_path / "u.tsv"
@@ -172,49 +188,90 @@ def test_rewrite_exits_2_on_an_unpinned_universe(tmp_path, capsys):
 
 # ---------- clash-safe collapsing ----------
 
+
 def test_list_clash():
-    res = rewrite("shortestpath", [
-        "import java.awt.Color;", "import java.awt.Dimension;",
-        "import java.util.ArrayList;", "import java.util.List;", "import java.util.Map;"],
-        uses=["Color", "Dimension", "ArrayList", "List", "Map"])
+    res = rewrite(
+        "shortestpath",
+        [
+            "import java.awt.Color;",
+            "import java.awt.Dimension;",
+            "import java.util.ArrayList;",
+            "import java.util.List;",
+            "import java.util.Map;",
+        ],
+        uses=["Color", "Dimension", "ArrayList", "List", "Map"],
+    )
     assert import_block(res.new) == [
-        "import java.awt.*;", "import java.util.*;", "import java.util.List;"]
+        "import java.awt.*;",
+        "import java.util.*;",
+        "import java.util.List;",
+    ]
     assert res.new.splitlines()[2:6] == [
-        "import java.awt.*;", "import java.util.*;", "import java.util.List;", ""]
-    assert {"name": "List", "package": "java.util", "reason": "clash:java.awt"} \
-        in res.report["kept_explicit"]
+        "import java.awt.*;",
+        "import java.util.*;",
+        "import java.util.List;",
+        "",
+    ]
+    assert {"name": "List", "package": "java.util", "reason": "clash:java.awt"} in res.report[
+        "kept_explicit"
+    ]
 
 
 def test_point_clash():
-    res = rewrite("shortestpath", [
-        "import java.awt.Color;", "import java.awt.Dimension;",
-        "import net.runelite.api.Client;", "import net.runelite.api.Player;",
-        "import net.runelite.api.Point;"],
-        uses=["Color", "Dimension", "Client", "Player", "Point"])
+    res = rewrite(
+        "shortestpath",
+        [
+            "import java.awt.Color;",
+            "import java.awt.Dimension;",
+            "import net.runelite.api.Client;",
+            "import net.runelite.api.Player;",
+            "import net.runelite.api.Point;",
+        ],
+        uses=["Color", "Dimension", "Client", "Player", "Point"],
+    )
     assert import_block(res.new) == [
-        "import java.awt.*;", "import net.runelite.api.*;", "import net.runelite.api.Point;"]
+        "import java.awt.*;",
+        "import net.runelite.api.*;",
+        "import net.runelite.api.Point;",
+    ]
 
 
 def test_gameval_clash():
-    res = rewrite("shortestpath", [
-        "import net.runelite.api.Client;", "import net.runelite.api.Player;",
-        "import net.runelite.api.gameval.ItemID;", "import net.runelite.api.gameval.NpcID;",
-        "import net.runelite.api.gameval.ObjectID;"],
-        uses=["Client", "Player", "ItemID", "NpcID", "ObjectID"])
+    res = rewrite(
+        "shortestpath",
+        [
+            "import net.runelite.api.Client;",
+            "import net.runelite.api.Player;",
+            "import net.runelite.api.gameval.ItemID;",
+            "import net.runelite.api.gameval.NpcID;",
+            "import net.runelite.api.gameval.ObjectID;",
+        ],
+        uses=["Client", "Player", "ItemID", "NpcID", "ObjectID"],
+    )
     assert import_block(res.new) == [
-        "import net.runelite.api.*;", "import net.runelite.api.gameval.ItemID;",
-        "import net.runelite.api.gameval.*;"]
+        "import net.runelite.api.*;",
+        "import net.runelite.api.gameval.ItemID;",
+        "import net.runelite.api.gameval.*;",
+    ]
 
 
 def test_package_below_the_clash_adjusted_threshold_stays_explicit():
     # gameval keeps ItemID (api has one) and is left with one name: all explicit
-    res = rewrite("shortestpath", [
-        "import net.runelite.api.Client;", "import net.runelite.api.Player;",
-        "import net.runelite.api.gameval.ItemID;", "import net.runelite.api.gameval.NpcID;"],
-        uses=["Client", "Player", "ItemID", "NpcID"])
+    res = rewrite(
+        "shortestpath",
+        [
+            "import net.runelite.api.Client;",
+            "import net.runelite.api.Player;",
+            "import net.runelite.api.gameval.ItemID;",
+            "import net.runelite.api.gameval.NpcID;",
+        ],
+        uses=["Client", "Player", "ItemID", "NpcID"],
+    )
     assert import_block(res.new) == [
-        "import net.runelite.api.*;", "import net.runelite.api.gameval.ItemID;",
-        "import net.runelite.api.gameval.NpcID;"]
+        "import net.runelite.api.*;",
+        "import net.runelite.api.gameval.ItemID;",
+        "import net.runelite.api.gameval.NpcID;",
+    ]
 
 
 def test_single_import_of_a_package_stays_explicit():
@@ -228,17 +285,22 @@ def test_own_package_shadow():
     others = {path_of("shortestpath.x", "Bar"): "package shortestpath.x;\nclass Bar {}\n"}
     for n in ("Bar", "Baz", "Qux"):
         others[path_of("shortestpath.y", n)] = f"package shortestpath.y;\nclass {n} {{}}\n"
-    res = rewrite("shortestpath.x", [
-        "import shortestpath.y.Bar;", "import shortestpath.y.Baz;",
-        "import shortestpath.y.Qux;"], uses=["Bar", "Baz", "Qux"], others=others)
+    res = rewrite(
+        "shortestpath.x",
+        ["import shortestpath.y.Bar;", "import shortestpath.y.Baz;", "import shortestpath.y.Qux;"],
+        uses=["Bar", "Baz", "Qux"],
+        others=others,
+    )
     assert import_block(res.new) == ["import shortestpath.y.Bar;", "import shortestpath.y.*;"]
     assert res.report["kept_explicit"][0]["reason"] == "own-package"
 
 
 def test_java_lang_keep():
-    res = rewrite("shortestpath", [
-        "import acme.util.Alpha;", "import acme.util.Beta;", "import acme.util.Number;"],
-        uses=["Alpha", "Beta", "Number"])
+    res = rewrite(
+        "shortestpath",
+        ["import acme.util.Alpha;", "import acme.util.Beta;", "import acme.util.Number;"],
+        uses=["Alpha", "Beta", "Number"],
+    )
     assert import_block(res.new) == ["import acme.util.*;", "import acme.util.Number;"]
     assert res.report["kept_explicit"][0]["reason"] == "java.lang"
 
@@ -252,24 +314,27 @@ def test_java_lang_shadow_skip():
 
 
 def test_nested_qualifier():
-    imports = ["import java.util.AbstractMap.SimpleEntry;",
-               "import java.util.AbstractMap.SimpleImmutableEntry;"]
+    imports = [
+        "import java.util.AbstractMap.SimpleEntry;",
+        "import java.util.AbstractMap.SimpleImmutableEntry;",
+    ]
     res = rewrite("shortestpath", imports, uses=["SimpleEntry", "SimpleImmutableEntry"])
     assert not res.changed
     assert res.report["collapsed"] == []
 
 
 def test_threshold_one_collapses_a_single_import():
-    res = rewrite("shortestpath", ["import net.runelite.api.Client;"], uses=["Client"],
-                  threshold=1)
+    res = rewrite("shortestpath", ["import net.runelite.api.Client;"], uses=["Client"], threshold=1)
     assert import_block(res.new) == ["import net.runelite.api.*;"]
 
 
 # ---------- existing wildcards ----------
 
+
 def test_existing_wildcard_fold():
-    res = rewrite("shortestpath", ["import java.util.*;", "import java.util.Set;"],
-                  uses=["Set", "Map"])
+    res = rewrite(
+        "shortestpath", ["import java.util.*;", "import java.util.Set;"], uses=["Set", "Map"]
+    )
     assert import_block(res.new) == ["import java.util.*;"]
 
 
@@ -280,16 +345,20 @@ def test_existing_wildcard_expand():
 
 
 def test_existing_wildcard_with_two_mentioned_members_is_unchanged():
-    text = ("package shortestpath;\n\nimport java.util.*;\n\n/** Uses {@link Set}. */\n"
-            "public class A { Object o = Map.class; }\n")
+    text = (
+        "package shortestpath;\n\nimport java.util.*;\n\n/** Uses {@link Set}. */\n"
+        "public class A { Object o = Map.class; }\n"
+    )
     env = wi.make_env(universe(), {path_of("shortestpath", "A"): text})
     res = wi.rewrite_text(text, path_of("shortestpath", "A"), env)
     assert not res.changed  # Map and Set are both mentioned, so the wildcard resolves them
 
 
 def test_javadoc_reference_keeps_a_wildcard_member_during_expansion():
-    text = ("package shortestpath;\n\nimport java.util.*;\n\n/** Uses {@link Set}. */\n"
-            "public class A {}\n")
+    text = (
+        "package shortestpath;\n\nimport java.util.*;\n\n/** Uses {@link Set}. */\n"
+        "public class A {}\n"
+    )
     env = wi.make_env(universe(), {path_of("shortestpath", "A"): text})
     res = wi.rewrite_text(text, path_of("shortestpath", "A"), env)
     assert import_block(res.new) == ["import java.util.Set;"]
@@ -304,24 +373,29 @@ def test_unresolved_wildcard():
 
 def test_ambiguous_wildcards():
     with pytest.raises(wi.UnusableInput, match="List is provided by both"):
-        rewrite("shortestpath", ["import java.awt.*;", "import java.util.*;"],
-                uses=["List"])
+        rewrite("shortestpath", ["import java.awt.*;", "import java.util.*;"], uses=["List"])
 
 
 def test_expansion_keeps_a_name_that_would_clash():
     # java.util.* is existing; java.awt gets collapsed from singles; List is a
     # use of java.util's List, so it must stay explicit next to java.awt.*
-    res = rewrite("shortestpath", [
-        "import java.awt.Color;", "import java.awt.Dimension;", "import java.util.*;"],
-        uses=["Color", "Dimension", "List", "Map", "Set"])
+    res = rewrite(
+        "shortestpath",
+        ["import java.awt.Color;", "import java.awt.Dimension;", "import java.util.*;"],
+        uses=["Color", "Dimension", "List", "Map", "Set"],
+    )
     assert import_block(res.new) == [
-        "import java.awt.*;", "import java.util.*;", "import java.util.List;"]
+        "import java.awt.*;",
+        "import java.util.*;",
+        "import java.util.List;",
+    ]
 
 
 NESTED_SHADOW = (
     "package shortestpath;\n\nimport java.util.*;\n\n"
     "class A { class List {} java.util.List<String> l; }\n"
-    "class Z { Map<String, String> m; List<String> q; }\n")
+    "class Z { Map<String, String> m; List<String> q; }\n"
+)
 
 
 def rewrite_text_alone(text, pkg="shortestpath", name="A", **kw):
@@ -340,53 +414,75 @@ def test_expansion_keeps_a_nested_shadowed_name_when_the_wildcard_is_replaced():
     text = NESTED_SHADOW.replace("List<String> q; }", "List<String> q; Set<String> s; }")
     res = rewrite_text_alone(text, threshold=4)
     assert import_block(res.new) == [
-        "import java.util.List;", "import java.util.Map;", "import java.util.Set;"]
+        "import java.util.List;",
+        "import java.util.Map;",
+        "import java.util.Set;",
+    ]
 
 
 def test_expansion_drops_a_name_that_a_nested_type_shadows_everywhere_it_is_used():
     # every mention of List lies inside A, whose nested List shadows the import
-    text = ("package shortestpath;\n\nimport java.util.*;\n\n"
-            "class A { class List {} List q; }\nclass Z { Map<String, String> m; "
-            "Set<String> s; }\n")
+    text = (
+        "package shortestpath;\n\nimport java.util.*;\n\n"
+        "class A { class List {} List q; }\nclass Z { Map<String, String> m; "
+        "Set<String> s; }\n"
+    )
     res = rewrite_text_alone(text, threshold=3)
     assert import_block(res.new) == ["import java.util.Map;", "import java.util.Set;"]
 
 
 def test_expansion_drops_a_name_that_a_top_level_type_shadows():
-    text = ("package shortestpath;\n\nimport java.util.*;\n\n"
-            "class List {}\nclass Z { Map<String, String> m; Set<String> s; List q; }\n")
+    text = (
+        "package shortestpath;\n\nimport java.util.*;\n\n"
+        "class List {}\nclass Z { Map<String, String> m; Set<String> s; List q; }\n"
+    )
     res = rewrite_text_alone(text, threshold=3)
     assert import_block(res.new) == ["import java.util.Map;", "import java.util.Set;"]
 
 
 # ---------- statics ----------
 
-POH = ("package shortestpath.poh;\npublic class PohService {\n"
-       "    public static final int POH_LANDING_X = 1;\n"
-       "    public static final int POH_LANDING_Y = 2;\n    public static int other() { return 0; }\n}\n")
-OTHER = ("package shortestpath.other;\npublic class Other {\n"
-         "    public static final int A = 1;\n    public static final int B = 2;\n}\n")
+POH = (
+    "package shortestpath.poh;\npublic class PohService {\n"
+    "    public static final int POH_LANDING_X = 1;\n"
+    "    public static final int POH_LANDING_Y = 2;\n    public static int other() { return 0; }\n}\n"
+)
+OTHER = (
+    "package shortestpath.other;\npublic class Other {\n"
+    "    public static final int A = 1;\n    public static final int B = 2;\n}\n"
+)
 
 
 def static_file(imports):
-    return ("package shortestpath.pathfinder;\n\n" + "\n".join(imports) +
-            "\n\npublic class T { int v = POH_LANDING_X + POH_LANDING_Y + A + B; }\n")
+    return (
+        "package shortestpath.pathfinder;\n\n"
+        + "\n".join(imports)
+        + "\n\npublic class T { int v = POH_LANDING_X + POH_LANDING_Y + A + B; }\n"
+    )
 
 
 def rewrite_static(imports, **kw):
     text = static_file(imports)
     path = path_of("shortestpath.pathfinder", "T")
-    texts = {path: text, path_of("shortestpath.poh", "PohService"): POH,
-             path_of("shortestpath.other", "Other"): OTHER}
+    texts = {
+        path: text,
+        path_of("shortestpath.poh", "PohService"): POH,
+        path_of("shortestpath.other", "Other"): OTHER,
+    }
     return wi.rewrite_text(text, path, wi.make_env(universe(), texts), **kw)
 
 
 def test_static_collapse():
-    res = rewrite_static(["import static shortestpath.poh.PohService.POH_LANDING_X;",
-                          "import static shortestpath.poh.PohService.POH_LANDING_Y;"])
+    res = rewrite_static(
+        [
+            "import static shortestpath.poh.PohService.POH_LANDING_X;",
+            "import static shortestpath.poh.PohService.POH_LANDING_Y;",
+        ]
+    )
     assert import_block(res.new) == ["import static shortestpath.poh.PohService.*;"]
     assert res.report["static_collapsed"] == [
-        {"class": "shortestpath.poh.PohService", "members": 2}]
+        {"class": "shortestpath.poh.PohService", "members": 2}
+    ]
 
 
 def test_single_static_import_stays():
@@ -396,32 +492,41 @@ def test_single_static_import_stays():
 
 
 def test_static_two_classes():
-    imports = ["import static shortestpath.other.Other.A;",
-               "import static shortestpath.other.Other.B;",
-               "import static shortestpath.poh.PohService.POH_LANDING_X;",
-               "import static shortestpath.poh.PohService.POH_LANDING_Y;"]
+    imports = [
+        "import static shortestpath.other.Other.A;",
+        "import static shortestpath.other.Other.B;",
+        "import static shortestpath.poh.PohService.POH_LANDING_X;",
+        "import static shortestpath.poh.PohService.POH_LANDING_Y;",
+    ]
     res = rewrite_static(imports)
     assert import_block(res.new) == imports
     assert res.report["static_left_explicit"] == [
-        {"class": "shortestpath.other.Other", "members": 2,
-         "reason": "two-or-more-static-classes"},
-        {"class": "shortestpath.poh.PohService", "members": 2,
-         "reason": "two-or-more-static-classes"}]
+        {"class": "shortestpath.other.Other", "members": 2, "reason": "two-or-more-static-classes"},
+        {
+            "class": "shortestpath.poh.PohService",
+            "members": 2,
+            "reason": "two-or-more-static-classes",
+        },
+    ]
     totals = wi.summarize([res])["totals"]
     assert totals["static_groups_left_explicit"] == 2
 
 
 def test_static_threshold_zero_disables_collapsing():
-    imports = ["import static shortestpath.poh.PohService.POH_LANDING_X;",
-               "import static shortestpath.poh.PohService.POH_LANDING_Y;"]
+    imports = [
+        "import static shortestpath.poh.PohService.POH_LANDING_X;",
+        "import static shortestpath.poh.PohService.POH_LANDING_Y;",
+    ]
     res = rewrite_static(imports, static_threshold=0)
     assert import_block(res.new) == imports
     assert res.report["static_left_explicit"] == []
 
 
 def test_static_group_of_a_class_outside_the_tree_stays_explicit():
-    text = ("package shortestpath;\n\nimport static java.lang.Math.max;\n"
-            "import static java.lang.Math.min;\n\npublic class A { int v = max(1, min(2, 3)); }\n")
+    text = (
+        "package shortestpath;\n\nimport static java.lang.Math.max;\n"
+        "import static java.lang.Math.min;\n\npublic class A { int v = max(1, min(2, 3)); }\n"
+    )
     env = wi.make_env(universe(), {path_of("shortestpath", "A"): text})
     res = wi.rewrite_text(text, path_of("shortestpath", "A"), env)
     assert not res.changed
@@ -429,38 +534,58 @@ def test_static_group_of_a_class_outside_the_tree_stays_explicit():
 
 
 def test_duplicate_import_lines_collapse_together():
-    res = rewrite("shortestpath", [
-        "import java.awt.Color;", "import java.awt.Color;", "import java.awt.Dimension;"],
-        uses=["Color", "Dimension"])
+    res = rewrite(
+        "shortestpath",
+        ["import java.awt.Color;", "import java.awt.Color;", "import java.awt.Dimension;"],
+        uses=["Color", "Dimension"],
+    )
     assert import_block(res.new) == ["import java.awt.*;"]
 
 
 def test_duplicate_wildcards_fold_into_one():
-    res = rewrite("shortestpath", ["import java.util.*;", "import java.util.*;"],
-                  uses=["Map", "Set"])
+    res = rewrite(
+        "shortestpath", ["import java.util.*;", "import java.util.*;"], uses=["Map", "Set"]
+    )
     assert import_block(res.new) == ["import java.util.*;"]
 
 
 def test_static_group_next_to_an_existing_static_wildcard_stays_explicit():
-    text = static_file(["import static shortestpath.other.Other.*;",
-                        "import static shortestpath.poh.PohService.POH_LANDING_X;",
-                        "import static shortestpath.poh.PohService.POH_LANDING_Y;"])
+    text = static_file(
+        [
+            "import static shortestpath.other.Other.*;",
+            "import static shortestpath.poh.PohService.POH_LANDING_X;",
+            "import static shortestpath.poh.PohService.POH_LANDING_Y;",
+        ]
+    )
     path = path_of("shortestpath.pathfinder", "T")
-    texts = {path: text, path_of("shortestpath.poh", "PohService"): POH,
-             path_of("shortestpath.other", "Other"): OTHER}
+    texts = {
+        path: text,
+        path_of("shortestpath.poh", "PohService"): POH,
+        path_of("shortestpath.other", "Other"): OTHER,
+    }
     res = wi.rewrite_text(text, path, wi.make_env(universe(), texts))
     assert not res.changed
     assert res.report["static_left_explicit"] == [
-        {"class": "shortestpath.poh.PohService", "members": 2,
-         "reason": "existing-static-wildcard"}]
+        {"class": "shortestpath.poh.PohService", "members": 2, "reason": "existing-static-wildcard"}
+    ]
 
 
 def test_package_that_falls_below_the_threshold_reports_the_clashes_it_still_has():
-    res = rewrite("shortestpath", ["import java.util.List;", "import java.util.Map;",
-                                   "import java.awt.Color;", "import java.awt.Dimension;"],
-                  uses=["List", "Map", "Color", "Dimension"])
-    assert import_block(res.new) == ["import java.util.List;", "import java.util.Map;",
-                                     "import java.awt.*;"]
+    res = rewrite(
+        "shortestpath",
+        [
+            "import java.util.List;",
+            "import java.util.Map;",
+            "import java.awt.Color;",
+            "import java.awt.Dimension;",
+        ],
+        uses=["List", "Map", "Color", "Dimension"],
+    )
+    assert import_block(res.new) == [
+        "import java.util.List;",
+        "import java.util.Map;",
+        "import java.awt.*;",
+    ]
     assert res.report["collapsed"] == [{"package": "java.awt", "members": 2}]
     assert [k["name"] for k in res.report["kept_explicit"]] == ["List"]
 
@@ -472,16 +597,32 @@ def test_import_from_the_default_package_is_unusable():
 
 def test_the_files_option_rejects_a_path_outside_the_tree(tmp_path):
     write_tree(tmp_path, tree_files())
-    assert wi.main(["rewrite", "--repo", str(tmp_path), "--universe", str(MINI),
-                    "--files", "src/main/java/nope/X.java"]) == 2
+    assert (
+        wi.main(
+            [
+                "rewrite",
+                "--repo",
+                str(tmp_path),
+                "--universe",
+                str(MINI),
+                "--files",
+                "src/main/java/nope/X.java",
+            ]
+        )
+        == 2
+    )
 
 
 # ---------- unusable input ----------
 
+
 def test_unknown_package():
     with pytest.raises(wi.UnusableInput, match="regenerate the universe"):
-        rewrite("shortestpath", ["import com.unknown.Foo;", "import com.unknown.Bar;"],
-                uses=["Foo", "Bar"])
+        rewrite(
+            "shortestpath",
+            ["import com.unknown.Foo;", "import com.unknown.Bar;"],
+            uses=["Foo", "Bar"],
+        )
 
 
 def test_import_of_a_name_the_package_lacks():
@@ -491,15 +632,20 @@ def test_import_of_a_name_the_package_lacks():
 
 # ---------- layout ----------
 
+
 def test_unreferenced_single_import_is_neither_counted_nor_removed():
-    res = rewrite("shortestpath", ["import java.util.List;", "import java.util.Map;"],
-                  uses=["List"])
+    res = rewrite(
+        "shortestpath", ["import java.util.List;", "import java.util.Map;"], uses=["List"]
+    )
     assert not res.changed
 
 
 def test_crlf_line_endings_are_preserved():
-    text = java("shortestpath", ["import java.awt.Color;", "import java.awt.Dimension;"],
-                ["Color", "Dimension"]).replace("\n", "\r\n")
+    text = java(
+        "shortestpath",
+        ["import java.awt.Color;", "import java.awt.Dimension;"],
+        ["Color", "Dimension"],
+    ).replace("\n", "\r\n")
     path = path_of("shortestpath", "A")
     res = wi.rewrite_text(text, path, wi.make_env(universe(), {path: text}))
     assert "import java.awt.*;\r\n" in res.new
@@ -508,25 +654,48 @@ def test_crlf_line_endings_are_preserved():
 
 # ---------- idempotence ----------
 
+
 def tree_files():
     files = {
-        path_of("shortestpath", "A"): java("shortestpath", [
-            "import java.awt.Color;", "import java.awt.Dimension;",
-            "import java.util.ArrayList;", "import java.util.List;", "import java.util.Map;",
-            "import net.runelite.api.Client;", "import net.runelite.api.Player;",
-            "import net.runelite.api.Point;"],
-            ["Color", "Dimension", "ArrayList", "List", "Map", "Client", "Player", "Point"]),
-        path_of("shortestpath", "B"): java("shortestpath", [
-            "import java.util.*;", "import java.util.Set;", "import acme.util.Alpha;",
-            "import acme.util.Beta;", "import acme.util.Number;"],
-            ["Set", "Map", "Alpha", "Beta", "Number"], name="B"),
-        path_of("shortestpath", "C"): java("shortestpath", [
-            "import java.util.AbstractMap.SimpleEntry;", "import java.io.File;"],
-            ["SimpleEntry", "File"], name="C"),
+        path_of("shortestpath", "A"): java(
+            "shortestpath",
+            [
+                "import java.awt.Color;",
+                "import java.awt.Dimension;",
+                "import java.util.ArrayList;",
+                "import java.util.List;",
+                "import java.util.Map;",
+                "import net.runelite.api.Client;",
+                "import net.runelite.api.Player;",
+                "import net.runelite.api.Point;",
+            ],
+            ["Color", "Dimension", "ArrayList", "List", "Map", "Client", "Player", "Point"],
+        ),
+        path_of("shortestpath", "B"): java(
+            "shortestpath",
+            [
+                "import java.util.*;",
+                "import java.util.Set;",
+                "import acme.util.Alpha;",
+                "import acme.util.Beta;",
+                "import acme.util.Number;",
+            ],
+            ["Set", "Map", "Alpha", "Beta", "Number"],
+            name="B",
+        ),
+        path_of("shortestpath", "C"): java(
+            "shortestpath",
+            ["import java.util.AbstractMap.SimpleEntry;", "import java.io.File;"],
+            ["SimpleEntry", "File"],
+            name="C",
+        ),
         path_of("shortestpath.poh", "PohService"): POH,
-        path_of("shortestpath.pathfinder", "T"): static_file([
-            "import static shortestpath.poh.PohService.POH_LANDING_X;",
-            "import static shortestpath.poh.PohService.POH_LANDING_Y;"]),
+        path_of("shortestpath.pathfinder", "T"): static_file(
+            [
+                "import static shortestpath.poh.PohService.POH_LANDING_X;",
+                "import static shortestpath.poh.PohService.POH_LANDING_Y;",
+            ]
+        ),
     }
     return files
 
@@ -553,8 +722,12 @@ def test_idempotent(tmp_path):
 def test_rewrite_writes_only_changed_files_and_never_src_test(tmp_path):
     files = tree_files()
     test_file = f"src/test/java/shortestpath/ATest.java"
-    files[test_file] = java("shortestpath", ["import java.awt.Color;", "import java.awt.Dimension;"],
-                            ["Color", "Dimension"], name="ATest")
+    files[test_file] = java(
+        "shortestpath",
+        ["import java.awt.Color;", "import java.awt.Dimension;"],
+        ["Color", "Dimension"],
+        name="ATest",
+    )
     write_tree(tmp_path, files)
     before_c = (tmp_path / path_of("shortestpath", "C")).stat().st_mtime_ns
     assert wi.main(["rewrite", "--repo", str(tmp_path), "--universe", str(MINI)]) == 0
@@ -565,14 +738,17 @@ def test_rewrite_writes_only_changed_files_and_never_src_test(tmp_path):
 def test_rewrite_files_option_limits_the_rewrite(tmp_path):
     write_tree(tmp_path, tree_files())
     only = path_of("shortestpath", "A")
-    assert wi.main(["rewrite", "--repo", str(tmp_path), "--universe", str(MINI),
-                    "--files", only]) == 0
+    assert (
+        wi.main(["rewrite", "--repo", str(tmp_path), "--universe", str(MINI), "--files", only]) == 0
+    )
     assert (tmp_path / path_of("shortestpath", "B")).read_text() == tree_files()[
-        path_of("shortestpath", "B")]
+        path_of("shortestpath", "B")
+    ]
     assert "import java.awt.*;" in (tmp_path / only).read_text()
 
 
 # ---------- check ----------
+
 
 def run_check(monkeypatch, files, *extra):
     monkeypatch.setattr(wi, "git", fake_git(files))
@@ -596,42 +772,54 @@ def test_check_exits_1_on_an_unrewritten_tree(monkeypatch, capsys):
 
 
 def test_check_unresolved_wildcard(monkeypatch, capsys):
-    files = {path_of("shortestpath", "A"): java("shortestpath", ["import java.util.*;"],
-                                                ["Color"])}
+    files = {path_of("shortestpath", "A"): java("shortestpath", ["import java.util.*;"], ["Color"])}
     assert run_check(monkeypatch, files) == 1
     assert "resolves no name" in capsys.readouterr().out
 
 
 def test_check_ambiguous_wildcards_exit_2(monkeypatch, capsys):
-    files = {path_of("shortestpath", "A"): java(
-        "shortestpath", ["import java.awt.*;", "import java.util.*;"], ["List"])}
+    files = {
+        path_of("shortestpath", "A"): java(
+            "shortestpath", ["import java.awt.*;", "import java.util.*;"], ["List"]
+        )
+    }
     assert run_check(monkeypatch, files) == 2
     assert "List is provided by both" in capsys.readouterr().err
 
 
-OUTER = ("package shortestpath.nest;\npublic class Outer {\n"
-         "    public static int bar;\n"
-         "    public static class Inner { public static int foo; }\n}\n")
+OUTER = (
+    "package shortestpath.nest;\npublic class Outer {\n"
+    "    public static int bar;\n"
+    "    public static class Inner { public static int foo; }\n}\n"
+)
 
 
 def nested_static_files(use, member="Inner"):
-    return {path_of("shortestpath.nest", "Outer"): OUTER,
-            path_of("shortestpath", "A"): (
-                f"package shortestpath;\n\nimport static shortestpath.nest.Outer.{member}.*;\n\n"
-                f"public class A {{ int v = {use}; }}\n")}
+    return {
+        path_of("shortestpath.nest", "Outer"): OUTER,
+        path_of("shortestpath", "A"): (
+            f"package shortestpath;\n\nimport static shortestpath.nest.Outer.{member}.*;\n\n"
+            f"public class A {{ int v = {use}; }}\n"
+        ),
+    }
 
 
 def foreign_static_files():
-    text = ("package shortestpath;\n\nimport static java.lang.Math.*;\n\n"
-            "public class A { int v = max(1, 2); }\n")
+    text = (
+        "package shortestpath;\n\nimport static java.lang.Math.*;\n\n"
+        "public class A { int v = max(1, 2); }\n"
+    )
     return {path_of("shortestpath", "A"): text}
 
 
 def unresolved_static_files():
-    return {path_of("shortestpath.poh", "PohService"): POH,
-            path_of("shortestpath", "A"): (
-                "package shortestpath;\n\nimport static shortestpath.poh.PohService.*;\n\n"
-                "public class A { int v = 1; }\n")}
+    return {
+        path_of("shortestpath.poh", "PohService"): POH,
+        path_of("shortestpath", "A"): (
+            "package shortestpath;\n\nimport static shortestpath.poh.PohService.*;\n\n"
+            "public class A { int v = 1; }\n"
+        ),
+    }
 
 
 # A static wildcard must name a class of the tree and must provide a name the
@@ -639,20 +827,39 @@ def unresolved_static_files():
 # carries the message and the text expected in it.  The ids are the former
 # test names without the check_static_wildcard prefix.
 STATIC_WILDCARD_CASES = [
-    pytest.param(foreign_static_files, 2, "err", "not a class of the tree",
-                 id="of_a_foreign_class_exits_2"),
-    pytest.param(unresolved_static_files, 1, "out", "static shortestpath.poh.PohService.*",
-                 id="that_resolves_nothing"),
+    pytest.param(
+        foreign_static_files, 2, "err", "not a class of the tree", id="of_a_foreign_class_exits_2"
+    ),
+    pytest.param(
+        unresolved_static_files,
+        1,
+        "out",
+        "static shortestpath.poh.PohService.*",
+        id="that_resolves_nothing",
+    ),
     # foo is a member of Inner; reading Outer's members called it unresolved
-    pytest.param(lambda: nested_static_files("foo"), 0, "out", "canonical",
-                 id="of_a_nested_class_resolves_its_own_members"),
+    pytest.param(
+        lambda: nested_static_files("foo"),
+        0,
+        "out",
+        "canonical",
+        id="of_a_nested_class_resolves_its_own_members",
+    ),
     # bar belongs to Outer, which Inner.* does not provide
-    pytest.param(lambda: nested_static_files("bar"), 1, "out",
-                 "static shortestpath.nest.Outer.Inner.*",
-                 id="of_a_nested_class_ignores_the_outer_members"),
-    pytest.param(lambda: nested_static_files("foo", member="Missing"), 2, "err",
-                 "not a class of the tree",
-                 id="of_a_nested_class_that_cannot_be_located_exits_2"),
+    pytest.param(
+        lambda: nested_static_files("bar"),
+        1,
+        "out",
+        "static shortestpath.nest.Outer.Inner.*",
+        id="of_a_nested_class_ignores_the_outer_members",
+    ),
+    pytest.param(
+        lambda: nested_static_files("foo", member="Missing"),
+        2,
+        "err",
+        "not a class of the tree",
+        id="of_a_nested_class_that_cannot_be_located_exits_2",
+    ),
 ]
 
 
@@ -672,14 +879,20 @@ def test_nested_body_finds_a_direct_member_type_only():
 
 def non_ascii_repo(tmp_path):
     repo = tmp_path / "repo"
-    for name, imports in (("A", ["import java.util.List;", "import java.util.Map;"]),
-                          ("\u00c9", ["import java.util.Set;", "import java.util.Map;"])):
+    for name, imports in (
+        ("A", ["import java.util.List;", "import java.util.Map;"]),
+        ("\u00c9", ["import java.util.Set;", "import java.util.Map;"]),
+    ):
         path = repo / SRC / "shortestpath" / f"{name}.java"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(java("shortestpath", imports, ["List", "Map", "Set"], name=name),
-                        encoding="utf-8")
-    for cmd in (["init", "-q"], ["add", "."],
-                ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x"]):
+        path.write_text(
+            java("shortestpath", imports, ["List", "Map", "Set"], name=name), encoding="utf-8"
+        )
+    for cmd in (
+        ["init", "-q"],
+        ["add", "."],
+        ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x"],
+    ):
         subprocess.run(["git", "-C", str(repo), *cmd], check=True, capture_output=True)
     return repo
 
@@ -688,7 +901,9 @@ def test_git_tree_lists_a_non_ascii_path_instead_of_dropping_it(tmp_path):
     # without -z git quotes the path and the .java suffix test failed on it
     repo = non_ascii_repo(tmp_path)
     assert wi.GitTree(repo, "HEAD").paths() == [
-        f"{SRC}/shortestpath/A.java", f"{SRC}/shortestpath/\u00c9.java"]
+        f"{SRC}/shortestpath/A.java",
+        f"{SRC}/shortestpath/\u00c9.java",
+    ]
     assert wi.GitTree(repo, "HEAD").read(f"{SRC}/shortestpath/\u00c9.java").startswith("package")
 
 
@@ -704,8 +919,15 @@ def test_collect_packages_reads_a_non_ascii_path(tmp_path):
     assert wi.collect_packages(str(repo), "HEAD", []) == {"java.util", "java.lang"}
 
 
-@pytest.mark.parametrize("flag,value", [("--threshold", "0"), ("--threshold", "-1"),
-                                        ("--threshold", "x"), ("--static-threshold", "-1")])
+@pytest.mark.parametrize(
+    "flag,value",
+    [
+        ("--threshold", "0"),
+        ("--threshold", "-1"),
+        ("--threshold", "x"),
+        ("--static-threshold", "-1"),
+    ],
+)
 def test_a_threshold_below_its_minimum_is_refused_before_any_work(flag, value, capsys):
     # --threshold 0 used to reach min() of an empty list (ValueError, exit 1)
     with pytest.raises(SystemExit) as exc:
@@ -729,14 +951,27 @@ def test_check_report(tmp_path, monkeypatch):
     rewrite_report = tmp_path / "rewrite.json"
     check_report = tmp_path / "check.json"
     assert run_check(monkeypatch, files, "--report", str(check_report)) == 1
-    assert wi.main(["rewrite", "--repo", str(tmp_path / "wt"), "--universe", str(MINI),
-                    "--report", str(rewrite_report)]) == 0
+    assert (
+        wi.main(
+            [
+                "rewrite",
+                "--repo",
+                str(tmp_path / "wt"),
+                "--universe",
+                str(MINI),
+                "--report",
+                str(rewrite_report),
+            ]
+        )
+        == 0
+    )
     assert json.loads(check_report.read_text()) == json.loads(rewrite_report.read_text())
     totals = json.loads(check_report.read_text())["totals"]
     assert totals["static_collapsed"] == 1 and totals["kept_by_name"]["List"] == 1
 
 
 # ---------- universe subcommand ----------
+
 
 def make_jar(path, entries):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -747,34 +982,54 @@ def make_jar(path, entries):
 
 
 def gradle_jar(root, group, module, version, entries):
-    return make_jar(root / "files-2.1" / group / module / version / ("a" * 40)
-                    / f"{module}-{version}.jar", entries)
+    return make_jar(
+        root / "files-2.1" / group / module / version / ("a" * 40) / f"{module}-{version}.jar",
+        entries,
+    )
 
 
 @pytest.fixture
 def universe_env(tmp_path, monkeypatch):
     jars = [
-        gradle_jar(tmp_path, "net.runelite", "client", "1.13.6",
-                   ["net/runelite/client/ui/PluginPanel.class",
-                    "net/runelite/client/ui/PluginPanel$Inner.class",
-                    "net/runelite/client/ui/package-info.class"]),
-        gradle_jar(tmp_path, "net.runelite", "runelite-api", "1.13.6",
-                   ["net/runelite/api/Client.class"]),
+        gradle_jar(
+            tmp_path,
+            "net.runelite",
+            "client",
+            "1.13.6",
+            [
+                "net/runelite/client/ui/PluginPanel.class",
+                "net/runelite/client/ui/PluginPanel$Inner.class",
+                "net/runelite/client/ui/package-info.class",
+            ],
+        ),
+        gradle_jar(
+            tmp_path, "net.runelite", "runelite-api", "1.13.6", ["net/runelite/api/Client.class"]
+        ),
         gradle_jar(tmp_path, "net.runelite", "discord", "1.4", ["net/runelite/discord/X.class"]),
         gradle_jar(tmp_path, "org.projectlombok", "lombok", "1.18.30", ["lombok/Getter.class"]),
     ]
     jdk = tmp_path / "jdk"
-    make_jar(jdk / "lib" / "ct.sym", [
-        "BCDEFG/java.base/java/lang/Object.sig", "BCDEFG/java.base/java/util/List.sig",
-        "9A/java.base/java/util/Old.sig", "BCDEFG/java.base/java/util/Map$Entry.sig",
-        "BCDEFG/java.desktop/java/awt/Color.sig"])
+    make_jar(
+        jdk / "lib" / "ct.sym",
+        [
+            "BCDEFG/java.base/java/lang/Object.sig",
+            "BCDEFG/java.base/java/util/List.sig",
+            "9A/java.base/java/util/Old.sig",
+            "BCDEFG/java.base/java/util/Map$Entry.sig",
+            "BCDEFG/java.desktop/java/awt/Color.sig",
+        ],
+    )
     cp_file = tmp_path / "cp.txt"
     cp_file.write_text("\n".join(str(j) for j in jars) + "\n")
-    base_text = ("package shortestpath;\n\nimport java.util.List;\nimport java.awt.Color;\n"
-                 "import net.runelite.api.Client;\nimport net.runelite.client.ui.PluginPanel;\n"
-                 "import shortestpath.other.Thing;\n\nclass A {}\n")
-    log = ("+import java.util.Map;\n+import static java.lang.Math.max;\n"
-           "+import net.runelite.discord.*;\n+import java.util.Map.Entry;\n")
+    base_text = (
+        "package shortestpath;\n\nimport java.util.List;\nimport java.awt.Color;\n"
+        "import net.runelite.api.Client;\nimport net.runelite.client.ui.PluginPanel;\n"
+        "import shortestpath.other.Thing;\n\nclass A {}\n"
+    )
+    log = (
+        "+import java.util.Map;\n+import static java.lang.Math.max;\n"
+        "+import net.runelite.discord.*;\n+import java.util.Map.Entry;\n"
+    )
 
     def fake(repo, *args):
         if args[0] == "ls-tree":
@@ -789,9 +1044,21 @@ def universe_env(tmp_path, monkeypatch):
 
     monkeypatch.setattr(wi, "git", fake)
     monkeypatch.setattr(wi, "run", lambda argv: cp(argv, stdout="javac 17.0.18\n"))
-    args = ["universe", "--repo", "r", "--classpath-file", str(cp_file),
-            "--jdk-home", str(jdk), "--base-ref", "base", "--head-refs", "head",
-            "--out", str(tmp_path / "u.tsv")]
+    args = [
+        "universe",
+        "--repo",
+        "r",
+        "--classpath-file",
+        str(cp_file),
+        "--jdk-home",
+        str(jdk),
+        "--base-ref",
+        "base",
+        "--head-refs",
+        "head",
+        "--out",
+        str(tmp_path / "u.tsv"),
+    ]
     return tmp_path, cp_file, jars, args
 
 
@@ -803,10 +1070,14 @@ def test_universe_subcommand(universe_env):
     assert lines[0] == "# wildcard-type-universe v1" and lines[1] == "# runelite: 1.13.6"
     assert "# runelite-pinned: net.runelite:client:1.13.6" in lines
     assert "# runelite-pinned: net.runelite:runelite-api:1.13.6" in lines
-    assert any(ln.startswith("# runelite-unpinned: net.runelite:discord:1.4 sha256 ")
-               and len(ln.split()[-1]) == 64 for ln in lines)
-    assert any(ln.startswith("# jdk-api: release 11 from ct.sym of javac 17.0.18, sha256 ")
-               for ln in lines)
+    assert any(
+        ln.startswith("# runelite-unpinned: net.runelite:discord:1.4 sha256 ")
+        and len(ln.split()[-1]) == 64
+        for ln in lines
+    )
+    assert any(
+        ln.startswith("# jdk-api: release 11 from ct.sym of javac 17.0.18, sha256 ") for ln in lines
+    )
     assert "# packages-from: base=" + "f" * 40 + " head=" + "f" * 40 in lines
     rows = [ln for ln in lines if not ln.startswith("#")]
     assert rows == sorted(rows)
@@ -821,13 +1092,17 @@ def test_universe_subcommand(universe_env):
 def test_universe_names_the_javac_of_the_jdk_home_not_the_one_on_path(universe_env, monkeypatch):
     tmp_path, _, _, args = universe_env
     calls = []
-    monkeypatch.setattr(wi, "run", lambda argv: calls.append(argv) or cp(argv, stderr="javac 11.0.2\n"))
+    monkeypatch.setattr(
+        wi, "run", lambda argv: calls.append(argv) or cp(argv, stderr="javac 11.0.2\n")
+    )
     assert wi.main(args) == 0
     assert calls == [[str(tmp_path / "jdk" / "bin" / "javac"), "-version"]]
     assert "from ct.sym of javac 11.0.2, sha256 " in (tmp_path / "u.tsv").read_text()
 
 
-def test_universe_exits_2_when_the_jdk_home_has_no_runnable_javac(universe_env, monkeypatch, capsys):
+def test_universe_exits_2_when_the_jdk_home_has_no_runnable_javac(
+    universe_env, monkeypatch, capsys
+):
     tmp_path, _, _, args = universe_env
 
     def missing(argv):
@@ -872,11 +1147,13 @@ def test_universe_jar_outside_a_known_layout_exits_2(universe_env, tmp_path, cap
 
 
 def test_jar_coordinates_reads_gradle_and_maven_layouts():
-    assert wi.jar_coordinates("/h/.gradle/caches/modules-2/files-2.1/net.runelite.arn/http-api/"
-                              "1.2.26/" + "b" * 40 + "/http-api-1.2.26.jar") == (
-        "net.runelite.arn", "http-api", "1.2.26")
-    assert wi.jar_coordinates("/h/.m2/repository/com/google/code/findbugs/jsr305/3.0.2/"
-                              "jsr305-3.0.2.jar") == ("com.google.code.findbugs", "jsr305", "3.0.2")
+    assert wi.jar_coordinates(
+        "/h/.gradle/caches/modules-2/files-2.1/net.runelite.arn/http-api/"
+        "1.2.26/" + "b" * 40 + "/http-api-1.2.26.jar"
+    ) == ("net.runelite.arn", "http-api", "1.2.26")
+    assert wi.jar_coordinates(
+        "/h/.m2/repository/com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.jar"
+    ) == ("com.google.code.findbugs", "jsr305", "3.0.2")
 
 
 def test_universe_is_a_pure_function_of_its_inputs(universe_env):

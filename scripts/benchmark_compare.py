@@ -61,9 +61,7 @@ def load_side(path):
             # ValueError covers JSONDecodeError and UnicodeDecodeError.
             raise ValueError(f"cannot read benchmark JSON {f}: {e}")
         if not isinstance(env, dict):
-            raise ValueError(
-                f"benchmark JSON {f} is not an object "
-                f"(got {type(env).__name__})")
+            raise ValueError(f"benchmark JSON {f} is not an object (got {type(env).__name__})")
         out.append(env)
     return out
 
@@ -82,8 +80,7 @@ def env_metric(env, *path):
 
 def collect(envs, *path):
     """All non-negative values of an envelope metric across one side."""
-    return [v for e in envs
-            if (v := env_metric(e, *path)) is not None and v >= 0]
+    return [v for e in envs if (v := env_metric(e, *path)) is not None and v >= 0]
 
 
 def delta_pct(pre, post):
@@ -98,8 +95,9 @@ def delta_pct(pre, post):
 def compare_envelope(pre_envs, post_envs, breaches, notes):
     """execution_metadata gates; one-sided presence is a breach."""
     for path, limit in (
-            (("memory", "static_build_allocated_bytes"), ALLOC_PCT),
-            (("memory", "heap_after_prepare_bytes"), HEAP_PCT)):
+        (("memory", "static_build_allocated_bytes"), ALLOC_PCT),
+        (("memory", "heap_after_prepare_bytes"), HEAP_PCT),
+    ):
         key = path[-1]
         pre = collect(pre_envs, "execution_metadata", *path)
         post = collect(post_envs, "execution_metadata", *path)
@@ -108,11 +106,9 @@ def compare_envelope(pre_envs, post_envs, breaches, notes):
         elif not pre or not post:
             breaches.append(f"BREACH: {key} present on only one side")
         else:
-            change = delta_pct(statistics.median(pre),
-                               statistics.median(post))
+            change = delta_pct(statistics.median(pre), statistics.median(post))
             if change > limit:
-                breaches.append(
-                    f"BREACH: {key} median {change:+.1f}% > +{limit:.0f}%")
+                breaches.append(f"BREACH: {key} median {change:+.1f}% > +{limit:.0f}%")
 
     key = "routing_static_build_ms"
     pre = collect(pre_envs, "execution_metadata", key)
@@ -124,13 +120,10 @@ def compare_envelope(pre_envs, post_envs, breaches, notes):
     else:
         change = delta_pct(min(pre), min(post))
         if change > BUILD_MIN_PCT:
-            breaches.append(
-                f"BREACH: {key} min {change:+.1f}% > +{BUILD_MIN_PCT:.0f}%")
+            breaches.append(f"BREACH: {key} min {change:+.1f}% > +{BUILD_MIN_PCT:.0f}%")
         change = delta_pct(statistics.median(pre), statistics.median(post))
         if change > BUILD_MEDIAN_PCT:
-            breaches.append(
-                f"BREACH: {key} median {change:+.1f}% "
-                f"> +{BUILD_MEDIAN_PCT:.0f}%")
+            breaches.append(f"BREACH: {key} median {change:+.1f}% > +{BUILD_MEDIAN_PCT:.0f}%")
 
 
 def scenario_rows(envs):
@@ -146,20 +139,20 @@ def scenario_rows(envs):
 
 
 def _samples(rows, metric):
-    return [o[metric] for o in rows
-            if isinstance(o.get(metric), (int, float))
-            and not isinstance(o.get(metric), bool)]
+    return [
+        o[metric]
+        for o in rows
+        if isinstance(o.get(metric), (int, float)) and not isinstance(o.get(metric), bool)
+    ]
 
 
 def compare_scenarios(pre_rows, post_rows, breaches, warnings):
     """Per-scenario metric-median tripwires over the common key set."""
     # Keys may mix None with strings; compare their string forms.
-    common = sorted(set(pre_rows) & set(post_rows),
-                    key=lambda k: tuple(map(str, k)))
+    common = sorted(set(pre_rows) & set(post_rows), key=lambda k: tuple(map(str, k)))
     for key in pre_rows:
         if key not in post_rows:
-            breaches.append(
-                f"BREACH: scenario only in pre: {key[0]}/{key[1]}")
+            breaches.append(f"BREACH: scenario only in pre: {key[0]}/{key[1]}")
     for key in post_rows:
         if key not in pre_rows:
             warnings.append(f"WARN: scenario only in post: {key[0]}/{key[1]}")
@@ -169,7 +162,8 @@ def compare_scenarios(pre_rows, post_rows, breaches, warnings):
         if bool(pre_n) != bool(post_n):
             breaches.append(
                 f"BREACH: scenario metric {metric} present on only one "
-                f"side ({pre_n}/{post_n} common scenarios)")
+                f"side ({pre_n}/{post_n} common scenarios)"
+            )
     for key in common:
         label = f"{key[0]}/{key[1]}"
         comparable = 0
@@ -182,13 +176,13 @@ def compare_scenarios(pre_rows, post_rows, breaches, warnings):
             if len(pre) < TRIPWIRE_MIN_SAMPLES or len(post) < TRIPWIRE_MIN_SAMPLES:
                 warnings.append(
                     f"WARN: {label} {metric}: {len(pre)}/{len(post)} "
-                    f"samples < {TRIPWIRE_MIN_SAMPLES}")
-            change = delta_pct(statistics.median(pre),
-                               statistics.median(post))
+                    f"samples < {TRIPWIRE_MIN_SAMPLES}"
+                )
+            change = delta_pct(statistics.median(pre), statistics.median(post))
             if change > SCENARIO_PCT:
                 breaches.append(
-                    f"BREACH: {label} {metric} median {change:+.1f}% "
-                    f"> +{SCENARIO_PCT:.0f}%")
+                    f"BREACH: {label} {metric} median {change:+.1f}% > +{SCENARIO_PCT:.0f}%"
+                )
         if comparable == 0:
             warnings.append(f"WARN: {label}: no comparable metrics")
     return common
@@ -196,10 +190,8 @@ def compare_scenarios(pre_rows, post_rows, breaches, warnings):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("pre", type=Path,
-                    help="baseline result JSON or directory of them")
-    ap.add_argument("post", type=Path,
-                    help="candidate result JSON or directory of them")
+    ap.add_argument("pre", type=Path, help="baseline result JSON or directory of them")
+    ap.add_argument("post", type=Path, help="candidate result JSON or directory of them")
     args = ap.parse_args(argv)
     try:
         pre_envs = load_side(args.pre)
@@ -210,12 +202,11 @@ def main(argv=None):
 
     breaches, warnings, notes = [], [], []
     compare_envelope(pre_envs, post_envs, breaches, notes)
-    common = compare_scenarios(scenario_rows(pre_envs),
-                               scenario_rows(post_envs),
-                               breaches, warnings)
+    common = compare_scenarios(
+        scenario_rows(pre_envs), scenario_rows(post_envs), breaches, warnings
+    )
     if not common:
-        breaches.append(
-            "BREACH: no common scenarios between the two manifests")
+        breaches.append("BREACH: no common scenarios between the two manifests")
 
     for line in warnings:
         print(line)

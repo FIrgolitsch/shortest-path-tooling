@@ -26,21 +26,42 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # A reachable and a curated-unreachable canonical case (gps-natural-0012's negativeProfiles is
 # [early]), and a Java scenario with overrides.
-CASES = [("canonical", "gps-natural-0012/maxed", True), ("canonical", "gps-natural-0012/early", False),
-         ("routing-issues", "GE centre walk (routing control)", True)]
+CASES = [
+    ("canonical", "gps-natural-0012/maxed", True),
+    ("canonical", "gps-natural-0012/early", False),
+    ("routing-issues", "GE centre walk (routing control)", True),
+]
 SETTINGS = {
     "legacy": {"algorithm": "legacy"},
     "astar": {"algorithm": "astar", "diagnostic": True, "astar_session": "target"},
 }
 # What osrs-benchmarks reads from each observation, and the types it accepts.
 REQUIRED = {
-    "run_id": str, "suite": str, "scenario": str, "category": str, "profile": str, "repetition": int,
-    "expected_reachable": bool, "outcome": str, "check": str, "reachable": (bool, type(None)),
-    "path_cost": (int, type(None)), "path_length": (int, type(None)), "total_ns": (int, type(None)),
-    "allocated_bytes": (int, type(None)), "termination_reason": str, "failure": str,
+    "run_id": str,
+    "suite": str,
+    "scenario": str,
+    "category": str,
+    "profile": str,
+    "repetition": int,
+    "expected_reachable": bool,
+    "outcome": str,
+    "check": str,
+    "reachable": (bool, type(None)),
+    "path_cost": (int, type(None)),
+    "path_length": (int, type(None)),
+    "total_ns": (int, type(None)),
+    "allocated_bytes": (int, type(None)),
+    "termination_reason": str,
+    "failure": str,
 }
 # What it reads from execution_metadata's memory and world (A* only: the static routing data).
-MEMORY = ("heap_after_prepare_bytes", "heap_after_run_bytes", "peak_heap_bytes", "run_gc_count", "run_gc_ms")
+MEMORY = (
+    "heap_after_prepare_bytes",
+    "heap_after_run_bytes",
+    "peak_heap_bytes",
+    "run_gc_count",
+    "run_gc_ms",
+)
 WORLD = ("transports", "transport_origins")
 ASTAR_WORLD = ("search_tiles", "sites", "routing_components", "crossings")
 
@@ -50,15 +71,21 @@ class SmokeError(Exception):
 
 
 def manifest(backend):
-    return dict(SETTINGS[backend], format_version=2,
-                warmup=[{"suite": CASES[0][0], "scenario": CASES[0][1]}],
-                cases=[{"suite": suite, "scenario": name, "repetition": 0} for suite, name, _ in CASES])
+    return dict(
+        SETTINGS[backend],
+        format_version=2,
+        warmup=[{"suite": CASES[0][0], "scenario": CASES[0][1]}],
+        cases=[{"suite": suite, "scenario": name, "repetition": 0} for suite, name, _ in CASES],
+    )
 
 
 def check_envelope(backend, envelope):
     """Raises SmokeError unless osrs-benchmarks would accept the result with every case as expected."""
-    if envelope.get("format_version") != 2 or not isinstance(envelope.get("execution_metadata"), dict) \
-            or not isinstance(envelope.get("observations"), list):
+    if (
+        envelope.get("format_version") != 2
+        or not isinstance(envelope.get("execution_metadata"), dict)
+        or not isinstance(envelope.get("observations"), list)
+    ):
         raise SmokeError("not a format-2 result")
     execution = envelope["execution_metadata"]
     if execution.get("algorithm") != backend:
@@ -80,14 +107,25 @@ def check_envelope(backend, envelope):
         label = f"{row['suite']}/{row['scenario']}"
         for field, kind in REQUIRED.items():
             # bool is an int in Python; osrs-benchmarks keeps them apart.
-            if field not in row or not isinstance(row[field], kind) \
-                    or (kind is int and isinstance(row[field], bool)):
+            if (
+                field not in row
+                or not isinstance(row[field], kind)
+                or (kind is int and isinstance(row[field], bool))
+            ):
                 raise SmokeError(f"{label}: {field} is missing or has the wrong type")
-        expected = next(reachable for suite, name, reachable in CASES if (suite, name) == (row["suite"], row["scenario"]))
+        expected = next(
+            reachable
+            for suite, name, reachable in CASES
+            if (suite, name) == (row["suite"], row["scenario"])
+        )
         if row["outcome"] != "ok":
-            raise SmokeError(f"{label}: outcome is {row['outcome']!r} ({row['check'] or row['failure']})")
+            raise SmokeError(
+                f"{label}: outcome is {row['outcome']!r} ({row['check'] or row['failure']})"
+            )
         if row["expected_reachable"] is not expected or row["reachable"] is not expected:
-            raise SmokeError(f"{label}: expected_reachable {row['expected_reachable']}, reachable {row['reachable']}")
+            raise SmokeError(
+                f"{label}: expected_reachable {row['expected_reachable']}, reachable {row['reachable']}"
+            )
         if (row["path_cost"] is None) == row["reachable"]:
             raise SmokeError(f"{label}: path_cost {row['path_cost']} disagrees with reachable")
         if row["total_ns"] is None:
@@ -102,9 +140,17 @@ def run(backend, output_dir):
     output = output_dir / f"{backend}.json"
     manifest_path.write_text(json.dumps(manifest(backend)))
     env = dict(os.environ, BENCHMARK_RUN_ID=f"ci-smoke-{backend}")
-    subprocess.run(["./gradlew", "--quiet", "benchmark",
-                    f"--args=--manifest {manifest_path} --output {output}"],
-                   cwd=ROOT, env=env, check=True)
+    subprocess.run(
+        [
+            "./gradlew",
+            "--quiet",
+            "benchmark",
+            f"--args=--manifest {manifest_path} --output {output}",
+        ],
+        cwd=ROOT,
+        env=env,
+        check=True,
+    )
     return json.loads(output.read_text())
 
 

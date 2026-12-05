@@ -72,6 +72,7 @@ result for a given tree never depends on what RuneLite published since.
 
 Exit codes: 0 ok, 1 not canonical (check), 2 unusable input.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -104,31 +105,34 @@ _spec = importlib.util.spec_from_file_location("measure_footprint", _MF_PATH)
 mf = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mf)
 
-JAVA_KEYWORDS = frozenset("""
+JAVA_KEYWORDS = frozenset(
+    """
 abstract assert boolean break byte case catch char class const continue default do
 double else enum extends final finally float for goto if implements import
 instanceof int interface long native new package private protected public return
 short static strictfp super switch synchronized this throw throws transient try
 void volatile while true false null var
-""".split())
+""".split()
+)
 
 IDENT = r"[A-Za-z_$][A-Za-z0-9_$]*"
 _IMPORT_START = re.compile(r"^\s*import\b")
 _IMPORT_RE = re.compile(
-    r"^\s*import\s+(static\s+)?(" + IDENT + r"(?:\." + IDENT + r")*)(\.\*)?\s*;\s*$")
+    r"^\s*import\s+(static\s+)?(" + IDENT + r"(?:\." + IDENT + r")*)(\.\*)?\s*;\s*$"
+)
 _PACKAGE_RE = re.compile(r"^\s*package\s+(" + IDENT + r"(?:\." + IDENT + r")*)\s*;")
 _TYPE_KEYWORD = re.compile(r"(?<![.\w$])(?:class|interface|enum)\b")
 _DECL_RE = re.compile(r"(?<![.\w$])(?:class|interface|enum)\s+(" + IDENT + r")")
 _HEADER_STMT = re.compile(r"(?m)^[ \t]*(?:import|package)\b[^;\n]*;")
 _IDENT_USE = re.compile(r"(?<![\w$.])(" + IDENT + r")")
 _JAVADOC_REF = re.compile(
-    r"(?:\{@(?:link|linkplain|value)|@(?:see|throws|exception))\s+(" + IDENT + r")")
-_TOKEN = re.compile(
-    r'//[^\n]*|/\*.*?\*/|"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)
+    r"(?:\{@(?:link|linkplain|value)|@(?:see|throws|exception))\s+(" + IDENT + r")"
+)
+_TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)
 _GRADLE_JAR = re.compile(
-    r"/files-2\.1/(?P<g>[^/]+)/(?P<m>[^/]+)/(?P<v>[^/]+)/[0-9a-f]+/(?P<f>[^/]+)$")
-_MAVEN_JAR = re.compile(
-    r"/repository/(?P<g>.+)/(?P<m>[^/]+)/(?P<v>[^/]+)/(?P<f>[^/]+)$")
+    r"/files-2\.1/(?P<g>[^/]+)/(?P<m>[^/]+)/(?P<v>[^/]+)/[0-9a-f]+/(?P<f>[^/]+)$"
+)
+_MAVEN_JAR = re.compile(r"/repository/(?P<g>.+)/(?P<m>[^/]+)/(?P<v>[^/]+)/(?P<f>[^/]+)$")
 
 
 class UnusableInput(Exception):
@@ -136,6 +140,7 @@ class UnusableInput(Exception):
 
 
 # ---------- seams ----------
+
 
 def git(repo, *args):
     """Run git in `repo`; every git call of this module goes through here."""
@@ -151,6 +156,7 @@ def run(argv):
 
 
 # ---------- source analysis ----------
+
 
 def _blank(s):
     return re.sub(r"[^\n]", " ", s)
@@ -302,8 +308,17 @@ def analyse(path, text):
         if _TYPE_KEYWORD.search(cl):
             break
     declared, top = declarations(code)
-    return Source(path, lines, pkg, parse_imports(lines, code_lines, path),
-                  references(code, docs), declared, top, code, nested_shadowed(code))
+    return Source(
+        path,
+        lines,
+        pkg,
+        parse_imports(lines, code_lines, path),
+        references(code, docs),
+        declared,
+        top,
+        code,
+        nested_shadowed(code),
+    )
 
 
 def own_packages(sources):
@@ -366,12 +381,13 @@ def nested_body(code, name):
             elif code[idx] == "}":
                 level -= 1
                 if level == 0:
-                    return code[start:idx + 1]
+                    return code[start : idx + 1]
         return None
     return None
 
 
 # ---------- universe ----------
+
 
 def load_universe(path):
     """{package: frozenset of top-level type names}; refuses a file that is
@@ -413,8 +429,10 @@ def jar_coordinates(path):
     m = _MAVEN_JAR.search(path)
     if m:
         return m.group("g").replace("/", "."), m.group("m"), m.group("v")
-    raise UnusableInput(f"{path}: not in a Gradle module cache or Maven repository layout; "
-                        "cannot tell the group of the jar")
+    raise UnusableInput(
+        f"{path}: not in a Gradle module cache or Maven repository layout; "
+        "cannot tell the group of the jar"
+    )
 
 
 def _import_packages_of_text(text, name):
@@ -427,7 +445,8 @@ def _import_packages_of_text(text, name):
 
 
 _ADDED_IMPORT = re.compile(
-    r"^\+\s*import\s+(?!static\b)(" + IDENT + r"(?:\." + IDENT + r")*)(\.\*)?\s*;")
+    r"^\+\s*import\s+(?!static\b)(" + IDENT + r"(?:\." + IDENT + r")*)(\.\*)?\s*;"
+)
 
 
 def java_paths_at(repo, ref):
@@ -447,8 +466,18 @@ def collect_packages(repo, base_ref, head_refs):
         raise UnusableInput(f"no {SRC_ROOT}/*.java files at {base_ref} in {repo}")
     for n in files:
         pkgs |= _import_packages_of_text(git(repo, "show", f"{base_ref}:{n}"), n)
-    log = git(repo, "log", "-p", "--format=", "--no-color", "--no-ext-diff",
-              f"^{base_ref}", *head_refs, "--", SRC_ROOT)
+    log = git(
+        repo,
+        "log",
+        "-p",
+        "--format=",
+        "--no-color",
+        "--no-ext-diff",
+        f"^{base_ref}",
+        *head_refs,
+        "--",
+        SRC_ROOT,
+    )
     for line in log.splitlines():
         m = _ADDED_IMPORT.match(line)
         if not m:
@@ -457,8 +486,7 @@ def collect_packages(repo, base_ref, head_refs):
         pkg = q if m.group(2) else q.rpartition(".")[0]
         if pkg and not pkg.rpartition(".")[2][:1].isupper():
             pkgs.add(pkg)
-    pkgs = {p for p in pkgs
-            if p != OWN_ROOT_PACKAGE and not p.startswith(OWN_ROOT_PACKAGE + ".")}
+    pkgs = {p for p in pkgs if p != OWN_ROOT_PACKAGE and not p.startswith(OWN_ROOT_PACKAGE + ".")}
     pkgs.add("java.lang")
     return pkgs
 
@@ -477,7 +505,7 @@ def jar_names(jar, packages, into):
         if not entry.endswith(".class"):
             continue
         pkg_path, _, file = entry.rpartition("/")
-        name = file[:-len(".class")]
+        name = file[: -len(".class")]
         pkg = pkg_path.replace("/", ".")
         if pkg in packages and not _skip_class_name(name):
             into[pkg].add(name)
@@ -496,7 +524,7 @@ def ctsym_names(ctsym, packages, into):
         if len(parts) < 4 or JDK_RELEASE_LETTER not in parts[0]:
             continue
         pkg = ".".join(parts[2:-1])
-        name = parts[-1][:-len(".sig")]
+        name = parts[-1][: -len(".sig")]
         if pkg in packages and not _skip_class_name(name):
             into[pkg].add(name)
 
@@ -509,8 +537,9 @@ def default_jdk_home():
 
 
 def cmd_universe(args):
-    cp_lines = [ln.strip() for ln in Path(args.classpath_file).read_text().splitlines()
-                if ln.strip()]
+    cp_lines = [
+        ln.strip() for ln in Path(args.classpath_file).read_text().splitlines() if ln.strip()
+    ]
     if not cp_lines:
         raise UnusableInput(f"{args.classpath_file}: empty classpath")
     coords = {jar: jar_coordinates(jar) for jar in cp_lines}
@@ -519,8 +548,9 @@ def cmd_universe(args):
         if group == "net.runelite" and module in RELEASE_MODULES:
             seen.add(module)
             if version != PINNED_RUNELITE:
-                raise UnusableInput(f"{jar}: {group}:{module} is {version}, "
-                                    f"expected {PINNED_RUNELITE}")
+                raise UnusableInput(
+                    f"{jar}: {group}:{module} is {version}, expected {PINNED_RUNELITE}"
+                )
     for module in REQUIRED_MODULES:
         if module not in seen:
             raise UnusableInput(f"net.runelite:{module} is missing from {args.classpath_file}")
@@ -552,13 +582,17 @@ def cmd_universe(args):
     for module in sorted(seen):
         header.append(f"# runelite-pinned: net.runelite:{module}:{PINNED_RUNELITE}")
     unpinned = sorted(
-        (g, m, v, jar) for jar, (g, m, v) in coords.items()
+        (g, m, v, jar)
+        for jar, (g, m, v) in coords.items()
         if (g == "net.runelite" or g.startswith("net.runelite."))
-        and not (g == "net.runelite" and m in RELEASE_MODULES))
+        and not (g == "net.runelite" and m in RELEASE_MODULES)
+    )
     for g, m, v, jar in unpinned:
         header.append(f"# runelite-unpinned: {g}:{m}:{v} sha256 {sha256_file(jar)}")
-    header.append(f"# jdk-api: release {JDK_RELEASE} from ct.sym of {javac_version}, "
-                  f"sha256 {sha256_file(ctsym)}")
+    header.append(
+        f"# jdk-api: release {JDK_RELEASE} from ct.sym of {javac_version}, "
+        f"sha256 {sha256_file(ctsym)}"
+    )
     for jar in sorted(cp_lines, key=lambda j: (os.path.basename(j), j)):
         header.append(f"# jar: {os.path.basename(jar)} sha256 {sha256_file(jar)}")
     header.append("# packages-from: " + " ".join(f"{r}={s}" for r, s in shas))
@@ -570,6 +604,7 @@ def cmd_universe(args):
 
 
 # ---------- trees ----------
+
 
 class DiskTree:
     """src/main/java of a working directory."""
@@ -617,8 +652,9 @@ class Env:
             return self.universe[pkg]
         if pkg in self.tree_types:
             return self.tree_types[pkg]
-        raise UnusableInput(f"package {pkg} is neither in the universe nor in the tree; "
-                            "regenerate the universe")
+        raise UnusableInput(
+            f"package {pkg} is neither in the universe nor in the tree; regenerate the universe"
+        )
 
     def class_source(self, cls):
         """Source of a class of the tree (outer class if `cls` is nested)."""
@@ -630,7 +666,7 @@ class Env:
         while parts:
             path = f"{SRC_ROOT}/{'/'.join(parts)}.java"
             if path in self.sources:
-                return self.sources[path], cls.split(".")[len(parts):]
+                return self.sources[path], cls.split(".")[len(parts) :]
             parts.pop()
         return None
 
@@ -658,9 +694,17 @@ def make_env(universe, texts):
 
 # ---------- rewrite ----------
 
+
 def _new_report():
-    return {"collapsed": [], "kept_explicit": [], "skipped": [], "expanded": [],
-            "removed_unresolved": [], "static_collapsed": [], "static_left_explicit": []}
+    return {
+        "collapsed": [],
+        "kept_explicit": [],
+        "skipped": [],
+        "expanded": [],
+        "removed_unresolved": [],
+        "static_collapsed": [],
+        "static_left_explicit": [],
+    }
 
 
 @dataclass
@@ -707,9 +751,15 @@ def rewrite_text(text, path, env, threshold=2, static_threshold=2):
         # A top-level declaration shadows an on-demand import file-wide; a nested
         # one only inside its enclosing class, so `shadowed` holds the nested
         # names whose every use lies in such a scope (see nested_shadowed).
-        expand[pkg] = {n for n in members & refs
-                       if n not in src.top_types and n not in src.shadowed
-                       and n not in single_all and n not in own and n not in jl}
+        expand[pkg] = {
+            n
+            for n in members & refs
+            if n not in src.top_types
+            and n not in src.shadowed
+            and n not in single_all
+            and n not in own
+            and n not in jl
+        }
         if not expand[pkg]:
             unresolved.append(pkg + ".*")
     owner = {}
@@ -725,8 +775,10 @@ def rewrite_text(text, path, env, threshold=2, static_threshold=2):
         used = set()
         for imp in singles.get(pkg, ()):
             if imp.name not in members:
-                raise UnusableInput(f"{path}:{imp.line + 1}: {imp.name} is not a type of "
-                                    f"{pkg}; regenerate the universe")
+                raise UnusableInput(
+                    f"{path}:{imp.line + 1}: {imp.name} is not a type of "
+                    f"{pkg}; regenerate the universe"
+                )
             if imp.name in refs:
                 used.add(imp.name)
         names[pkg] = used | expand.get(pkg, set())
@@ -735,8 +787,11 @@ def rewrite_text(text, path, env, threshold=2, static_threshold=2):
     initial = set(active)
     skipped = {}
     for pkg in sorted(active):
-        shadow = sorted(n for n in env.members(pkg) & refs
-                        if n in jl and n not in single_all and n not in declared)
+        shadow = sorted(
+            n
+            for n in env.members(pkg) & refs
+            if n in jl and n not in single_all and n not in declared
+        )
         if shadow:
             skipped[pkg] = f"java.lang:{shadow[0]}"
     active -= set(skipped)
@@ -775,8 +830,7 @@ def rewrite_text(text, path, env, threshold=2, static_threshold=2):
             del_lines = [i.line for i in sl if i.name in rem]
             wline = wl[0].line if wl else min(del_lines)
             have = {i.name for i in sl}
-            repl = [f"import {pkg}.*;"] + [f"import {pkg}.{n};"
-                                           for n in sorted(kept - have)]
+            repl = [f"import {pkg}.*;"] + [f"import {pkg}.{n};" for n in sorted(kept - have)]
             edits[wline] = repl
             for line in del_lines + [w.line for w in wl[1:]]:
                 if line != wline:
@@ -797,14 +851,24 @@ def rewrite_text(text, path, env, threshold=2, static_threshold=2):
             for n in sorted(names[pkg]):
                 reason = keep_reason(pkg, n)
                 if reason:
-                    report["kept_explicit"].append(
-                        {"name": n, "package": pkg, "reason": reason})
+                    report["kept_explicit"].append({"name": n, "package": pkg, "reason": reason})
         if pkg in skipped:
             report["skipped"].append({"package": pkg, "reason": skipped[pkg]})
 
     unverifiable = []
-    _static_pass(src, env, refs, declared, single_all, own, static_threshold,
-                 edits, report, unresolved, unverifiable)
+    _static_pass(
+        src,
+        env,
+        refs,
+        declared,
+        single_all,
+        own,
+        static_threshold,
+        edits,
+        report,
+        unresolved,
+        unverifiable,
+    )
 
     out = []
     for idx, line in enumerate(src.lines):
@@ -817,15 +881,28 @@ def rewrite_text(text, path, env, threshold=2, static_threshold=2):
     return Result(path, text, new, report, unresolved, unverifiable)
 
 
-def _static_pass(src, env, refs, declared, single_all, own, static_threshold,
-                 edits, report, unresolved, unverifiable):
+def _static_pass(
+    src,
+    env,
+    refs,
+    declared,
+    single_all,
+    own,
+    static_threshold,
+    edits,
+    report,
+    unresolved,
+    unverifiable,
+):
     """R9 plus the static half of the resolve check."""
     wildcards = [i for i in src.imports if i.static and i.wildcard]
     for imp in wildcards:
         body, found = env.class_body(imp.package)
         if not found:
-            unverifiable.append(f"{src.path}:{imp.line + 1}: static wildcard of "
-                                f"{imp.package}, which is not a class of the tree")
+            unverifiable.append(
+                f"{src.path}:{imp.line + 1}: static wildcard of "
+                f"{imp.package}, which is not a class of the tree"
+            )
             continue
         members = member_names(body)
         if not (members & refs) - declared - single_all:
@@ -836,16 +913,19 @@ def _static_pass(src, env, refs, declared, single_all, own, static_threshold,
     for imp in src.imports:
         if imp.static and not imp.wildcard and imp.name in refs:
             groups[imp.package].append(imp)
-    eligible = {c: sorted({i.name for i in lst}) for c, lst in groups.items()
-                if len({i.name for i in lst}) >= static_threshold}
+    eligible = {
+        c: sorted({i.name for i in lst})
+        for c, lst in groups.items()
+        if len({i.name for i in lst}) >= static_threshold
+    }
     if not eligible:
         return
     if len(eligible) == 1 and not wildcards:
         cls = next(iter(eligible))
         if env.class_source(cls) is None:
             report["static_left_explicit"].append(
-                {"class": cls, "members": len(eligible[cls]),
-                 "reason": "class-not-in-tree"})
+                {"class": cls, "members": len(eligible[cls]), "reason": "class-not-in-tree"}
+            )
             return
         lines = sorted(i.line for i in groups[cls])
         edits[lines[0]] = [f"import static {cls}.*;"]
@@ -856,17 +936,31 @@ def _static_pass(src, env, refs, declared, single_all, own, static_threshold,
     reason = "two-or-more-static-classes" if len(eligible) > 1 else "existing-static-wildcard"
     for cls in sorted(eligible):
         report["static_left_explicit"].append(
-            {"class": cls, "members": len(eligible[cls]), "reason": reason})
+            {"class": cls, "members": len(eligible[cls]), "reason": reason}
+        )
 
 
 def summarize(results):
     """Report JSON over per-file Results."""
-    files, totals = {}, {
-        "files": len(results), "files_changed": 0, "collapsed_groups": 0,
-        "collapsed_imports": 0, "kept_explicit": 0, "kept_by_reason": {},
-        "kept_by_name": {}, "kept_by_import": {}, "skipped_packages": 0,
-        "expanded_wildcards": 0, "removed_unresolved": 0, "static_collapsed": 0,
-        "static_groups_left_explicit": 0, "unresolved_wildcards": 0}
+    files, totals = (
+        {},
+        {
+            "files": len(results),
+            "files_changed": 0,
+            "collapsed_groups": 0,
+            "collapsed_imports": 0,
+            "kept_explicit": 0,
+            "kept_by_reason": {},
+            "kept_by_name": {},
+            "kept_by_import": {},
+            "skipped_packages": 0,
+            "expanded_wildcards": 0,
+            "removed_unresolved": 0,
+            "static_collapsed": 0,
+            "static_groups_left_explicit": 0,
+            "unresolved_wildcards": 0,
+        },
+    )
     for res in sorted(results, key=lambda r: r.path):
         rep = res.report
         if res.changed:
@@ -882,8 +976,11 @@ def summarize(results):
         for k in rep["kept_explicit"]:
             totals["kept_explicit"] += 1
             kind = k["reason"].split(":")[0]
-            for key, val in (("kept_by_reason", kind), ("kept_by_name", k["name"]),
-                             ("kept_by_import", f"{k['package']}.{k['name']}")):
+            for key, val in (
+                ("kept_by_reason", kind),
+                ("kept_by_name", k["name"]),
+                ("kept_by_import", f"{k['package']}.{k['name']}"),
+            ):
                 totals[key][val] = totals[key].get(val, 0) + 1
         entry = {k: v for k, v in rep.items() if v}
         if res.unresolved:
@@ -909,8 +1006,7 @@ def process_tree(tree, universe, threshold=2, static_threshold=2, only=None):
 
 def _write_report(path, report):
     if path:
-        Path(path).write_text(json.dumps(report, indent=2, sort_keys=True) + "\n",
-                              encoding="utf-8")
+        Path(path).write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
 def cmd_rewrite(args):
@@ -926,9 +1022,11 @@ def cmd_rewrite(args):
     report = summarize(results)
     _write_report(args.report, report)
     t = report["totals"]
-    print(f"rewrote {t['files_changed']} of {t['files']} files: "
-          f"{t['collapsed_groups']} wildcards, {t['kept_explicit']} imports kept explicit, "
-          f"{t['skipped_packages']} packages skipped, {t['static_collapsed']} static collapses")
+    print(
+        f"rewrote {t['files_changed']} of {t['files']} files: "
+        f"{t['collapsed_groups']} wildcards, {t['kept_explicit']} imports kept explicit, "
+        f"{t['skipped_packages']} packages skipped, {t['static_collapsed']} static collapses"
+    )
     return 0
 
 
@@ -965,6 +1063,7 @@ def _int_at_least(minimum):
         if number < minimum:
             raise argparse.ArgumentTypeError(f"must be at least {minimum}, got {number}")
         return number
+
     return parse
 
 
@@ -1001,8 +1100,9 @@ def build_parser():
 def main(argv=None):
     args = build_parser().parse_args(argv)
     try:
-        return {"universe": cmd_universe, "rewrite": cmd_rewrite,
-                "check": cmd_check}[args.cmd](args)
+        return {"universe": cmd_universe, "rewrite": cmd_rewrite, "check": cmd_check}[args.cmd](
+            args
+        )
     except UnusableInput as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

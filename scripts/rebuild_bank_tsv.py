@@ -131,8 +131,9 @@ _BFS_DIRS = (
 BFS_LIMIT = 600
 
 
-def _reachable_count(cmap: CollisionMap, start: tuple[int, int, int],
-                     blocked: set[tuple[int, int, int]]) -> int:
+def _reachable_count(
+    cmap: CollisionMap, start: tuple[int, int, int], blocked: set[tuple[int, int, int]]
+) -> int:
     if cmap.is_blocked(*start) or start in blocked:
         return 0
     seen = {start}
@@ -156,15 +157,16 @@ def _reachable_count(cmap: CollisionMap, start: tuple[int, int, int],
 # tile. Only used as a last-resort fallback when no walkable 4-neighbour
 # exists (the BFS below is the real discriminator).
 _ORIENT_TO_DIR = {
-    0: (0, 1),   # north
-    1: (1, 0),   # east
+    0: (0, 1),  # north
+    1: (1, 0),  # east
     2: (0, -1),  # south
     3: (-1, 0),  # west
 }
 
 
-def _object_footprint(x: int, y: int, size_x: int, size_y: int,
-                      orient: int) -> list[tuple[int, int]]:
+def _object_footprint(
+    x: int, y: int, size_x: int, size_y: int, orient: int
+) -> list[tuple[int, int]]:
     """Tiles occupied by a cache placement after applying orientation.
 
     Cache ``(x, y)`` is the NW corner. Objects with ``sizeX`` or
@@ -178,12 +180,17 @@ def _object_footprint(x: int, y: int, size_x: int, size_y: int,
     return [(x + dx, y + dy) for dx in range(sx) for dy in range(sy)]
 
 
-def _orient_stand_tile(x: int, y: int, z: int, orient: int,
-                       cmap: CollisionMap,
-                       size_x: int = 1, size_y: int = 1,
-                       all_booth_tiles: Optional[set] = None,
-                       centroid: Optional[tuple[float, float]] = None
-                       ) -> tuple[int, int, int]:
+def _orient_stand_tile(
+    x: int,
+    y: int,
+    z: int,
+    orient: int,
+    cmap: CollisionMap,
+    size_x: int = 1,
+    size_y: int = 1,
+    all_booth_tiles: Optional[set] = None,
+    centroid: Optional[tuple[float, float]] = None,
+) -> tuple[int, int, int]:
     """Pick a walkable customer-side stand tile for a cache placement.
 
     The ``orient`` field in the cache is unreliable for identifying the
@@ -225,8 +232,7 @@ def _orient_stand_tile(x: int, y: int, z: int, orient: int,
     for sx, sy in adj:
         if cmap.is_blocked(sx, sy, z):
             continue
-        count = _reachable_count(cmap, (sx, sy, z),
-                                 blocked - {(sx, sy, z)})
+        count = _reachable_count(cmap, (sx, sy, z), blocked - {(sx, sy, z)})
         dist = abs(sx - cx) + abs(sy - cy)
         candidates.append((-count, dist, sx, sy))
 
@@ -245,7 +251,10 @@ def _orient_stand_tile(x: int, y: int, z: int, orient: int,
 
 
 def has_existing_tile_within(
-    x: int, y: int, z: int, name: str,
+    x: int,
+    y: int,
+    z: int,
+    name: str,
     existing_tiles_by_name: dict[str, list[tuple[int, int, int]]],
 ) -> bool:
     """True if a curated tile for ``name`` is within ``SNAP_RADIUS`` on the same plane."""
@@ -258,6 +267,7 @@ def has_existing_tile_within(
 
 
 # --- bank.tsv handling -----------------------------------------------------
+
 
 def load_bank_tsv():
     rows = []
@@ -277,11 +287,17 @@ def load_bank_tsv():
         try:
             tile = (int(dest[0]), int(dest[1]), int(dest[2]))
         except ValueError:
-            sys.exit(f"{BANK_TSV}:{lineno}: malformed destination "
-                     f"{parts[0]!r}")
-        rows.append((*tile,
-                     parts[1].strip(), parts[2].strip(),
-                     parts[3].strip(), parts[4].strip(), parts[5].strip()))
+            sys.exit(f"{BANK_TSV}:{lineno}: malformed destination {parts[0]!r}")
+        rows.append(
+            (
+                *tile,
+                parts[1].strip(),
+                parts[2].strip(),
+                parts[3].strip(),
+                parts[4].strip(),
+                parts[5].strip(),
+            )
+        )
     return rows
 
 
@@ -300,26 +316,27 @@ def load_placements():
                     continue
                 if int(row["regionId"]) in EXCLUDED_REGIONS:
                     continue
-                out.append({
-                    "id": int(row["id"]),
-                    "name": name,
-                    "x": int(row["x"]),
-                    "y": int(row["y"]),
-                    "plane": int(row["plane"]),
-                    "orientation": int(row["orientation"]),
-                    "type": int(row["type"]),
-                    "sizeX": int(row.get("sizeX", "1") or "1"),
-                    "sizeY": int(row.get("sizeY", "1") or "1"),
-                })
-            except (KeyError, TypeError, ValueError, AttributeError):
-                sys.exit(f"{PLACEMENTS_TSV}:{reader.line_num}: "
-                         f"malformed placement row {row!r}")
+                out.append(
+                    {
+                        "id": int(row["id"]),
+                        "name": name,
+                        "x": int(row["x"]),
+                        "y": int(row["y"]),
+                        "plane": int(row["plane"]),
+                        "orientation": int(row["orientation"]),
+                        "type": int(row["type"]),
+                        "sizeX": int(row.get("sizeX", "1") or "1"),
+                        "sizeY": int(row.get("sizeY", "1") or "1"),
+                    }
+                )
+            except KeyError, TypeError, ValueError, AttributeError:
+                sys.exit(f"{PLACEMENTS_TSV}:{reader.line_num}: malformed placement row {row!r}")
     return out
 
 
 def nearest_name(x: int, y: int, plane: int, bank_rows) -> tuple[Optional[str], int]:
     best: Optional[str] = None
-    best_d = 10 ** 9
+    best_d = 10**9
     for bx, by, bp, bn, *_ in bank_rows:
         if bp != plane or not bn:
             continue
@@ -331,6 +348,7 @@ def nearest_name(x: int, y: int, plane: int, bank_rows) -> tuple[Optional[str], 
 
 
 # --- main ------------------------------------------------------------------
+
 
 def main() -> int:
     bank_rows = load_bank_tsv()
@@ -379,18 +397,18 @@ def main() -> int:
             unmatched_placements.append({**pl, "near": f"{name}@{d}" if name else "<none>"})
             continue
         if pl["plane"] > 0:
-            has_same_plane = any(bp == pl["plane"] and bn == name
-                                 for _x2, _y2, bp, bn, *_ in bank_rows)
+            has_same_plane = any(
+                bp == pl["plane"] and bn == name for _x2, _y2, bp, bn, *_ in bank_rows
+            )
             if not has_same_plane:
                 unmatched_placements.append({**pl, "near": f"{name}@{d}"})
                 continue
         assigned.append((pl, name))
         placements_by_name.setdefault(name, []).append(pl)
         fp = booth_tiles_by_name.setdefault(name, set())
-        for fx, fy in _object_footprint(pl["x"], pl["y"],
-                                        pl.get("sizeX", 1),
-                                        pl.get("sizeY", 1),
-                                        pl["orientation"]):
+        for fx, fy in _object_footprint(
+            pl["x"], pl["y"], pl.get("sizeX", 1), pl.get("sizeY", 1), pl["orientation"]
+        ):
             fp.add((fx, fy, pl["plane"]))
 
     # Centroid of all same-named placements, used as the BFS tiebreaker.
@@ -414,10 +432,16 @@ def main() -> int:
         # customer-side stand tiles are elsewhere and need separate
         # bank.tsv entries.
         sx, sy, sz = _orient_stand_tile(
-            pl["x"], pl["y"], pl["plane"], pl["orientation"], cmap,
-            pl.get("sizeX", 1), pl.get("sizeY", 1),
+            pl["x"],
+            pl["y"],
+            pl["plane"],
+            pl["orientation"],
+            cmap,
+            pl.get("sizeX", 1),
+            pl.get("sizeY", 1),
             booth_tiles_by_name.get(name),
-            centroids_by_name.get(name))
+            centroids_by_name.get(name),
+        )
 
         if has_existing_tile_within(sx, sy, sz, name, existing_tiles_by_name):
             covered_count += 1
@@ -430,8 +454,7 @@ def main() -> int:
             existing_tiles_by_name.setdefault(name, []).append((sx, sy, sz))
 
     # Sort alphabetically by name, then plane, y, x.
-    sorted_keys = sorted(new_rows.keys(),
-                         key=lambda k: (k[3].lower(), k[2], k[1], k[0]))
+    sorted_keys = sorted(new_rows.keys(), key=lambda k: (k[3].lower(), k[2], k[1], k[0]))
 
     out_lines = [
         "# Destination\tInfo\tSkills\tQuests\tVarbits\tVarPlayers",
@@ -439,7 +462,7 @@ def main() -> int:
         " chest is built. Object IDs 58627..58632 multi-loc transforms between"
         " 58662 (space) and 58663 (built chest).\t\t\t\t\t",
     ]
-    for (x, y, p, name) in sorted_keys:
+    for x, y, p, name in sorted_keys:
         s, q, vb, vp = name_reqs.get(name, ("", "", "", ""))
         out_lines.append(f"{x} {y} {p}\t{name}\t{s}\t{q}\t{vb}\t{vp}")
     # Write-temp-then-rename: a crash or kill mid-write must not leave a
@@ -462,7 +485,7 @@ def main() -> int:
 
     overworld: list[dict] = []  # plane 0, y<4800: real world, probably a new/hidden bank
     instanced: list[dict] = []  # plane 0, y>=4800: raids/minigame instances
-    upper: list[dict] = []      # plane>0: upper floor of a known bank
+    upper: list[dict] = []  # plane>0: upper floor of a known bank
     for u in unmatched_placements:
         if u["plane"] > 0:
             upper.append(u)
@@ -483,7 +506,9 @@ def main() -> int:
     if upper:
         print(f"Unmatched UPPER-FLOOR placements ({len(upper)}):")
         for u in upper:
-            print(f"  id={u['id']:<6} {u['name']!r:<22} ({u['x']},{u['y']},{u['plane']})  near={u['near']}")
+            print(
+                f"  id={u['id']:<6} {u['name']!r:<22} ({u['x']},{u['y']},{u['plane']})  near={u['near']}"
+            )
         print()
     return 0
 

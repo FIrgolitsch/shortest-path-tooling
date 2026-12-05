@@ -36,20 +36,23 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from collision_zip import CollisionMap, FLAG_COUNT, REGION_SIZE  # noqa: E402
 from verify_seasonal_regions import (  # noqa: E402
-    classify_chunk, classify_tile, load_bboxes)
+    classify_chunk,
+    classify_tile,
+    load_bboxes,
+)
 
 REPO = HERE.parent
 PLUGIN = REPO / "shortest-path"
 RESOURCES = "src/main/resources"
 BBOX_TSV = REPO / "src" / "test" / "resources" / "leagues_regions.tsv"
-DESTINATION_EXCEPTIONS = (REPO / "src" / "test" / "resources"
-                          / "destination_walkability_exceptions.tsv")
-ANCHOR_EXCEPTIONS = (REPO / "src" / "test" / "resources"
-                     / "transport_anchor_exceptions.tsv")
-WALKABILITY_EXCEPTIONS = (REPO / "src" / "test" / "resources"
-                          / "transport_walkability_exceptions.tsv")
-BBOX_EXCEPTIONS = (REPO / "src" / "test" / "resources"
-                   / "seasonal_bbox_exceptions.tsv")
+DESTINATION_EXCEPTIONS = (
+    REPO / "src" / "test" / "resources" / "destination_walkability_exceptions.tsv"
+)
+ANCHOR_EXCEPTIONS = REPO / "src" / "test" / "resources" / "transport_anchor_exceptions.tsv"
+WALKABILITY_EXCEPTIONS = (
+    REPO / "src" / "test" / "resources" / "transport_walkability_exceptions.tsv"
+)
+BBOX_EXCEPTIONS = REPO / "src" / "test" / "resources" / "seasonal_bbox_exceptions.tsv"
 COLLISION_ZIP = PLUGIN / RESOURCES / "collision-map.zip"
 
 GIT_TIMEOUT_SECONDS = 120
@@ -64,31 +67,50 @@ MIN_REGION_COUNT = 1000
 # TransportRecord.Fields in the plugin's Java parser.  The loader maps
 # columns by name, so an unknown header cell is silently dropped
 # data, not an error — which is exactly what this check must catch.
-TRANSPORT_FIELDS = frozenset({
-    "Origin", "Destination", "Skills", "Items", "Quests", "Duration",
-    "Display info", "Consumable", "Wilderness level",
-    "menuOption menuTarget objectID", "Varbits", "VarPlayers",
-    "Region override",
-})
+TRANSPORT_FIELDS = frozenset(
+    {
+        "Origin",
+        "Destination",
+        "Skills",
+        "Items",
+        "Quests",
+        "Duration",
+        "Display info",
+        "Consumable",
+        "Wilderness level",
+        "menuOption menuTarget objectID",
+        "Varbits",
+        "VarPlayers",
+        "Region override",
+    }
+)
 
 # Canonical destination TSV column names — mirrors DOCUMENTED_COLUMNS
 # in DestinationDataLintTest.  The Java lint only covers a few
 # hard-coded resources, so this lint applies the set to every
 # committed destinations/ file; a typo'd column name is silently
 # dropped by the loader otherwise.
-DESTINATION_FIELDS = frozenset({
-    "Destination", "Info", "Skills", "Quests", "Varbits",
-    "VarPlayers",
-})
+DESTINATION_FIELDS = frozenset(
+    {
+        "Destination",
+        "Info",
+        "Skills",
+        "Quests",
+        "Varbits",
+        "VarPlayers",
+    }
+)
 
 # Files skipped entirely (git path basenames): generated family->id map
 # resource, not a transport TSV — its familyName/displayItemId/
 # memberItemIds/memberLabels columns are not transport columns and it
 # carries no Origin/Destination endpoints.  Mirrors SKIP_FILES in the
 # submodule's scripts/check_tsv.py.
-SKIP_FILES = frozenset({
-    "teleport_restrictions.tsv",
-})
+SKIP_FILES = frozenset(
+    {
+        "teleport_restrictions.tsv",
+    }
+)
 
 # League region enum names — mirrors the LeagueRegion enum in
 # shortest-path/src/main/java/shortestpath/leagues/LeagueRegion.java.
@@ -96,21 +118,39 @@ SKIP_FILES = frozenset({
 # LeagueRegion.valueOf and swallows IllegalArgumentException, so a
 # typo'd cell silently becomes NEUTRAL (always-unlocked) — exact
 # case-sensitive matching is the point of the check.
-LEAGUE_REGIONS = frozenset({
-    "VARLAMORE", "KARAMJA", "ASGARNIA", "KANDARIN", "FREMENNIK",
-    "KOUREND", "WILDERNESS", "MORYTANIA", "DESERT", "TIRANNWN",
-    "MISTHALIN", "NEUTRAL",
-})
+LEAGUE_REGIONS = frozenset(
+    {
+        "VARLAMORE",
+        "KARAMJA",
+        "ASGARNIA",
+        "KANDARIN",
+        "FREMENNIK",
+        "KOUREND",
+        "WILDERNESS",
+        "MORYTANIA",
+        "DESERT",
+        "TIRANNWN",
+        "MISTHALIN",
+        "NEUTRAL",
+    }
+)
 
 # Git exports these into hook environments (pre-push quarantine, worktree
 # overrides). Inherited by our git subprocesses they redirect even
 # `-C`-rooted calls at the hook's repository, silently emptying the
 # committed-file listings every check enumerates.
-_GIT_HOOK_ENV_VARS = frozenset({
-    "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_QUARANTINE_PATH",
-    "GIT_COMMON_DIR", "GIT_PREFIX",
-})
+_GIT_HOOK_ENV_VARS = frozenset(
+    {
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_QUARANTINE_PATH",
+        "GIT_COMMON_DIR",
+        "GIT_PREFIX",
+    }
+)
 
 
 def _git_env():
@@ -127,12 +167,17 @@ def _git_ls_files(*pathspecs):
     """
     proc = subprocess.run(
         ["git", "-C", str(PLUGIN), "ls-files", *pathspecs],
-        cwd=REPO, capture_output=True, text=True, env=_git_env(),
-        timeout=GIT_TIMEOUT_SECONDS)
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        env=_git_env(),
+        timeout=GIT_TIMEOUT_SECONDS,
+    )
     if proc.returncode != 0:
         tail = (proc.stderr or "").strip().splitlines()
-        sys.exit(f"git -C {PLUGIN} ls-files failed: "
-                 + (tail[-1] if tail else f"exit {proc.returncode}"))
+        sys.exit(
+            f"git -C {PLUGIN} ls-files failed: " + (tail[-1] if tail else f"exit {proc.returncode}")
+        )
     return [line for line in proc.stdout.splitlines() if line.strip()]
 
 
@@ -183,10 +228,10 @@ def check_tsv_structure():
     """
     findings = []
     anchor_exceptions = _load_anchor_exceptions(ANCHOR_EXCEPTIONS)
-    rels = _git_ls_files(
-        f"{RESOURCES}/transports", f"{RESOURCES}/destinations")
-    for rel in sorted(r for r in rels if r.endswith(".tsv")
-                      and r.rsplit("/", 1)[-1] not in SKIP_FILES):
+    rels = _git_ls_files(f"{RESOURCES}/transports", f"{RESOURCES}/destinations")
+    for rel in sorted(
+        r for r in rels if r.endswith(".tsv") and r.rsplit("/", 1)[-1] not in SKIP_FILES
+    ):
         headers, hln, rows = _parse_tsv(PLUGIN / rel)
         if headers is None:
             findings.append(f"{rel}:1: no header line")
@@ -200,8 +245,7 @@ def check_tsv_structure():
         if canonical is not None:
             for cell in headers:
                 if cell not in canonical:
-                    findings.append(
-                        f"{rel}:{hln}: unknown header cell {cell!r}")
+                    findings.append(f"{rel}:{hln}: unknown header cell {cell!r}")
         if "Destination" not in headers:
             findings.append(f"{rel}:{hln}: missing Destination column")
             continue
@@ -217,16 +261,14 @@ def check_tsv_structure():
             if len(fields) < required:
                 findings.append(
                     f"{rel}:{lineno}: row has {len(fields)} fields, "
-                    f"needs {required} to cover coordinate columns")
+                    f"needs {required} to cover coordinate columns"
+                )
                 continue
             origin = fields[oi].strip() if oi >= 0 else ""
             destination = fields[di].strip()
-            for label, cell in (("Origin", origin),
-                                ("Destination", destination)):
+            for label, cell in (("Origin", origin), ("Destination", destination)):
                 if cell and not COORD_RE.match(cell):
-                    findings.append(
-                        f"{rel}:{lineno}: malformed {label} "
-                        f"coordinate {cell!r}")
+                    findings.append(f"{rel}:{lineno}: malformed {label} coordinate {cell!r}")
             if oi >= 0:
                 if origin and not destination:
                     perm_origins += 1
@@ -242,14 +284,18 @@ def check_tsv_structure():
             findings.append(
                 f"{rel}:{hln}: one-sided permutation set "
                 f"({perm_origins} origin rows, "
-                f"{perm_destinations} destination rows)")
+                f"{perm_destinations} destination rows)"
+            )
         # Anchor-cell shape — mirrors parseAnchor in the drift
         # detector: a non-empty cell must split into >=2 whitespace
         # tokens with an all-digit trailing token (the object id).
         # Empty cells are legitimate no-anchor rows; the committed
         # no-id menu-text cells are curated in the exceptions file.
-        ai = (headers.index("menuOption menuTarget objectID")
-              if "menuOption menuTarget objectID" in headers else -1)
+        ai = (
+            headers.index("menuOption menuTarget objectID")
+            if "menuOption menuTarget objectID" in headers
+            else -1
+        )
         if ai >= 0:
             for lineno, fields in rows:
                 if ai >= len(fields):
@@ -260,8 +306,8 @@ def check_tsv_structure():
                 tokens = cell.split()
                 if len(tokens) < 2 or not tokens[-1].isdigit():
                     findings.append(
-                        f"{rel}:{lineno}: anchor cell {cell!r} has "
-                        f"no trailing object id")
+                        f"{rel}:{lineno}: anchor cell {cell!r} has no trailing object id"
+                    )
     return findings
 
 
@@ -283,23 +329,18 @@ def check_collision_zip():
         names = z.namelist()
         for name in names:
             if not REGION_NAME_RE.match(name):
-                findings.append(
-                    f"collision-map.zip: entry {name!r} does not "
-                    f"match <int>_<int>")
+                findings.append(f"collision-map.zip: entry {name!r} does not match <int>_<int>")
                 continue
             data = z.read(name)
             planes = (len(data) * 8 + BITS_PER_PLANE - 1) // BITS_PER_PLANE
             if not 1 <= planes <= 4:
                 findings.append(
-                    f"collision-map.zip:{name}: blob yields {planes} "
-                    f"planes ({len(data)} bytes)")
+                    f"collision-map.zip:{name}: blob yields {planes} planes ({len(data)} bytes)"
+                )
             elif not any(data):
-                findings.append(
-                    f"collision-map.zip:{name}: blob has no set bits")
+                findings.append(f"collision-map.zip:{name}: blob has no set bits")
     if len(names) < MIN_REGION_COUNT:
-        findings.append(
-            f"collision-map.zip: only {len(names)} region entries — "
-            f"truncated artifact")
+        findings.append(f"collision-map.zip: only {len(names)} region entries — truncated artifact")
     return findings
 
 
@@ -308,8 +349,7 @@ def _concrete(cell):
 
 
 def _walkable_neighbour(cmap, x, y, z):
-    return any(cmap.walkable(x + dx, y + dy, z)
-               for dx, dy in ((0, 1), (0, -1), (1, 0), (-1, 0)))
+    return any(cmap.walkable(x + dx, y + dy, z) for dx, dy in ((0, 1), (0, -1), (1, 0), (-1, 0)))
 
 
 def _load_collision_map():
@@ -325,8 +365,7 @@ def _load_collision_map():
     try:
         return CollisionMap(COLLISION_ZIP), None
     except (OSError, zipfile.BadZipFile) as exc:
-        return None, [f"{COLLISION_ZIP}: unreadable "
-                      f"collision-map.zip ({exc})"]
+        return None, [f"{COLLISION_ZIP}: unreadable collision-map.zip ({exc})"]
 
 
 def check_walkability():
@@ -373,14 +412,12 @@ def check_walkability():
                 cell = fields[idx].strip()
                 if _concrete(cell):
                     coord = tuple(int(p) for p in cell.split())
-                    (origins if col == "Origin"
-                     else destinations).add(coord)
+                    (origins if col == "Origin" else destinations).add(coord)
 
     findings = []
     for rel, lineno, headers, fields in parsed:
         has_origin = "Origin" in headers
-        for label, other in (("Origin", destinations),
-                             ("Destination", origins)):
+        for label, other in (("Origin", destinations), ("Destination", origins)):
             if label not in headers:
                 continue
             idx = headers.index(label)
@@ -396,13 +433,11 @@ def check_walkability():
                 continue  # instanced content — outside committed coverage
             if (x, y, z) in exceptions:
                 continue  # curated known-unreachable transport tile
-            if (cmap.walkable(x, y, z)
-                    or _walkable_neighbour(cmap, x, y, z)
-                    or (x, y, z) in other):
+            if cmap.walkable(x, y, z) or _walkable_neighbour(cmap, x, y, z) or (x, y, z) in other:
                 continue
             findings.append(
-                f"{rel}:{lineno}: {label.lower()} {cell} is "
-                f"unreachable in the collision map")
+                f"{rel}:{lineno}: {label.lower()} {cell} is unreachable in the collision map"
+            )
     return findings
 
 
@@ -419,17 +454,14 @@ def check_bbox():
     bboxes = load_bboxes(BBOX_TSV)
     exceptions = _load_exceptions(BBOX_EXCEPTIONS)
     findings = []
-    rels = _git_ls_files(
-        f"{RESOURCES}/transports/seasonal_transports.tsv")
+    rels = _git_ls_files(f"{RESOURCES}/transports/seasonal_transports.tsv")
     for rel in rels:
         headers, _, rows = _parse_tsv(PLUGIN / rel)
         if headers is None:
             continue
-        ri = (headers.index("Region override")
-              if "Region override" in headers else -1)
+        ri = headers.index("Region override") if "Region override" in headers else -1
         for lineno, fields in rows:
-            override = (fields[ri].strip()
-                        if 0 <= ri < len(fields) else "")
+            override = fields[ri].strip() if 0 <= ri < len(fields) else ""
             for label in ("Origin", "Destination"):
                 if label not in headers:
                     continue
@@ -445,8 +477,8 @@ def check_bbox():
                 region = classify_tile(x, y, bboxes)
                 if region == "NEUTRAL" and not override:
                     findings.append(
-                        f"{rel}:{lineno}: {label} {cell} classifies "
-                        f"NEUTRAL (no Region override)")
+                        f"{rel}:{lineno}: {label} {cell} classifies NEUTRAL (no Region override)"
+                    )
     return findings
 
 
@@ -465,25 +497,20 @@ def check_regions():
     generated = {}
     rels = _git_ls_files(f"{RESOURCES}/leagues/regions.tsv")
     if not rels:
-        findings.append(
-            f"{RESOURCES}/leagues/regions.tsv: not committed")
+        findings.append(f"{RESOURCES}/leagues/regions.tsv: not committed")
     for rel in rels:
-        for lineno, line in enumerate(
-                (PLUGIN / rel).read_text().splitlines(), 1):
+        for lineno, line in enumerate((PLUGIN / rel).read_text().splitlines(), 1):
             s = line.strip()
             if not s or s.startswith("#"):
                 continue
             parts = s.split("\t")
             if len(parts) != 2:
-                findings.append(
-                    f"{rel}:{lineno}: malformed region row {s!r}")
+                findings.append(f"{rel}:{lineno}: malformed region row {s!r}")
                 continue
             try:
                 generated[int(parts[0])] = parts[1]
             except ValueError:
-                findings.append(
-                    f"{rel}:{lineno}: malformed region id "
-                    f"{parts[0]!r}")
+                findings.append(f"{rel}:{lineno}: malformed region id {parts[0]!r}")
     if not COLLISION_ZIP.exists():
         findings.append(f"{COLLISION_ZIP}: collision-map.zip missing")
         return findings
@@ -498,13 +525,15 @@ def check_regions():
                 findings.append(
                     f"leagues/regions.tsv: zip region id {rid} "
                     f"({rx}_{ry}) absent — classifier expects "
-                    f"{expected}")
+                    f"{expected}"
+                )
     for rid, region in generated.items():
         expected = classify_chunk(rid >> 8, rid & 0xFF, bboxes)
         if region != expected:
             findings.append(
                 f"leagues/regions.tsv: region id {rid} is {region} "
-                f"but classifier expects {expected}")
+                f"but classifier expects {expected}"
+            )
     return findings
 
 
@@ -552,8 +581,7 @@ def _load_anchor_exceptions(path):
             continue
         parts = s.split("\t")
         if len(parts) != 3 or not all(p.strip() for p in parts):
-            sys.exit(f"{path}:{lineno}: malformed anchor exception "
-                     f"row {s!r}")
+            sys.exit(f"{path}:{lineno}: malformed anchor exception row {s!r}")
         cells.add((parts[0].strip(), parts[1].strip()))
     return cells
 
@@ -580,8 +608,8 @@ def check_region_override():
             cell = fields[ri].strip()
             if cell and cell not in LEAGUE_REGIONS:
                 findings.append(
-                    f"{rel}:{lineno}: Region override {cell!r} is "
-                    f"not a LeagueRegion enum name")
+                    f"{rel}:{lineno}: Region override {cell!r} is not a LeagueRegion enum name"
+                )
     return findings
 
 
@@ -606,8 +634,7 @@ def check_destinations():
         if headers is None:
             continue
         if "Destination" not in headers:
-            findings.append(
-                f"{rel}:{hln}: missing Destination column")
+            findings.append(f"{rel}:{hln}: missing Destination column")
             continue
         di = headers.index("Destination")
         ii = headers.index("Info") if "Info" in headers else -1
@@ -652,13 +679,12 @@ def _take_plugin_option(args):
         arg = args[i]
         if arg == "--plugin":
             if i + 1 >= len(args):
-                sys.exit("--plugin needs an existing plugin directory: "
-                         "no value given")
+                sys.exit("--plugin needs an existing plugin directory: no value given")
             plugin = args[i + 1]
             i += 2
             continue
         if arg.startswith("--plugin="):
-            plugin = arg[len("--plugin="):]
+            plugin = arg[len("--plugin=") :]
             i += 1
             continue
         rest.append(arg)
@@ -679,8 +705,7 @@ def main(argv=None):
     names = args or list(CHECKS)
     unknown = [n for n in names if n not in CHECKS]
     if unknown:
-        sys.exit(f"unknown check {unknown[0]!r} — valid checks: "
-                 + ", ".join(CHECKS))
+        sys.exit(f"unknown check {unknown[0]!r} — valid checks: " + ", ".join(CHECKS))
     total = 0
     hard_fail = False
     for name in names:

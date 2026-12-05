@@ -39,14 +39,14 @@ from PIL import Image, ImageDraw
 
 TILE_BASE = "https://maps.runescape.wiki/osrs/versions/2026-08-12_a/tiles/rendered"
 MAP_ID = -1
-NATIVE_ZOOM = 3            # max native tile zoom: 2**3 = 8 px per world tile
+NATIVE_ZOOM = 3  # max native tile zoom: 2**3 = 8 px per world tile
 TILE_PX = 256
-WORLD_PER_TILE = TILE_PX >> NATIVE_ZOOM   # 32 world tiles per map tile at z=3
+WORLD_PER_TILE = TILE_PX >> NATIVE_ZOOM  # 32 world tiles per map tile at z=3
 
-VIEW_RADIUS = 14           # world tiles of padding around the focus box
-OUT_SCALE = 3              # integer upscale of the native tile pixels
+VIEW_RADIUS = 14  # world tiles of padding around the focus box
+OUT_SCALE = 3  # integer upscale of the native tile pixels
 
-PATH_COLOR = "#3b82f6"     # matches dashboard path styling
+PATH_COLOR = "#3b82f6"  # matches dashboard path styling
 TARGET_COLOR = "#ef4444"
 END_COLOR = "#22c55e"
 WALL_COLOR = "#f59e0b"
@@ -73,9 +73,11 @@ def changed_names(before_runs, after_runs):
     out = []
     for rb in before_runs:
         ra = amap.get(rb["name"])
-        if ra and (rb.get("terminationReason") != ra.get("terminationReason")
-                   or end_pos(rb) != end_pos(ra)
-                   or rb.get("reached") != ra.get("reached")):
+        if ra and (
+            rb.get("terminationReason") != ra.get("terminationReason")
+            or end_pos(rb) != end_pos(ra)
+            or rb.get("reached") != ra.get("reached")
+        ):
             out.append(rb["name"])
     return out
 
@@ -87,8 +89,8 @@ class TileSource:
     def __init__(self, cache_dir: Path, zoom=NATIVE_ZOOM):
         self.cache_dir = cache_dir
         self.zoom = zoom
-        self.wpt = TILE_PX >> zoom            # world tiles per map tile
-        self.ppwt = TILE_PX / self.wpt        # pixels per world tile
+        self.wpt = TILE_PX >> zoom  # world tiles per map tile
+        self.ppwt = TILE_PX / self.wpt  # pixels per world tile
 
     def _tile_path(self, plane, tx, ty):
         return self.cache_dir / f"{self.zoom}_{plane}_{tx}_{ty}.png"
@@ -144,10 +146,14 @@ def draw_run(img, run, x0, y1, ppwt, cm, plane):
         for wy in range(int(y1 - img.height / ppwt), int(y1) + 1):
             for wx in range(int(x0), int(x0 + img.width / ppwt) + 1):
                 edges = []
-                if cm.wall_n(wx, wy, plane): edges.append(((wx, wy + 1), (wx + 1, wy + 1)))
-                if cm.wall_s(wx, wy, plane): edges.append(((wx, wy), (wx + 1, wy)))
-                if cm.wall_e(wx, wy, plane): edges.append(((wx + 1, wy), (wx + 1, wy + 1)))
-                if cm.wall_w(wx, wy, plane): edges.append(((wx, wy), (wx, wy + 1)))
+                if cm.wall_n(wx, wy, plane):
+                    edges.append(((wx, wy + 1), (wx + 1, wy + 1)))
+                if cm.wall_s(wx, wy, plane):
+                    edges.append(((wx, wy), (wx + 1, wy)))
+                if cm.wall_e(wx, wy, plane):
+                    edges.append(((wx + 1, wy), (wx + 1, wy + 1)))
+                if cm.wall_w(wx, wy, plane):
+                    edges.append(((wx, wy), (wx, wy + 1)))
                 for (ax, ay), (bx, by) in edges:
                     p0 = world_to_px(ax, ay, x0, y1, ppwt)
                     p1 = world_to_px(bx, by, x0, y1, ppwt)
@@ -159,8 +165,10 @@ def draw_run(img, run, x0, y1, ppwt, cm, plane):
         if o and dst and o.get("plane") == plane and dst.get("plane") == plane:
             p0, p1 = px(o["x"], o["y"]), px(dst["x"], dst["y"])
             steps = int(math.dist(p0, p1) / 6) or 1
-            pts = [(p0[0] + (p1[0] - p0[0]) * i / steps,
-                    p0[1] + (p1[1] - p0[1]) * i / steps) for i in range(steps + 1)]
+            pts = [
+                (p0[0] + (p1[0] - p0[0]) * i / steps, p0[1] + (p1[1] - p0[1]) * i / steps)
+                for i in range(steps + 1)
+            ]
             for i in range(0, len(pts) - 1, 2):
                 d.line([pts[i], pts[i + 1]], fill=TRANSPORT_COLOR, width=max(2, int(ppwt // 4)))
 
@@ -174,35 +182,62 @@ def draw_run(img, run, x0, y1, ppwt, cm, plane):
     if tz == plane:
         c = px(tx, ty)
         r = ppwt * 0.9
-        d.rectangle([c[0] - r / 2, c[1] - r / 2, c[0] + r / 2, c[1] + r / 2],
-                    outline=TARGET_COLOR, width=max(2, int(ppwt // 3)))
+        d.rectangle(
+            [c[0] - r / 2, c[1] - r / 2, c[0] + r / 2, c[1] + r / 2],
+            outline=TARGET_COLOR,
+            width=max(2, int(ppwt // 3)),
+        )
     e = end_pos(run)
     if e and e[2] == plane:
         c = px(e[0], e[1])
         r = ppwt * 0.45
-        d.ellipse([c[0] - r, c[1] - r, c[0] + r, c[1] + r],
-                  fill=END_COLOR, outline="#052e16", width=2)
+        d.ellipse(
+            [c[0] - r, c[1] - r, c[0] + r, c[1] + r], fill=END_COLOR, outline="#052e16", width=2
+        )
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--report-dir", required=True, type=Path)
     ap.add_argument("--before", required=True)
     ap.add_argument("--after", required=True)
-    ap.add_argument("--panel", action="append", default=[], metavar="BUNDLE[:LABEL]",
-                    help="extra bundles rendered as additional panels, e.g. "
-                         "clue-wrongside-after:'legacy after'; label defaults to the bundle name")
-    ap.add_argument("--collision-zip", type=Path, default=None,
-                    help="new-format collision-map.zip; draws structural boundary edges")
-    ap.add_argument("--scenarios", default=None,
-                    help="comma-separated run names; default is all runs that differ")
-    ap.add_argument("--center", choices=["auto", "target"], default="auto",
-                    help="auto: midpoint of target + all endpoints; target: anchor the "
-                         "viewport on the target tile (use when a run ends far away)")
-    ap.add_argument("--radius", type=int, default=VIEW_RADIUS,
-                    help="world tiles of padding around the focus box")
-    ap.add_argument("--scale", type=int, default=OUT_SCALE,
-                    help="integer upscale of rendered pixels")
+    ap.add_argument(
+        "--panel",
+        action="append",
+        default=[],
+        metavar="BUNDLE[:LABEL]",
+        help="extra bundles rendered as additional panels, e.g. "
+        "clue-wrongside-after:'legacy after'; label defaults to the bundle name",
+    )
+    ap.add_argument(
+        "--collision-zip",
+        type=Path,
+        default=None,
+        help="new-format collision-map.zip; draws structural boundary edges",
+    )
+    ap.add_argument(
+        "--scenarios",
+        default=None,
+        help="comma-separated run names; default is all runs that differ",
+    )
+    ap.add_argument(
+        "--center",
+        choices=["auto", "target"],
+        default="auto",
+        help="auto: midpoint of target + all endpoints; target: anchor the "
+        "viewport on the target tile (use when a run ends far away)",
+    )
+    ap.add_argument(
+        "--radius",
+        type=int,
+        default=VIEW_RADIUS,
+        help="world tiles of padding around the focus box",
+    )
+    ap.add_argument(
+        "--scale", type=int, default=OUT_SCALE, help="integer upscale of rendered pixels"
+    )
     ap.add_argument("--tile-cache", type=Path, default=Path("build/wiki-tiles"))
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
@@ -211,25 +246,28 @@ def main() -> int:
     if args.collision_zip:
         sys.path.insert(0, str(Path(__file__).parent))
         from collision_zip import CollisionMap
+
         cm = CollisionMap(args.collision_zip)
 
     report_dir = args.report_dir.resolve()
 
     def load(bundle):
-        return json.loads(
-            (report_dir / "bundles" / bundle / "report.json").read_text())["runs"]
+        return json.loads((report_dir / "bundles" / bundle / "report.json").read_text())["runs"]
 
     # panels: (label, runmap) in output order — before/after plus any extras
-    panels = [("before", {r["name"]: r for r in load(args.before)}),
-              ("after", {r["name"]: r for r in load(args.after)})]
+    panels = [
+        ("before", {r["name"]: r for r in load(args.before)}),
+        ("after", {r["name"]: r for r in load(args.after)}),
+    ]
     for spec in args.panel:
         bundle, _, label = spec.partition(":")
-        panels.append((label or bundle,
-                       {r["name"]: r for r in load(bundle)}))
+        panels.append((label or bundle, {r["name"]: r for r in load(bundle)}))
 
-    names = ([n.strip() for n in args.scenarios.split(",") if n.strip()]
-             if args.scenarios else changed_names(list(panels[0][1].values()),
-                                                  list(panels[1][1].values())))
+    names = (
+        [n.strip() for n in args.scenarios.split(",") if n.strip()]
+        if args.scenarios
+        else changed_names(list(panels[0][1].values()), list(panels[1][1].values()))
+    )
     missing = [n for n in names if any(n not in runmap for _, runmap in panels)]
     if missing:
         sys.exit(f"scenario names not found in every bundle: {missing[:5]}")
@@ -239,8 +277,7 @@ def main() -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     src = TileSource(args.tile_cache)
     head = "| # | scenario |" + "".join(f" {label} end | {label} term |" for label, _ in panels)
-    manifest = ["# Dashboard render pairs", "", head,
-                "|---|---|" + "---|---|" * len(panels)]
+    manifest = ["# Dashboard render pairs", "", head, "|---|---|" + "---|---|" * len(panels)]
 
     for i, name in enumerate(names):
         runs = [runmap[name] for _, runmap in panels]
@@ -250,16 +287,18 @@ def main() -> int:
 
         xs = [t[0]] + [e[0] for e in ends if e and e[2] == plane]
         ys = [t[1]] + [e[1] for e in ends if e and e[2] == plane]
-        cx, cy = (t[0], t[1]) if args.center == "target" else \
-            ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
+        cx, cy = (
+            (t[0], t[1])
+            if args.center == "target"
+            else ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
+        )
         x0, y0 = int(cx - args.radius), int(cy - args.radius)
         x1, y1 = int(cx + args.radius), int(cy + args.radius)
 
         ppwt = src.ppwt * args.scale
         img = src.region(plane, x0, y0, x1, y1)
         if args.scale != 1:
-            img = img.resize((img.width * args.scale, img.height * args.scale),
-                             Image.NEAREST)
+            img = img.resize((img.width * args.scale, img.height * args.scale), Image.NEAREST)
 
         s = slug(name)
         frames = []
@@ -271,13 +310,21 @@ def main() -> int:
 
         # combined side-by-side for PR embedding
         label_h = max(24, int(ppwt))
-        combo = Image.new("RGB", (frames[0][2].width * len(frames) + 8 * (len(frames) - 1),
-                                  frames[0][2].height + label_h), (24, 24, 28))
+        combo = Image.new(
+            "RGB",
+            (
+                frames[0][2].width * len(frames) + 8 * (len(frames) - 1),
+                frames[0][2].height + label_h,
+            ),
+            (24, 24, 28),
+        )
         d = ImageDraw.Draw(combo)
         for k, (label, run, frame) in enumerate(frames):
-            d.text((8 + k * (frame.width + 8), label_h // 3),
-                   f"{label}: {run.get('terminationReason', '-')}",
-                   fill="#f87171" if k == 0 else "#4ade80")
+            d.text(
+                (8 + k * (frame.width + 8), label_h // 3),
+                f"{label}: {run.get('terminationReason', '-')}",
+                fill="#f87171" if k == 0 else "#4ade80",
+            )
             combo.paste(frame, (k * (frame.width + 8), label_h))
         combo.save(args.out / f"{i:03d}-{s}-pair.png")
 

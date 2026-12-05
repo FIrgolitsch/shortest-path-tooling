@@ -66,43 +66,53 @@ CLASSIFY_CASES = [
     pytest.param(_all("door", "Open Door 9398"), id="plain_door"),
     pytest.param(_all("door", "Open Large door 1234"), id="large_door"),
     pytest.param(
-        _all("door",
+        _all(
+            "door",
             "Open Magic guild door 100",
             "Open Prison door 100",
             "Open Tree Door 100",
             "Open Guild door 100",
             "Open Temple Door 100",
-            "Open Door of Dinh 100"),
-        id="named_doors"),
+            "Open Door of Dinh 100",
+        ),
+        id="named_doors",
+    ),
     pytest.param(_all("door", "Walk-through Doorway 50"), id="doorway"),
-    pytest.param(_all("door", "Open Trapdoor 60", "Climb-down Trapdoor 60"), id="trapdoor_is_a_door"),
     pytest.param(
-        _all("door",
+        _all("door", "Open Trapdoor 60", "Climb-down Trapdoor 60"), id="trapdoor_is_a_door"
+    ),
+    pytest.param(
+        _all(
+            "door",
             "Push Wall 1597",
             "Push Odd looking wall 1736",
             "Open Odd-looking wall",
             "Search Bookcase 156",
-            "Open Strange wall 60"),
-        id="secret_panels"),
-    pytest.param(_all("other", "Climb-up Wall 60", "Crawl-under Wall 60"), id="wall_climb_is_not_a_door"),
+            "Open Strange wall 60",
+        ),
+        id="secret_panels",
+    ),
+    pytest.param(
+        _all("other", "Climb-up Wall 60", "Crawl-under Wall 60"), id="wall_climb_is_not_a_door"
+    ),
     pytest.param(_all("gate", "Open Gate 9470"), id="plain_gate"),
     pytest.param(
-        _all("gate",
+        _all(
+            "gate",
             "Open Ice gate 100",
             "Open Huge Gate 100",
             "Open Colony gate 100",
-            "Open City Gate 100"),
-        id="gate_variants"),
+            "Open City Gate 100",
+        ),
+        id="gate_variants",
+    ),
     pytest.param(_all("gate", "Open Portcullis 100"), id="portcullis"),
     # Toll checkpoint boundary behaves like a gate, not a cave entrance.
     pytest.param(_all("gate", "Go-through Shantay pass 4031"), id="shantay_pass"),
+    pytest.param(_all("ladder", "Climb-up Ladder 300", "Climb-down Ladder 300"), id="plain_ladder"),
     pytest.param(
-        _all("ladder",
-            "Climb-up Ladder 300",
-            "Climb-down Ladder 300"),
-        id="plain_ladder"),
-    pytest.param(
-        _all("ladder",
+        _all(
+            "ladder",
             "Climb-up Ship's ladder 100",
             "Climb-up Bamboo Ladder 100",
             "Climb-up Stone Ladder 100",
@@ -110,10 +120,13 @@ CLASSIFY_CASES = [
             "Climb-up Tower ladder 100",
             "Climb-up Troll ladder 100",
             "Climb-up Up Ladder 100",
-            "Climb-up Down Ladder 100"),
-        id="ladder_variants"),
+            "Climb-up Down Ladder 100",
+        ),
+        id="ladder_variants",
+    ),
     pytest.param(
-        _all("ladder",
+        _all(
+            "ladder",
             "Climb-up Rope 100",
             "Climb Climbing rope 100",
             "Climb-up Vine 100",
@@ -121,22 +134,24 @@ CLASSIFY_CASES = [
             "Climb Trellis 100",
             "Climb-up Bone Chain 100",
             "Climb Rocky handholds 100",
-            "Climb Handholds 100"),
-        id="rope_climbs_count_as_ladders"),
+            "Climb Handholds 100",
+        ),
+        id="rope_climbs_count_as_ladders",
+    ),
     pytest.param(
-        _all("other",
-            "Climb Climbing rocks 100",
-            "Climb-up Rock 100"),
-        id="climbed_rocks_are_not_ladders"),
+        _all("other", "Climb Climbing rocks 100", "Climb-up Rock 100"),
+        id="climbed_rocks_are_not_ladders",
+    ),
     # 'Ship' smells like a vehicle but the object is a ladder.
-    pytest.param(_all("ladder", "Climb-up Ship's ladder 100"), id="ship_ladder_beats_any_ride_hint"),
     pytest.param(
-        _all("stairs",
-            "Climb-up Staircase 34816",
-            "Climb-down Staircase 34816"),
-        id="staircase"),
+        _all("ladder", "Climb-up Ship's ladder 100"), id="ship_ladder_beats_any_ride_hint"
+    ),
     pytest.param(
-        _all("stairs",
+        _all("stairs", "Climb-up Staircase 34816", "Climb-down Staircase 34816"), id="staircase"
+    ),
+    pytest.param(
+        _all(
+            "stairs",
             "Climb Stairs 100",
             "Climb-up Stairs up 100",
             "Climb-down Stairs down 100",
@@ -144,11 +159,14 @@ CLASSIFY_CASES = [
             "Climb-up Stone Staircase 100",
             "Climb Spooky stairs 100",
             "Top-floor Staircase 4568",
-            "Bottom-floor Staircase 4570"),
-        id="stairs_and_steps"),
+            "Bottom-floor Staircase 4570",
+        ),
+        id="stairs_and_steps",
+    ),
     pytest.param(_all("other", "Cross Stepping stone 100"), id="stepping_stone_is_not_stairs"),
     pytest.param(
-        _all("cave-entrance",
+        _all(
+            "cave-entrance",
             "Enter Cave entrance 100",
             "Enter Cave 100",
             "Exit Cave Exit 100",
@@ -175,37 +193,48 @@ CLASSIFY_CASES = [
             "Climb-down Well 100",
             "Climb-down Smokey well 100",
             "Enter Crevasse 100",
-            "Push Memorial 5167"),
-        id="cave_targets"),
+            "Push Memorial 5167",
+        ),
+        id="cave_targets",
+    ),
     pytest.param(
-        _all("cave-entrance",
+        _all(
+            "cave-entrance",
             "Enter Centre of crop circle 24991",
             "Enter Blocked tunnel 100",
-            "Enter Rock 100"),
-        id="enter_option_fallback"),
+            "Enter Rock 100",
+        ),
+        id="enter_option_fallback",
+    ),
     pytest.param(
-        _all("cave-entrance",
-            "Leave exit 20878",
-            "Pass-through Entryway"),
-        id="exit_option_fallback"),
+        _all("cave-entrance", "Leave exit 20878", "Pass-through Entryway"),
+        id="exit_option_fallback",
+    ),
     pytest.param(
-        _all("other",
+        _all(
+            "other",
             "Crawl-under Wall 100",
             "Squeeze-through Loose Railing 100",
-            "Climb-over Mud pile 100"),
-        id="obstacles_not_entrances"),
+            "Climb-over Mud pile 100",
+        ),
+        id="obstacles_not_entrances",
+    ),
     # Walkable boundary barriers are single-obstacle crossings like the
     # Pass/Quick-pass barrier rows, not area entrances; a named entryway
     # still counts as an entrance.
     pytest.param(
-        _all("other",
+        _all(
+            "other",
             "Pass-through Barrier 39653",
             "Pass-through Magic barrier 11005",
-            "Pass-through Holy barrier 3443") +
-        _all("cave-entrance", "Pass-through Entryway"),
-        id="barrier_pass_throughs_are_other"),
+            "Pass-through Holy barrier 3443",
+        )
+        + _all("cave-entrance", "Pass-through Entryway"),
+        id="barrier_pass_throughs_are_other",
+    ),
     pytest.param(
-        _all("ride",
+        _all(
+            "ride",
             "Board Travel cart 2230",
             "Board Log raft 1987",
             "Ride Aged log 25216",
@@ -216,45 +245,59 @@ CLASSIFY_CASES = [
             "Travel Daero 1445",
             "Travel Waydar 1446",
             "Transport Brother Tranquility 550",
-            "Talk-to Dondakan the Dwarf 4891"),
-        id="board_and_travel_options"),
+            "Talk-to Dondakan the Dwarf 4891",
+        ),
+        id="board_and_travel_options",
+    ),
     # Option slot holds the destination name; target is the guide NPC.
     pytest.param(
-        _all("ride",
+        _all(
+            "ride",
             "Mines Kazgar 7301",
             "Watermill Kazgar 7301",
             "Cellar Mistag 7299",
             "Mines Dartog 7301",
-            "Cellar Dartog 997"),
-        id="guided_tunnels"),
+            "Cellar Dartog 997",
+        ),
+        id="guided_tunnels",
+    ),
     pytest.param(
-        _all("ride",
+        _all(
+            "ride",
             "Go-down Lift 4940",
             "Go-up Lift 4942",
             "Use-Lift Lift Platform 15242",
             "Use-Lift Platform 15239",
-            "Turn Iron Winch 23104"),
-        id="mechanical_lifts"),
+            "Turn Iron Winch 23104",
+        ),
+        id="mechanical_lifts",
+    ),
     pytest.param(
-        _all("ride",
+        _all(
+            "ride",
             "Swim River 10283",
             "Swim to Rock 1996",
             "Get in Barrel 2022",
-            "Slide Slope 5015"),
-        id="scripted_water_traversal"),
+            "Slide Slope 5015",
+        ),
+        id="scripted_water_traversal",
+    ),
     pytest.param(
-        _all("other",
+        _all(
+            "other",
             "Teleport Mage of Zamorak 2581",
             "Operate Teleportation Device 4869",
-            "Use Fairy ring 12094"),
-        id="teleports_are_not_rides"),
+            "Use Fairy ring 12094",
+        ),
+        id="teleports_are_not_rides",
+    ),
     pytest.param(
-        _all("other",
-            "Climb-over Mine cart 4918",
-            "Climb-over over Broken cart 100"),
-        id="climb_over_cart_is_not_a_ride"),
+        _all("other", "Climb-over Mine cart 4918", "Climb-over over Broken cart 100"),
+        id="climb_over_cart_is_not_a_ride",
+    ),
     pytest.param(
-        _all("other",
+        _all(
+            "other",
             "Cross Wilderness Ditch 100",
             "Cross Bridge 100",
             "Climb-over Stile 100",
@@ -276,8 +319,10 @@ CLASSIFY_CASES = [
             "Pray-at Altar 412",
             "Investigate Statue 27785",
             "Operate Appendage 27027",
-            "Walk-across Washing line 100"),
-        id="clear_obstacles"),
+            "Walk-across Washing line 100",
+        ),
+        id="clear_obstacles",
+    ),
     pytest.param(_all("other", ""), id="blank_object"),
 ]
 

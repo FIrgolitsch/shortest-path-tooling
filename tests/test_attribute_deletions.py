@@ -18,8 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPT_PATH = ROOT / "scripts" / "attribute_deletions.py"
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
-spec = importlib.util.spec_from_file_location(
-    "attribute_deletions", SCRIPT_PATH)
+spec = importlib.util.spec_from_file_location("attribute_deletions", SCRIPT_PATH)
 ad = importlib.util.module_from_spec(spec)
 sys.modules["attribute_deletions"] = ad
 spec.loader.exec_module(ad)
@@ -70,8 +69,7 @@ def make_fake_git(calls=None, diff_text=None, subject="cafebabe smoke commit"):
     subject line, ``show -U0`` the diff fixture, ``blame --porcelain``
     the per-file porcelain sections, ``tag --contains`` the per-sha tag
     lists.  Anything else fails loudly."""
-    diff = (FIXTURES / "attr_show_u0.diff").read_text() \
-        if diff_text is None else diff_text
+    diff = (FIXTURES / "attr_show_u0.diff").read_text() if diff_text is None else diff_text
     blame = load_sections("attr_blame_porcelain.txt")
     tags = load_sections("attr_tag_contains.txt")
 
@@ -139,9 +137,7 @@ def test_parse_show_u0_keeps_disjoint_runs_separate_within_a_hunk():
         "@@ -5,3 +5,2 @@\n"
         "-a\n+x\n-b\n-c\n+y\n"
     )
-    assert ad.parse_show_u0(diff) == [
-        ("src/main/java/x/F.java", [(5, 5), (6, 7)])
-    ]
+    assert ad.parse_show_u0(diff) == [("src/main/java/x/F.java", [(5, 5), (6, 7)])]
 
 
 def test_parse_show_u0_empty_diff_yields_no_rows():
@@ -169,7 +165,7 @@ def test_attribute_rolls_mixed_era_run_up_to_max_bucket(monkeypatch):
     assert rows == [
         (FILE_A, 10, 12, "v1.22.4"),  # sha2/sha2/sha1 -> max bucket
         (FILE_A, 40, 40, "v1.22.2"),  # sha2 -> earliest containing tag
-        (FILE_B, 7, 7, POST),         # sha3 in no tag -> post lane
+        (FILE_B, 7, 7, POST),  # sha3 in no tag -> post lane
     ]
 
 
@@ -203,15 +199,13 @@ def test_attribute_blames_parent_and_separates_pathspecs(monkeypatch):
 
 def test_main_prints_legend_then_tsv_rows(monkeypatch, capsys):
     monkeypatch.setattr(ad, "git", make_fake_git())
-    monkeypatch.setattr(
-        sys, "argv", ["attribute_deletions.py", "--commit", "c0ffee"])
+    monkeypatch.setattr(sys, "argv", ["attribute_deletions.py", "--commit", "c0ffee"])
     assert ad.main() == 0
     out = capsys.readouterr().out.splitlines()
     assert len(out) == 6
     assert out[0] == "# attribution cafebabe smoke commit"
     assert out[1] == "# file\tparent-lines\tsegment"
-    assert out[2] == \
-        "# blame=last-touch; mixed-era hunks roll up by max-bucket"
+    assert out[2] == "# blame=last-touch; mixed-era hunks roll up by max-bucket"
     assert out[3:] == [
         f"{FILE_A}\t10-12\tv1.22.4",
         f"{FILE_A}\t40\tv1.22.2",
@@ -221,8 +215,7 @@ def test_main_prints_legend_then_tsv_rows(monkeypatch, capsys):
 
 def test_main_zero_deletions_prints_header_only(monkeypatch, capsys):
     monkeypatch.setattr(ad, "git", make_fake_git(diff_text=""))
-    monkeypatch.setattr(
-        sys, "argv", ["attribute_deletions.py", "--commit", "c0ffee"])
+    monkeypatch.setattr(sys, "argv", ["attribute_deletions.py", "--commit", "c0ffee"])
     assert ad.main() == 0
     lines = capsys.readouterr().out.splitlines()
     assert len(lines) == 3

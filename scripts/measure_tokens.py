@@ -40,6 +40,7 @@ Output: TSV of <tokens>\t<path> sorted by size desc, then package
 rollups, then the grand total (`TOTAL\t<n> tokens\t<k> files`), on
 stdout.  With --csv FILE also writes the per-file table.
 """
+
 import argparse
 import csv
 import importlib.util
@@ -63,8 +64,7 @@ def measure(repo, ref, enc):
         content = mf.git(repo, "show", f"{ref}:{path}")
         # disallowed_special=(): source text may legitimately contain a
         # special-token literal such as "<|endoftext|>"; count it as text.
-        counts[path] = len(enc.encode(mf.strip_comments(content),
-                                      disallowed_special=()))
+        counts[path] = len(enc.encode(mf.strip_comments(content), disallowed_special=()))
     return counts
 
 
@@ -91,9 +91,11 @@ def report(counts, top, show_ref=None):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--ref", default="HEAD",
-                    help="git ref to measure; a comma-separated list "
-                         "measures each ref in turn")
+    ap.add_argument(
+        "--ref",
+        default="HEAD",
+        help="git ref to measure; a comma-separated list measures each ref in turn",
+    )
     ap.add_argument("--repo", default="shortest-path")
     ap.add_argument("--csv", default=None)
     ap.add_argument("--top", type=int, default=0, help="only print top N files")
@@ -125,8 +127,7 @@ def main():
             else:
                 w.writerow(["path", "tokens"])
             for ref in refs:
-                ranked = sorted(all_counts[ref].items(),
-                                key=lambda kv: (-kv[1], kv[0]))
+                ranked = sorted(all_counts[ref].items(), key=lambda kv: (-kv[1], kv[0]))
                 for path, n in ranked:
                     if multi:
                         w.writerow([ref, path, n])

@@ -42,7 +42,9 @@ TELEPORT_LABEL = "leg end tile differs before a global teleport"
 INTERIOR_LABEL = "interior tiles/clicks only"
 
 REASON_USABLE = "new leg end cannot use the next transport (usableFromPrevious false or missing)"
-REASON_CASTABLE = "new leg end cannot cast the next global teleport (castableFromPrevious false or missing)"
+REASON_CASTABLE = (
+    "new leg end cannot cast the next global teleport (castableFromPrevious false or missing)"
+)
 REASON_NEXT_ACTION = "next action after a changed leg end differs"
 REASON_FOLLOWS = "new follows is not true on a reached row"
 REASON_END_NOT_CLICK = "a new leg end is neither a click nor a kept step"
@@ -289,30 +291,52 @@ def summarise(old_header, new_header, old, new, results):
         "total": len(results),
         "tiers": {tier: tiers.get(tier, 0) for tier in ("strict", "equivalent", "divergent")},
         "detail": dict(detail),
-        "divergent": [{"scenario": name, "reason": results[name].reason}
-                      for name in sorted(results) if results[name].tier == "divergent"],
+        "divergent": [
+            {"scenario": name, "reason": results[name].reason}
+            for name in sorted(results)
+            if results[name].tier == "divergent"
+        ],
         "end_tile_cases": end_cases,
         "end_tile_counts": end_counts,
-        "clicks": {"old": sum(len(row["clicks"]) for row in old.values()),
-                   "new": sum(len(row["clicks"]) for row in new.values())},
-        "kept": {"old": sum(len(row["kept"]) for row in old.values()),
-                 "new": sum(len(row["kept"]) for row in new.values())},
-        "follows": {"old_reached": old_reached, "old_follows": old_follows,
-                    "new_reached": new_reached, "new_follows": new_follows},
-        "most_clicks": [{"scenario": row["scenario"], "clicks": len(row["clicks"])}
-                        for row in by_clicks[:5] if row["clicks"]],
-        "kept_cases": [{"scenario": name, "kept": len(new[name]["kept"])}
-                       for name in sorted(new) if new[name]["kept"]][:20],
-        "bank_cases": [{"scenario": name} for name in sorted(new) if has_bank_change(new[name])][:20],
+        "clicks": {
+            "old": sum(len(row["clicks"]) for row in old.values()),
+            "new": sum(len(row["clicks"]) for row in new.values()),
+        },
+        "kept": {
+            "old": sum(len(row["kept"]) for row in old.values()),
+            "new": sum(len(row["kept"]) for row in new.values()),
+        },
+        "follows": {
+            "old_reached": old_reached,
+            "old_follows": old_follows,
+            "new_reached": new_reached,
+            "new_follows": new_follows,
+        },
+        "most_clicks": [
+            {"scenario": row["scenario"], "clicks": len(row["clicks"])}
+            for row in by_clicks[:5]
+            if row["clicks"]
+        ],
+        "kept_cases": [
+            {"scenario": name, "kept": len(new[name]["kept"])}
+            for name in sorted(new)
+            if new[name]["kept"]
+        ][:20],
+        "bank_cases": [{"scenario": name} for name in sorted(new) if has_bank_change(new[name])][
+            :20
+        ],
         "zigzags": {"old": zigzag_counts(old), "new": zigzag_counts(new)},
     }
 
 
 def describe(header):
     return "plugin %s%s, tooling %s%s, tier %s" % (
-        header.get("pluginCommit", "?"), " (dirty)" if header.get("pluginDirty") else "",
-        header.get("toolingCommit", "?"), " (dirty)" if header.get("toolingDirty") else "",
-        header.get("tier", "?"))
+        header.get("pluginCommit", "?"),
+        " (dirty)" if header.get("pluginDirty") else "",
+        header.get("toolingCommit", "?"),
+        " (dirty)" if header.get("toolingDirty") else "",
+        header.get("tier", "?"),
+    )
 
 
 def describe_result(result):
@@ -333,12 +357,16 @@ def run(args):
     old_header, old = load(args.old)
     new_header, new = load(args.new)
     if old_header.get("tier") != new_header.get("tier"):
-        raise Unusable("the dumps are of different tiers: %s vs %s"
-                       % (old_header.get("tier"), new_header.get("tier")))
+        raise Unusable(
+            "the dumps are of different tiers: %s vs %s"
+            % (old_header.get("tier"), new_header.get("tier"))
+        )
     if old.keys() != new.keys():
         missing = sorted(old.keys() - new.keys())[:3]
         extra = sorted(new.keys() - old.keys())[:3]
-        raise Unusable("the scenario sets differ (only in old: %s; only in new: %s)" % (missing, extra))
+        raise Unusable(
+            "the scenario sets differ (only in old: %s; only in new: %s)" % (missing, extra)
+        )
 
     results = {name: classify(old[name], new[name]) for name in sorted(old)}
     summary = summarise(old_header, new_header, old, new, results)
@@ -346,17 +374,26 @@ def run(args):
     print("old: %s" % describe(old_header))
     print("new: %s" % describe(new_header))
     tiers = summary["tiers"]
-    print("%d scenarios: %d strict, %d equivalent, %d divergent"
-          % (summary["total"], tiers["strict"], tiers["equivalent"], tiers["divergent"]))
+    print(
+        "%d scenarios: %d strict, %d equivalent, %d divergent"
+        % (summary["total"], tiers["strict"], tiers["equivalent"], tiers["divergent"])
+    )
     for label, count in sorted(summary["detail"].items()):
         print("  equivalent  %-52s %d" % (label, count))
     reasons = collections.Counter(entry["reason"] for entry in summary["divergent"])
     for reason, count in sorted(reasons.items()):
         print("  divergent   %-52s %d" % (reason, count))
     zig = summary["zigzags"]
-    print("zigzags (two diagonals turning 90 degrees): old %d in %d scenarios, new %d in %d scenarios%s"
-          % (zig["old"]["zigzags"], zig["old"]["scenarios"], zig["new"]["zigzags"], zig["new"]["scenarios"],
-             "  MORE THAN OLD" if zig["new"]["zigzags"] > zig["old"]["zigzags"] else ""))
+    print(
+        "zigzags (two diagonals turning 90 degrees): old %d in %d scenarios, new %d in %d scenarios%s"
+        % (
+            zig["old"]["zigzags"],
+            zig["old"]["scenarios"],
+            zig["new"]["zigzags"],
+            zig["new"]["scenarios"],
+            "  MORE THAN OLD" if zig["new"]["zigzags"] > zig["old"]["zigzags"] else "",
+        )
+    )
     if args.list:
         for name, result in results.items():
             if result.tier != "strict":
@@ -373,7 +410,9 @@ def main(argv=None):
     parser.add_argument("old", help="pathDump file of the old plugin checkout")
     parser.add_argument("new", help="pathDump file of the new plugin checkout")
     parser.add_argument("--summary", metavar="PATH", help="write a JSON summary to PATH")
-    parser.add_argument("--list", action="store_true", help="print every non-strict scenario with its reason")
+    parser.add_argument(
+        "--list", action="store_true", help="print every non-strict scenario with its reason"
+    )
     args = parser.parse_args(argv)
     try:
         return run(args)

@@ -56,24 +56,34 @@ def test_fixture_pair_within_thresholds_passes(capsys):
 
 
 def test_allocation_breach_names_metric(tmp_path, capsys):
-    post = _mutated(POST, tmp_path, "post.json", lambda o: o[
-        "execution_metadata"]["memory"].update(
-            static_build_allocated_bytes=211000000))
+    post = _mutated(
+        POST,
+        tmp_path,
+        "post.json",
+        lambda o: o["execution_metadata"]["memory"].update(static_build_allocated_bytes=211000000),
+    )
     assert bc.main([str(PRE), str(post)]) != 0
     assert "static_build_allocated_bytes" in capsys.readouterr().out
 
 
 def test_heap_breach_names_metric(tmp_path, capsys):
-    post = _mutated(POST, tmp_path, "post.json", lambda o: o[
-        "execution_metadata"]["memory"].update(
-            heap_after_prepare_bytes=39000000))
+    post = _mutated(
+        POST,
+        tmp_path,
+        "post.json",
+        lambda o: o["execution_metadata"]["memory"].update(heap_after_prepare_bytes=39000000),
+    )
     assert bc.main([str(PRE), str(post)]) != 0
     assert "heap_after_prepare_bytes" in capsys.readouterr().out
 
 
 def test_build_min_breach_names_metric(tmp_path, capsys):
-    post = _mutated(POST, tmp_path, "post.json", lambda o: o[
-        "execution_metadata"].update(routing_static_build_ms=1400))
+    post = _mutated(
+        POST,
+        tmp_path,
+        "post.json",
+        lambda o: o["execution_metadata"].update(routing_static_build_ms=1400),
+    )
     assert bc.main([str(PRE), str(post)]) != 0
     assert "routing_static_build_ms" in capsys.readouterr().out
 
@@ -90,9 +100,12 @@ def test_build_median_breach_with_min_inside(tmp_path, capsys):
         _write(pre_dir, f"run{i}.json", _load(PRE))
     build_values = [1310, 1440, 1450, 1460, 1470]
     for i, build_ms in enumerate(build_values):
-        _mutated(POST, post_dir, f"run{i}.json", lambda o,
-                 v=build_ms: o["execution_metadata"].update(
-                     routing_static_build_ms=v))
+        _mutated(
+            POST,
+            post_dir,
+            f"run{i}.json",
+            lambda o, v=build_ms: o["execution_metadata"].update(routing_static_build_ms=v),
+        )
     assert bc.main([str(pre_dir), str(post_dir)]) != 0
     out = capsys.readouterr().out
     assert "routing_static_build_ms" in out
@@ -107,6 +120,7 @@ def test_scenario_total_ns_tripwire_names_scenario(tmp_path, capsys):
         for obs in obj["observations"]:
             if obs["scenario"] == "gps-natural-0001/maxed":
                 obs["total_ns"] = int(obs["total_ns"] * 1.30)
+
     post = _mutated(POST, tmp_path, "post.json", bump)
     assert bc.main([str(PRE), str(post)]) != 0
     out = capsys.readouterr().out
@@ -118,6 +132,7 @@ def test_scenario_graph_prepare_tripwire(tmp_path, capsys):
     def bump(obj):
         for obs in obj["observations"]:
             obs["graph_prepare_ns"] = int(obs["graph_prepare_ns"] * 1.30)
+
     post = _mutated(POST, tmp_path, "post.json", bump)
     assert bc.main([str(PRE), str(post)]) != 0
     assert "graph_prepare_ns" in capsys.readouterr().out
@@ -127,8 +142,12 @@ def test_scenario_graph_prepare_tripwire(tmp_path, capsys):
 
 
 def test_empty_intersection_fails(tmp_path, capsys):
-    post = _mutated(POST, tmp_path, "post.json", lambda o: [
-        obs.update(suite="other-suite") for obs in o["observations"]])
+    post = _mutated(
+        POST,
+        tmp_path,
+        "post.json",
+        lambda o: [obs.update(suite="other-suite") for obs in o["observations"]],
+    )
     assert bc.main([str(PRE), str(post)]) != 0
     assert "no common scenarios" in capsys.readouterr().out
 
@@ -136,9 +155,12 @@ def test_empty_intersection_fails(tmp_path, capsys):
 def test_one_sided_envelope_metric_fails(tmp_path, capsys):
     # A metric present on one side only must not silently pass — a
     # crashed or truncated manifest reads as a breach, never green.
-    post = _mutated(POST, tmp_path, "post.json", lambda o: o[
-        "execution_metadata"]["memory"].pop(
-            "static_build_allocated_bytes"))
+    post = _mutated(
+        POST,
+        tmp_path,
+        "post.json",
+        lambda o: o["execution_metadata"]["memory"].pop("static_build_allocated_bytes"),
+    )
     assert bc.main([str(PRE), str(post)]) != 0
     assert "static_build_allocated_bytes" in capsys.readouterr().out
 
@@ -149,6 +171,7 @@ def test_scenario_metric_dropped_everywhere_is_a_breach(tmp_path, capsys):
     def strip(obj):
         for obs in obj["observations"]:
             obs.pop("graph_prepare_ns", None)
+
     post = _mutated(POST, tmp_path, "post.json", strip)
     assert bc.main([str(PRE), str(post)]) != 0
     out = capsys.readouterr().out
@@ -156,8 +179,7 @@ def test_scenario_metric_dropped_everywhere_is_a_breach(tmp_path, capsys):
     assert "graph_prepare_ns" in out
 
 
-def test_single_scenario_losing_metrics_is_reported_not_failed(
-        tmp_path, capsys):
+def test_single_scenario_losing_metrics_is_reported_not_failed(tmp_path, capsys):
     # Other scenarios still carry both metrics, so one scenario losing all
     # its comparable metrics is reported (not silently skipped) but does
     # not fail the run.
@@ -166,6 +188,7 @@ def test_single_scenario_losing_metrics_is_reported_not_failed(
             if obs["scenario"] == "gps-natural-0012/early":
                 obs["total_ns"] = None
                 obs["graph_prepare_ns"] = None
+
     post = _mutated(POST, tmp_path, "post.json", strip)
     assert bc.main([str(PRE), str(post)]) == 0
     out = capsys.readouterr().out
@@ -175,8 +198,9 @@ def test_single_scenario_losing_metrics_is_reported_not_failed(
 def test_scenario_missing_from_post_is_a_breach(tmp_path, capsys):
     def drop(obj):
         obj["observations"] = [
-            o for o in obj["observations"]
-            if o["scenario"] != "gps-natural-0012/early"]
+            o for o in obj["observations"] if o["scenario"] != "gps-natural-0012/early"
+        ]
+
     post = _mutated(POST, tmp_path, "post.json", drop)
     assert bc.main([str(PRE), str(post)]) != 0
     out = capsys.readouterr().out
@@ -187,8 +211,9 @@ def test_scenario_missing_from_post_is_a_breach(tmp_path, capsys):
 def test_scenario_only_in_post_is_a_warning(tmp_path, capsys):
     def drop(obj):
         obj["observations"] = [
-            o for o in obj["observations"]
-            if o["scenario"] != "gps-natural-0012/early"]
+            o for o in obj["observations"] if o["scenario"] != "gps-natural-0012/early"
+        ]
+
     pre = _mutated(PRE, tmp_path, "pre.json", drop)
     assert bc.main([str(pre), str(POST)]) == 0
     out = capsys.readouterr().out
@@ -218,12 +243,18 @@ def test_delta_pct_zero_baseline_is_unbounded_not_nan():
 def test_zero_baseline_envelope_metric_still_breaches(tmp_path, capsys):
     # A baseline reporting 0 allocated bytes (counter unavailable) must not
     # let a huge post value read green via a NaN comparison.
-    pre = _mutated(PRE, tmp_path, "pre.json", lambda o: o[
-        "execution_metadata"]["memory"].update(
-            static_build_allocated_bytes=0))
-    post = _mutated(POST, tmp_path, "post.json", lambda o: o[
-        "execution_metadata"]["memory"].update(
-            static_build_allocated_bytes=10**9))
+    pre = _mutated(
+        PRE,
+        tmp_path,
+        "pre.json",
+        lambda o: o["execution_metadata"]["memory"].update(static_build_allocated_bytes=0),
+    )
+    post = _mutated(
+        POST,
+        tmp_path,
+        "post.json",
+        lambda o: o["execution_metadata"]["memory"].update(static_build_allocated_bytes=10**9),
+    )
     assert bc.main([str(pre), str(post)]) != 0
     assert "static_build_allocated_bytes" in capsys.readouterr().out
 
@@ -232,6 +263,7 @@ def test_zero_baseline_scenario_metric_still_breaches(tmp_path, capsys):
     def zero(obj):
         for obs in obj["observations"]:
             obs["graph_prepare_ns"] = 0
+
     pre = _mutated(PRE, tmp_path, "pre.json", zero)
     assert bc.main([str(pre), str(POST)]) != 0
     assert "graph_prepare_ns" in capsys.readouterr().out
@@ -241,6 +273,7 @@ def test_zero_baseline_with_zero_post_passes(tmp_path):
     def zero(obj):
         for obs in obj["observations"]:
             obs["graph_prepare_ns"] = 0
+
     pre = _mutated(PRE, tmp_path, "pre.json", zero)
     post = _mutated(POST, tmp_path, "post.json", zero)
     assert bc.main([str(pre), str(post)]) == 0
@@ -250,8 +283,7 @@ def test_zero_baseline_with_zero_post_passes(tmp_path):
 
 
 @pytest.mark.parametrize("payload", ["[]", "null", "42", '"text"'])
-def test_non_object_top_level_json_is_a_clean_error(
-        tmp_path, capsys, payload):
+def test_non_object_top_level_json_is_a_clean_error(tmp_path, capsys, payload):
     bad = tmp_path / "bad.json"
     bad.write_text(payload)
     assert bc.main([str(PRE), str(bad)]) == 1
@@ -270,6 +302,7 @@ def test_non_utf8_json_is_a_clean_error(tmp_path, capsys):
 def test_mixed_none_and_string_scenario_keys_do_not_crash(tmp_path):
     def mixed(obj):
         obj["observations"][0]["suite"] = None
+
     pre = _mutated(PRE, tmp_path, "pre.json", mixed)
     post = _mutated(POST, tmp_path, "post.json", mixed)
     # Must not raise TypeError sorting (None, str) against (str, str).
