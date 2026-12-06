@@ -182,9 +182,20 @@ final class UnitTestScenarios {
                 s.setUsePohFairyRing(true);
             });
 
-        suite.scenario("POH fairy ring ignores a blocked staff", "fairy-ring")
+        suite.scenario("POH fairy ring -> AKQ with staff", "fairy-ring")
             .from(1858, 7051, 0).to(2324, 3619, 0)
             .profile(UNIT_TEST)
+            .account(a -> a.inventory(ItemID.DRAMEN_STAFF, 1))
+            .settings(s -> {
+                s.setUseFairyRings(true);
+                s.setUsePoh(true);
+                s.setUsePohFairyRing(true);
+            });
+
+        suite.scenario("POH fairy ring honours a blocked staff", "fairy-ring")
+            .from(1858, 7051, 0).to(2324, 3619, 0)
+            .profile(UNIT_TEST)
+            .account(a -> a.inventory(ItemID.DRAMEN_STAFF, 1))
             .settings(s -> {
                 s.setUseFairyRings(true);
                 s.setUsePoh(true);

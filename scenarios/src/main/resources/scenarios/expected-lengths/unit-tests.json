@@ -15,8 +15,9 @@
   "Castle Wars -> AKQ without staff walks the long way": 721,
   "Castle Wars -> AKQ with every staff variant blocked walks": 721,
   "Castle Wars -> AKQ with one staff variant blocked still rings": 75,
-  "POH fairy ring -> AKQ without staff": 7,
-  "POH fairy ring ignores a blocked staff": 7,
+  "POH fairy ring -> AKQ without staff": 797,
+  "POH fairy ring -> AKQ with staff": 7,
+  "POH fairy ring honours a blocked staff": 797,
   "Varrock centre -> Cowbell amulet destination with amulet in bank": 14,
   "Lovakengj reverse minecart without coins": 395,
   "Varrock teleport too low magic level": 4,
@@ -32,5 +33,5 @@
   "Keldagrim east -> west via other plane": 64,
   "Keldagrim west -> east via other plane": 64,
   "Grand Tree quest gates gnome glider (finished)": 2,
-  "Grand Tree quest gates gnome glider (not started)": 214
+  "Grand Tree quest gates gnome glider (not started)": 213
 }
