@@ -144,7 +144,7 @@ The argument forms and JSON fields are an agent-facing interface; keep them stab
 ```bash
 ./gradlew dashboard -PdashboardSuite=routing-issues
 ./gradlew dashboard -PdashboardSuite=routing-issues -PdashboardFilter=issue-140   # name or category
-./gradlew dashboard -PdashboardSuite=canonical -PdashboardTier=smoke -PdashboardBackend=astar
+./gradlew dashboard -PdashboardSuite=canonical -PdashboardTier=smoke -PdashboardBackend=legacy
 ./gradlew dashboard -PdashboardDataset=my-routes.json                             # an ad-hoc route file (ALL)
 ./gradlew captureExpectedLengths -PdashboardSuite=routes [-PdashboardFilter=...]
 ```

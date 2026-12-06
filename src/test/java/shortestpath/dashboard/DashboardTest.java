@@ -67,8 +67,8 @@ import shortestpath.scenarios.Suites;
  *   <tr><td>{@code dashboard.title}</td><td>{@code Dashboard}</td></tr>
  *   <tr><td>{@code dashboard.tier}</td><td>unset; run only scenarios tagged with this tier
  *       (the canonical suite's {@code smoke}, {@code standard}, {@code full})</td></tr>
- *   <tr><td>{@code dashboard.backend}</td><td>{@code legacy}; {@code astar} runs the A*
- *       pathfinder (unprofiled)</td></tr>
+ *   <tr><td>{@code dashboard.backend}</td><td>{@code astar} (unprofiled); {@code legacy} runs the
+ *       profiled legacy pathfinder</td></tr>
  *   <tr><td>{@code dashboard.filter}</td><td>unset; run only the scenarios whose name or
  *       category contains it (ignoring case)</td></tr>
  *   <tr><td>{@code dashboard.subtitle}</td><td>suite or file name</td></tr>
@@ -105,7 +105,9 @@ public class DashboardTest {
 
     private final ProfilerReportWriter profilerReportWriter = new ProfilerReportWriter();
     private final ScenarioRunner runner = new ScenarioRunner(
-        ScenarioRunner.Backend.parse(System.getProperty("dashboard.backend", "legacy")));
+        ScenarioRunner.Backend.parse(backendProperty()));
+    /** Created on first use: the legacy runner for suites the A* backend cannot run. */
+    private ScenarioRunner legacyRunner;
     private final PathfinderDashboardReportWriter reportWriter = new PathfinderDashboardReportWriter();
     private final DashboardBundlePublisher bundlePublisher = new DashboardBundlePublisher();
 
@@ -215,7 +217,8 @@ public class DashboardTest {
         // An explicit dashboard.profile always wins; unset means auto — profile
         // only datasets small enough that the instrumentation stays cheap.
         // The profiler instruments the legacy search only.
-        boolean profile = runner.getBackend() == ScenarioRunner.Backend.LEGACY && (profileProp != null
+        ScenarioRunner suiteRunner = runnerFor(suite);
+        boolean profile = suiteRunner.getBackend() == ScenarioRunner.Backend.LEGACY && (profileProp != null
             ? Boolean.parseBoolean(profileProp)
             : n <= PROFILE_AUTO_MAX_SCENARIOS);
         // The per-tile heatmap rides on the profiler's visit counting; it only
@@ -228,7 +231,7 @@ public class DashboardTest {
         // Deliberately not an [i/N] heartbeat line — maintenance.py's progress
         // hook consumes anything matching that shape.
         System.out.printf("Running %d scenario(s) on %d worker(s) [%s, %s]%n", n, workers,
-            runner.getBackend().id(), profile ? (heatmap ? "profiled, heatmap" : "profiled") : "unprofiled");
+            suiteRunner.getBackend().id(), profile ? (heatmap ? "profiled, heatmap" : "profiled") : "unprofiled");
 
         // Indexed by scenario position so report.json's run list stays in
         // dataset order regardless of completion order. A null slot means the
@@ -255,7 +258,7 @@ public class DashboardTest {
                 try {
                     runScenarioWorker(
                         scenarios, results, capturedLengths, nextIndex, completed,
-                        dataset, bundleName, profile, heatmap);
+                        dataset, bundleName, profile, heatmap, suiteRunner);
                 } catch (Throwable t) {
                     System.err.println("Dashboard worker terminated abnormally: " + t);
                     t.printStackTrace();
@@ -356,7 +359,8 @@ public class DashboardTest {
             String dataset,
             String bundleName,
             boolean profile,
-            boolean heatmap) {
+            boolean heatmap,
+            ScenarioRunner scenarioRunner) {
         int n = scenarios.size();
         for (int i = nextIndex.getAndIncrement(); i < n; i = nextIndex.getAndIncrement()) {
             Scenario scenario = scenarios.get(i);
@@ -366,7 +370,7 @@ public class DashboardTest {
                     ? scenario.getCategory()
                     : "dashboard";
 
-                Observation observation = runner.run(scenario, applied, !profile ? ScenarioRunner.Profiling.OFF
+                Observation observation = scenarioRunner.run(scenario, applied, !profile ? ScenarioRunner.Profiling.OFF
                     : heatmap ? ScenarioRunner.Profiling.HEATMAP : ScenarioRunner.Profiling.ON);
                 PathfinderResult result = observation.getResult();
                 PathfinderProfile profileData = observation.getProfile();
@@ -403,7 +407,7 @@ public class DashboardTest {
 
                 List<String> details = new ArrayList<>(List.of(
                     "Dataset: " + datasetLabel(dataset),
-                    "Backend: " + runner.getBackend().id(),
+                    "Backend: " + scenarioRunner.getBackend().id(),
                     "Scenario: " + scenario.getName()));
                 if (scenario.getDescription() != null) {
                     details.add("Route: " + scenario.getDescription());
@@ -510,7 +514,7 @@ public class DashboardTest {
             title.append(Character.toUpperCase(token.charAt(0))).append(token.substring(1));
         }
         if (!backendSlug().isEmpty()) {
-            String backend = System.getProperty("dashboard.backend", "legacy").toLowerCase(Locale.ROOT);
+            String backend = backendProperty().toLowerCase(Locale.ROOT);
             title.append(' ').append(Character.toUpperCase(backend.charAt(0))).append(backend.substring(1));
         }
         if (explicitlyProfiled()) {
@@ -536,10 +540,30 @@ public class DashboardTest {
         return tier.isEmpty() ? stem : stem + "_" + tier;
     }
 
-    /** dashboards.gradle's {@code backendSlug}: empty for the legacy backend, else {@code -<backend>}. */
+    /**
+     * The runner for {@code suite}. The sailing routes need the legacy engine, because the A*
+     * backend has no boats, so that suite stays on it unless {@code dashboard.backend} asks
+     * for a backend explicitly.
+     */
+    private synchronized ScenarioRunner runnerFor(String suite) {
+        if (!"sailing-routes".equals(suite) || System.getProperty("dashboard.backend") != null) {
+            return runner;
+        }
+        if (legacyRunner == null) {
+            legacyRunner = new ScenarioRunner(ScenarioRunner.Backend.LEGACY);
+        }
+        return legacyRunner;
+    }
+
+    /** The {@code dashboard.backend} property; A* unless set. */
+    private static String backendProperty() {
+        return System.getProperty("dashboard.backend", "astar");
+    }
+
+    /** dashboards.gradle's {@code backendSlug}: empty for the A* backend, else {@code -<backend>}. */
     private static String backendSlug() {
-        String backend = System.getProperty("dashboard.backend", "legacy");
-        return "legacy".equalsIgnoreCase(backend) ? "" : "-" + backend.toLowerCase(Locale.ROOT);
+        String backend = backendProperty();
+        return "astar".equalsIgnoreCase(backend) ? "" : "-" + backend.toLowerCase(Locale.ROOT);
     }
 
     /**
