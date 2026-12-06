@@ -16,6 +16,7 @@ All sites are on floor 0. Bump a pin to refresh a list:
 
     python3 scripts/site_lists.py
 """
+
 import json
 import re
 import sys
@@ -41,39 +42,61 @@ SOURCES = {
 }
 
 # ARCEUUS("Arceuus", 1683, 3746, "Book of the Dead 5"), or with a radius before the teleport text.
-FORESTRY = re.compile(r'^\s*([A-Z][A-Z0-9_]*)\("([^"]+)",\s*(\d+),\s*(\d+),', re.M)
+FORESTRY = re.compile(r'^\s*([A-Z][A-Z0-9_]*)\("([^"]+)",\s*(\d+),\s*(\d+),', re.MULTILINE)
 # RIMMINGTON_MINE("Rimmington mine", Region.ASGARNIA, new Point(2974, 3241), null,
-STAR = re.compile(r'^\s*([A-Z][A-Z0-9_]*)\("([^"]+)",\s*Region\.(\w+),\s*new Point\((\d+),\s*(\d+)\)', re.M)
+STAR = re.compile(
+    r'^\s*([A-Z][A-Z0-9_]*)\("([^"]+)",\s*Region\.(\w+),\s*new Point\((\d+),\s*(\d+)\)',
+    re.MULTILINE,
+)
 
 
-def slug(text):
+def slug(text: str) -> str:
+    """Lowercase text and join its alphanumeric runs with hyphens."""
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
 
 
-def forestry_sites(java, source):
-    return [{"id": f"forestry-{slug(constant)}", "name": name, "category": "forestry",
-             "target": [int(x), int(y), 0], "targetSource": f"{source} {constant}"}
-            for constant, name, x, y in FORESTRY.findall(java)]
+def forestry_sites(java: str, source: str) -> list[dict[str, object]]:
+    """Parse the Forestry call locations out of CallLocation.java."""
+    return [
+        {
+            "id": f"forestry-{slug(constant)}",
+            "name": name,
+            "category": "forestry",
+            "target": [int(x), int(y), 0],
+            "targetSource": f"{source} {constant}",
+        }
+        for constant, name, x, y in FORESTRY.findall(java)
+    ]
 
 
-def star_sites(java, source):
-    return [{"id": f"star-{slug(constant)}", "name": name, "category": f"star {region.lower()}",
-             "target": [int(x), int(y), 0], "targetSource": f"{source} {constant}"}
-            for constant, name, region, x, y in STAR.findall(java)]
+def star_sites(java: str, source: str) -> list[dict[str, object]]:
+    """Parse the shooting star sites out of StarLocationDetails.java."""
+    return [
+        {
+            "id": f"star-{slug(constant)}",
+            "name": name,
+            "category": f"star {region.lower()}",
+            "target": [int(x), int(y), 0],
+            "targetSource": f"{source} {constant}",
+        }
+        for constant, name, region, x, y in STAR.findall(java)
+    ]
 
 
-def render(sites):
+def render(sites: list[dict[str, object]]) -> str:
     """One site per line, so a refresh diffs by site."""
     return "[\n" + ",\n".join("  " + json.dumps(site) for site in sites) + "\n]\n"
 
 
-def fetch(source):
+def fetch(source: dict[str, str]) -> str:
+    """Download a pinned source file from GitHub and return its text."""
     url = f"https://raw.githubusercontent.com/{source['repo']}/{source['commit']}/{source['path']}"
     with urllib.request.urlopen(url, timeout=30) as response:
-        return response.read().decode("utf-8")
+        return str(response.read(), "utf-8")
 
 
-def main():
+def main() -> None:
+    """Regenerate both site lists."""
     OUT.mkdir(parents=True, exist_ok=True)
     for kind, parse in (("forestry", forestry_sites), ("star", star_sites)):
         source = SOURCES[kind]

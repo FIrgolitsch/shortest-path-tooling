@@ -4,128 +4,120 @@ Uses fixture rows shaped like real transports.tsv lines to pin down the
 classifier's precedence rules and row coverage behaviour.
 """
 
-import importlib.util
-import sys
-from pathlib import Path
+from typing import TYPE_CHECKING
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-SCRIPT = REPO_ROOT / "scripts" / "classify_transport_durations.py"
+import pytest
 
-spec = importlib.util.spec_from_file_location("classify_transport_durations", SCRIPT)
-mod = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = mod
-spec.loader.exec_module(mod)
+from classify_transport_durations import classify, iter_data_rows, parse_object
 
-parse_object = mod.parse_object
-classify = mod.classify
-iter_data_rows = mod.iter_data_rows
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
-def classify_obj(obj_field: str):
+def classify_obj(obj_field: str) -> tuple[str, str]:
     """Classify a raw 'menuOption menuTarget objectID' cell."""
     option, target, object_id = parse_object(obj_field)
     return classify(option, target, object_id)
 
 
 class TestParseObject:
-    def test_standard_three_part(self):
+    def test_standard_three_part(self) -> None:
         assert parse_object("Open Door 9398") == ("open", "door", "9398")
 
-    def test_multiword_target(self):
+    def test_multiword_target(self) -> None:
         assert parse_object("Enter Cave entrance 1234") == (
             "enter",
             "cave entrance",
             "1234",
         )
 
-    def test_missing_object_id(self):
+    def test_missing_object_id(self) -> None:
         assert parse_object("Open Odd-looking wall") == (
             "open",
             "odd-looking wall",
             "",
         )
 
-    def test_blank(self):
+    def test_blank(self) -> None:
         assert parse_object("") == ("", "", "")
         assert parse_object("   ") == ("", "", "")
 
-    def test_case_normalised(self):
+    def test_case_normalised(self) -> None:
         assert parse_object("Climb-UP Ladder 5") == ("climb-up", "ladder", "5")
 
 
-class TestDoor:
-    def test_plain_door(self):
-        assert classify_obj("Open Door 9398")[0] == "door"
-
-    def test_large_door(self):
-        assert classify_obj("Open Large door 1234")[0] == "door"
-
-    def test_named_doors(self):
-        for target in (
-            "Magic guild door",
-            "Prison door",
-            "Tree Door",
-            "Guild door",
-            "Temple Door",
-            "Door of Dinh",
-        ):
-            assert classify_obj(f"Open {target} 100")[0] == "door", target
-
-    def test_doorway(self):
-        assert classify_obj("Walk-through Doorway 50")[0] == "door"
-
-    def test_trapdoor_is_a_door(self):
-        assert classify_obj("Open Trapdoor 60")[0] == "door"
-        assert classify_obj("Climb-down Trapdoor 60")[0] == "door"
-
-    def test_secret_panels(self):
-        assert classify_obj("Push Wall 1597")[0] == "door"
-        assert classify_obj("Push Odd looking wall 1736")[0] == "door"
-        assert classify_obj("Open Odd-looking wall")[0] == "door"
-        assert classify_obj("Search Bookcase 156")[0] == "door"
-        assert classify_obj("Open Strange wall 60")[0] == "door"
-
-    def test_wall_climb_is_not_a_door(self):
-        assert classify_obj("Climb-up Wall 60")[0] == "other"
-        assert classify_obj("Crawl-under Wall 60")[0] == "other"
+# Every former case is a named row: the id is the old test name, and each row
+# lists the raw `menuOption menuTarget objectID` cells it classifies together
+# with the class each must get.
+def _all(cls: str, *objs: str) -> list[tuple[str, str]]:
+    return [(obj, cls) for obj in objs]
 
 
-class TestGate:
-    def test_plain_gate(self):
-        assert classify_obj("Open Gate 9470")[0] == "gate"
-
-    def test_gate_variants(self):
-        for target in ("Ice gate", "Huge Gate", "Colony gate", "City Gate"):
-            assert classify_obj(f"Open {target} 100")[0] == "gate", target
-
-    def test_portcullis(self):
-        assert classify_obj("Open Portcullis 100")[0] == "gate"
-
-    def test_shantay_pass(self):
-        # Toll checkpoint boundary behaves like a gate, not a cave entrance.
-        assert classify_obj("Go-through Shantay pass 4031")[0] == "gate"
-
-
-class TestLadder:
-    def test_plain_ladder(self):
-        assert classify_obj("Climb-up Ladder 300")[0] == "ladder"
-        assert classify_obj("Climb-down Ladder 300")[0] == "ladder"
-
-    def test_ladder_variants(self):
-        for target in (
-            "Ship's ladder",
-            "Bamboo Ladder",
-            "Stone Ladder",
-            "Vine ladder",
-            "Tower ladder",
-            "Troll ladder",
-            "Up Ladder",
-            "Down Ladder",
-        ):
-            assert classify_obj(f"Climb-up {target} 100")[0] == "ladder", target
-
-    def test_rope_climbs_count_as_ladders(self):
-        for obj in (
+CLASSIFY_CASES = [
+    pytest.param(_all("door", "Open Door 9398"), id="plain_door"),
+    pytest.param(_all("door", "Open Large door 1234"), id="large_door"),
+    pytest.param(
+        _all(
+            "door",
+            "Open Magic guild door 100",
+            "Open Prison door 100",
+            "Open Tree Door 100",
+            "Open Guild door 100",
+            "Open Temple Door 100",
+            "Open Door of Dinh 100",
+        ),
+        id="named_doors",
+    ),
+    pytest.param(_all("door", "Walk-through Doorway 50"), id="doorway"),
+    pytest.param(
+        _all("door", "Open Trapdoor 60", "Climb-down Trapdoor 60"), id="trapdoor_is_a_door"
+    ),
+    pytest.param(
+        _all(
+            "door",
+            "Push Wall 1597",
+            "Push Odd looking wall 1736",
+            "Open Odd-looking wall",
+            "Search Bookcase 156",
+            "Open Strange wall 60",
+        ),
+        id="secret_panels",
+    ),
+    pytest.param(
+        _all("other", "Climb-up Wall 60", "Crawl-under Wall 60"), id="wall_climb_is_not_a_door"
+    ),
+    pytest.param(_all("gate", "Open Gate 9470"), id="plain_gate"),
+    pytest.param(
+        _all(
+            "gate",
+            "Open Ice gate 100",
+            "Open Huge Gate 100",
+            "Open Colony gate 100",
+            "Open City Gate 100",
+        ),
+        id="gate_variants",
+    ),
+    pytest.param(_all("gate", "Open Portcullis 100"), id="portcullis"),
+    # Toll checkpoint boundary behaves like a gate, not a cave entrance.
+    pytest.param(_all("gate", "Go-through Shantay pass 4031"), id="shantay_pass"),
+    pytest.param(_all("ladder", "Climb-up Ladder 300", "Climb-down Ladder 300"), id="plain_ladder"),
+    pytest.param(
+        _all(
+            "ladder",
+            "Climb-up Ship's ladder 100",
+            "Climb-up Bamboo Ladder 100",
+            "Climb-up Stone Ladder 100",
+            "Climb-up Vine ladder 100",
+            "Climb-up Tower ladder 100",
+            "Climb-up Troll ladder 100",
+            "Climb-up Up Ladder 100",
+            "Climb-up Down Ladder 100",
+        ),
+        id="ladder_variants",
+    ),
+    pytest.param(
+        _all(
+            "ladder",
             "Climb-up Rope 100",
             "Climb Climbing rope 100",
             "Climb-up Vine 100",
@@ -134,25 +126,23 @@ class TestLadder:
             "Climb-up Bone Chain 100",
             "Climb Rocky handholds 100",
             "Climb Handholds 100",
-        ):
-            assert classify_obj(obj)[0] == "ladder", obj
-
-    def test_climbed_rocks_are_not_ladders(self):
-        assert classify_obj("Climb Climbing rocks 100")[0] == "other"
-        assert classify_obj("Climb-up Rock 100")[0] == "other"
-
-    def test_ship_ladder_beats_any_ride_hint(self):
-        # 'Ship' smells like a vehicle but the object is a ladder.
-        assert classify_obj("Climb-up Ship's ladder 100")[0] == "ladder"
-
-
-class TestStairs:
-    def test_staircase(self):
-        assert classify_obj("Climb-up Staircase 34816")[0] == "stairs"
-        assert classify_obj("Climb-down Staircase 34816")[0] == "stairs"
-
-    def test_stairs_and_steps(self):
-        for obj in (
+        ),
+        id="rope_climbs_count_as_ladders",
+    ),
+    pytest.param(
+        _all("other", "Climb Climbing rocks 100", "Climb-up Rock 100"),
+        id="climbed_rocks_are_not_ladders",
+    ),
+    # 'Ship' smells like a vehicle but the object is a ladder.
+    pytest.param(
+        _all("ladder", "Climb-up Ship's ladder 100"), id="ship_ladder_beats_any_ride_hint"
+    ),
+    pytest.param(
+        _all("stairs", "Climb-up Staircase 34816", "Climb-down Staircase 34816"), id="staircase"
+    ),
+    pytest.param(
+        _all(
+            "stairs",
             "Climb Stairs 100",
             "Climb-up Stairs up 100",
             "Climb-down Stairs down 100",
@@ -161,16 +151,13 @@ class TestStairs:
             "Climb Spooky stairs 100",
             "Top-floor Staircase 4568",
             "Bottom-floor Staircase 4570",
-        ):
-            assert classify_obj(obj)[0] == "stairs", obj
-
-    def test_stepping_stone_is_not_stairs(self):
-        assert classify_obj("Cross Stepping stone 100")[0] == "other"
-
-
-class TestCaveEntrance:
-    def test_cave_targets(self):
-        for obj in (
+        ),
+        id="stairs_and_steps",
+    ),
+    pytest.param(_all("other", "Cross Stepping stone 100"), id="stepping_stone_is_not_stairs"),
+    pytest.param(
+        _all(
+            "cave-entrance",
             "Enter Cave entrance 100",
             "Enter Cave 100",
             "Exit Cave Exit 100",
@@ -198,36 +185,47 @@ class TestCaveEntrance:
             "Climb-down Smokey well 100",
             "Enter Crevasse 100",
             "Push Memorial 5167",
-        ):
-            assert classify_obj(obj)[0] == "cave-entrance", obj
-
-    def test_enter_option_fallback(self):
-        assert classify_obj("Enter Centre of crop circle 24991")[0] == "cave-entrance"
-        assert classify_obj("Enter Blocked tunnel 100")[0] == "cave-entrance"
-        assert classify_obj("Enter Rock 100")[0] == "cave-entrance"
-
-    def test_exit_option_fallback(self):
-        assert classify_obj("Leave exit 20878")[0] == "cave-entrance"
-        assert classify_obj("Pass-through Entryway")[0] == "cave-entrance"
-
-    def test_obstacles_not_entrances(self):
-        assert classify_obj("Crawl-under Wall 100")[0] == "other"
-        assert classify_obj("Squeeze-through Loose Railing 100")[0] == "other"
-        assert classify_obj("Climb-over Mud pile 100")[0] == "other"
-
-    def test_barrier_pass_throughs_are_other(self):
-        # Walkable boundary barriers are single-obstacle crossings like the
-        # Pass/Quick-pass barrier rows, not area entrances.
-        assert classify_obj("Pass-through Barrier 39653")[0] == "other"
-        assert classify_obj("Pass-through Magic barrier 11005")[0] == "other"
-        assert classify_obj("Pass-through Holy barrier 3443")[0] == "other"
-        # But a named entryway still counts as an entrance.
-        assert classify_obj("Pass-through Entryway")[0] == "cave-entrance"
-
-
-class TestRide:
-    def test_board_and_travel_options(self):
-        for obj in (
+        ),
+        id="cave_targets",
+    ),
+    pytest.param(
+        _all(
+            "cave-entrance",
+            "Enter Centre of crop circle 24991",
+            "Enter Blocked tunnel 100",
+            "Enter Rock 100",
+        ),
+        id="enter_option_fallback",
+    ),
+    pytest.param(
+        _all("cave-entrance", "Leave exit 20878", "Pass-through Entryway"),
+        id="exit_option_fallback",
+    ),
+    pytest.param(
+        _all(
+            "other",
+            "Crawl-under Wall 100",
+            "Squeeze-through Loose Railing 100",
+            "Climb-over Mud pile 100",
+        ),
+        id="obstacles_not_entrances",
+    ),
+    # Walkable boundary barriers are single-obstacle crossings like the
+    # Pass/Quick-pass barrier rows, not area entrances; a named entryway
+    # still counts as an entrance.
+    pytest.param(
+        _all(
+            "other",
+            "Pass-through Barrier 39653",
+            "Pass-through Magic barrier 11005",
+            "Pass-through Holy barrier 3443",
+        )
+        + _all("cave-entrance", "Pass-through Entryway"),
+        id="barrier_pass_throughs_are_other",
+    ),
+    pytest.param(
+        _all(
+            "ride",
             "Board Travel cart 2230",
             "Board Log raft 1987",
             "Ride Aged log 25216",
@@ -239,52 +237,58 @@ class TestRide:
             "Travel Waydar 1446",
             "Transport Brother Tranquility 550",
             "Talk-to Dondakan the Dwarf 4891",
-        ):
-            assert classify_obj(obj)[0] == "ride", obj
-
-    def test_guided_tunnels(self):
-        # Option slot holds the destination name; target is the guide NPC.
-        for obj in (
+        ),
+        id="board_and_travel_options",
+    ),
+    # Option slot holds the destination name; target is the guide NPC.
+    pytest.param(
+        _all(
+            "ride",
             "Mines Kazgar 7301",
             "Watermill Kazgar 7301",
             "Cellar Mistag 7299",
             "Mines Dartog 7301",
             "Cellar Dartog 997",
-        ):
-            assert classify_obj(obj)[0] == "ride", obj
-
-    def test_mechanical_lifts(self):
-        for obj in (
+        ),
+        id="guided_tunnels",
+    ),
+    pytest.param(
+        _all(
+            "ride",
             "Go-down Lift 4940",
             "Go-up Lift 4942",
             "Use-Lift Lift Platform 15242",
             "Use-Lift Platform 15239",
             "Turn Iron Winch 23104",
-        ):
-            assert classify_obj(obj)[0] == "ride", obj
-
-    def test_scripted_water_traversal(self):
-        for obj in (
+        ),
+        id="mechanical_lifts",
+    ),
+    pytest.param(
+        _all(
+            "ride",
             "Swim River 10283",
             "Swim to Rock 1996",
             "Get in Barrel 2022",
             "Slide Slope 5015",
-        ):
-            assert classify_obj(obj)[0] == "ride", obj
-
-    def test_teleports_are_not_rides(self):
-        assert classify_obj("Teleport Mage of Zamorak 2581")[0] == "other"
-        assert classify_obj("Operate Teleportation Device 4869")[0] == "other"
-        assert classify_obj("Use Fairy ring 12094")[0] == "other"
-
-    def test_climb_over_cart_is_not_a_ride(self):
-        assert classify_obj("Climb-over Mine cart 4918")[0] == "other"
-        assert classify_obj("Climb-over over Broken cart 100")[0] == "other"
-
-
-class TestOther:
-    def test_clear_obstacles(self):
-        for obj in (
+        ),
+        id="scripted_water_traversal",
+    ),
+    pytest.param(
+        _all(
+            "other",
+            "Teleport Mage of Zamorak 2581",
+            "Operate Teleportation Device 4869",
+            "Use Fairy ring 12094",
+        ),
+        id="teleports_are_not_rides",
+    ),
+    pytest.param(
+        _all("other", "Climb-over Mine cart 4918", "Climb-over over Broken cart 100"),
+        id="climb_over_cart_is_not_a_ride",
+    ),
+    pytest.param(
+        _all(
+            "other",
             "Cross Wilderness Ditch 100",
             "Cross Bridge 100",
             "Climb-over Stile 100",
@@ -307,15 +311,21 @@ class TestOther:
             "Investigate Statue 27785",
             "Operate Appendage 27027",
             "Walk-across Washing line 100",
-        ):
-            assert classify_obj(obj)[0] == "other", obj
+        ),
+        id="clear_obstacles",
+    ),
+    pytest.param(_all("other", ""), id="blank_object"),
+]
 
-    def test_blank_object(self):
-        assert classify_obj("")[0] == "other"
+
+@pytest.mark.parametrize("pairs", CLASSIFY_CASES)
+def test_classify_class(pairs: list[tuple[str, str]]) -> None:
+    for obj, expected in pairs:
+        assert classify_obj(obj)[0] == expected, obj
 
 
 class TestRuleNames:
-    def test_rule_names_documented(self):
+    def test_rule_names_documented(self) -> None:
         # Every classification carries a stable rule tag for auditability.
         valid = {
             "ladder:target",
@@ -356,7 +366,7 @@ class TestRuleNames:
 
 
 class TestIterDataRows:
-    def test_skips_comments_and_blanks(self, tmp_path):
+    def test_skips_comments_and_blanks(self, tmp_path: Path) -> None:
         src = tmp_path / "t.tsv"
         src.write_text(
             "# header\n"
@@ -370,12 +380,12 @@ class TestIterDataRows:
         assert rows[0][0] == 3  # 1-based source line number
         assert rows[1][0] == 5
 
-    def test_fields_preserved(self, tmp_path):
+    def test_fields_preserved(self, tmp_path: Path) -> None:
         src = tmp_path / "t.tsv"
         line = "1 2 0\t3 4 0\tOpen Door 1\tA\tB\tC\tD\tE\t1\tF\tG\n"
         src.write_text(line)
         rows = list(iter_data_rows(src))
-        lineno, fields = rows[0]
+        _lineno, fields = rows[0]
         assert fields[0] == "1 2 0"
         assert fields[2] == "Open Door 1"
         assert fields[8] == "1"

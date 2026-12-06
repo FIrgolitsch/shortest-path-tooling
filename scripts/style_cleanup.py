@@ -42,6 +42,7 @@ Exit codes: 0 done / no offence, 1 unhandled errors left / offences listed,
 2 unusable input (dirty worktree, no fresh report, report path outside the
 worktree's src, patch that does not apply, git failure).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -56,6 +57,10 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
 
 ROOT = Path(__file__).resolve().parent.parent
 REPORTS = ("build/reports/checkstyle/main.xml", "build/reports/checkstyle/test.xml")
@@ -64,56 +69,72 @@ TAB_WIDTH = 8
 MAX_ROUNDS = 3
 
 IDENT = r"[A-Za-z_$][A-Za-z0-9_$]*"
-_IMPORT_BODY = (r"import\s+(?:static\s+)?" + IDENT + r"(?:\s*\.\s*" + IDENT
-                + r")*(?:\s*\.\s*\*)?\s*;")
+_IMPORT_BODY = (
+    r"import\s+(?:static\s+)?" + IDENT + r"(?:\s*\.\s*" + IDENT + r")*(?:\s*\.\s*\*)?\s*;"
+)
 IMPORT_LINE = re.compile(r"[ \t]*" + _IMPORT_BODY + r"[ \t]*\r?(?:\n|\Z)")
 IMPORT_STATEMENT = re.compile(r"^[ \t]*" + _IMPORT_BODY + r"[ \t]*\r?$")
 WS = " \t\r\n\f"
 OPERATOR_CHARS = frozenset("+-&|<>=!/*%^")
 
 
-class UnusableInput(Exception):
+class UnusableInput(Exception):  # noqa: N818 - the name is part of the tooling's interface
     """Input that cannot be processed safely; mapped to exit code 2."""
 
 
 # ---------- seams ----------
 
-def run(argv, cwd=None, env=None, input=None):
+
+def run(
+    argv: Sequence[str],
+    cwd: str | None = None,
+    env: Mapping[str, str] | None = None,
+    input: bytes | None = None,  # noqa: A002 - same keyword as subprocess.run
+) -> subprocess.CompletedProcess[bytes]:
     """Run a command given as an argument list; stdout and stderr are bytes."""
-    return subprocess.run(argv, check=False, capture_output=True, cwd=cwd, env=env,
-                          input=input)
+    return subprocess.run(argv, check=False, capture_output=True, cwd=cwd, env=env, input=input)
 
 
-def clock():
+def clock() -> float:
+    """Return the current time in seconds since the epoch."""
     return time.time()
 
 
-def _text(data):
+def _text(data: bytes | str | None) -> str:
     if isinstance(data, bytes):
         return data.decode("utf-8", errors="surrogateescape")
     return data or ""
 
 
-def git(repo, *args, env=None, input=None):
-    """stdout (text) of `git -C repo args...`; a failing git is unusable input."""
+def git(
+    repo: str | Path,
+    *args: str,
+    env: Mapping[str, str] | None = None,
+    input: bytes | None = None,  # noqa: A002 - same keyword as subprocess.run
+) -> str:
+    """Stdout (text) of `git -C repo args...`; a failing git is unusable input."""
     p = run(["git", "-C", str(repo), *args], env=env, input=input)
     if p.returncode != 0:
-        raise UnusableInput(f"git -C {repo} {' '.join(args)} failed with exit code "
-                            f"{p.returncode}:\n{_text(p.stderr).strip()}")
+        raise UnusableInput(
+            f"git -C {repo} {' '.join(args)} failed with exit code "
+            f"{p.returncode}:\n{_text(p.stderr).strip()}"
+        )
     return _text(p.stdout)
 
 
-def gradle(worktree, *tasks):
+def gradle(worktree: str | Path, *tasks: str) -> tuple[str, int]:
     """Run Gradle on `worktree`; a red build is data.  Returns (output, rc)."""
-    p = run([str(ROOT / "gradlew"), "-p", str(worktree), *tasks, "--continue", "-q"],
-            cwd=str(ROOT))
+    p = run([str(ROOT / "gradlew"), "-p", str(worktree), *tasks, "--continue", "-q"], cwd=str(ROOT))
     return _text(p.stdout) + _text(p.stderr), p.returncode
 
 
 # ---------- checkstyle reports ----------
 
+
 @dataclass(frozen=True)
 class Error:
+    """One <error> element of a checkstyle report."""
+
     path: str
     line: int
     column: int | None
@@ -121,10 +142,10 @@ class Error:
     source: str  # the check's class name, for example UnusedImportsCheck
 
 
-def parse_report(path):
-    """The <error> elements of a checkstyle XML report, in file order."""
+def parse_report(path: str | Path) -> list[Error]:
+    """Return the <error> elements of a checkstyle XML report, in file order."""
     try:
-        root = ET.parse(path).getroot()
+        root = ET.parse(path).getroot()  # noqa: S314 - the report is written by the local Gradle run
     except (OSError, ET.ParseError) as e:
         raise UnusableInput(f"cannot read the checkstyle report {path}: {e}") from e
     errors = []
@@ -133,18 +154,24 @@ def parse_report(path):
             try:
                 line = int(err.get("line", ""))
             except ValueError:
-                raise UnusableInput(f"{path}: an error of {file_el.get('name')} "
-                                    "carries no line number") from None
+                raise UnusableInput(
+                    f"{path}: an error of {file_el.get('name')} carries no line number"
+                ) from None
             column = err.get("column")
-            errors.append(Error(
-                file_el.get("name", ""), line,
-                int(column) if column and column.isdigit() else None,
-                err.get("message", ""), (err.get("source") or "").rsplit(".", 1)[-1]))
+            errors.append(
+                Error(
+                    file_el.get("name", ""),
+                    line,
+                    int(column) if column is not None and column.isdigit() else None,
+                    err.get("message", ""),
+                    (err.get("source") or "").rsplit(".", 1)[-1],
+                )
+            )
     return errors
 
 
-def classify(err):
-    """The fix class of an error, or None when the helper does not handle it."""
+def classify(err: Error) -> str | None:
+    """Return the fix class of an error, or None when the helper does not handle it."""
     if err.source == "UnusedImportsCheck":
         return "UnusedImports"
     if err.source == "RegexpSinglelineJavaCheck" and err.message == "No trailing whitespace":
@@ -154,22 +181,27 @@ def classify(err):
     return None
 
 
-def scope_of(path):
+def scope_of(path: str) -> str:
+    """Return `test` or `main` for a source path."""
     return "test" if "/src/test/" in path.replace("\\", "/") else "main"
 
 
-def _expanded_column(line, index):
-    """1-based tab-expanded column of the character at `index`; the column
-    checkstyle puts in the XML report counts a tab as TAB_WIDTH."""
+def _expanded_column(line: str, index: int) -> int:
+    """Return the 1-based tab-expanded column of the character at `index`.
+
+    The column checkstyle puts in the XML report counts a tab as TAB_WIDTH.
+    """
     col = 0
     for ch in line[:index]:
         col = (col // TAB_WIDTH + 1) * TAB_WIDTH if ch == "\t" else col + 1
     return col + 1
 
 
-def _brace_ends_line(line, column):
-    """Index of the `{` that is the last non-whitespace character of `line`
-    and sits at the reported column, else None."""
+def _brace_ends_line(line: str, column: int | None) -> int | None:
+    """Return the index of the `{` that ends `line` at the reported column, else None.
+
+    The brace must be the last non-whitespace character of the line.
+    """
     body = line.rstrip(" \t\r")
     if not body.endswith("{") or column is None:
         return None
@@ -179,12 +211,12 @@ def _brace_ends_line(line, column):
     return None
 
 
-def _has_trailing_blank(line):
-    body = line[:-1] if line.endswith("\r") else line
+def _has_trailing_blank(line: str) -> bool:
+    body = line.removesuffix("\r")
     return body != body.rstrip(" \t")
 
 
-def _plan_line(err, kind, line):
+def _plan_line(err: Error, kind: str, line: str) -> bool:
     """Whether this error can be fixed on this line (a check before any edit)."""
     if kind == "UnusedImports":
         return IMPORT_STATEMENT.match(line) is not None
@@ -195,17 +227,18 @@ def _plan_line(err, kind, line):
     return False
 
 
-def _fix_line(line, kinds):
-    """The replacement lines for one source line carrying the given fix kinds."""
+def _fix_line(line: str, kinds: set[str]) -> list[str]:
+    """Return the replacement lines for one source line carrying the given fix kinds."""
     if "UnusedImports" in kinds:
         return []
     out = [line]
     if "LeftCurly" in kinds:
         body = line.rstrip(" \t\r")
         index = len(body) - 1
-        tail = line[len(body):]
+        tail = line[len(body) :]
         head = body[:index].rstrip(" \t")
-        indent = re.match(r"\t*", line).group(0)
+        indent_match = re.match(r"\t*", line)
+        indent = indent_match.group(0) if indent_match else ""
         cr = "\r" if line.endswith("\r") else ""
         out = [head + cr, indent + "{" + tail]
     if "TrailingWhitespace" in kinds:
@@ -215,7 +248,7 @@ def _fix_line(line, kinds):
     return out
 
 
-def _resolve_inside(worktree, name):
+def _resolve_inside(worktree: str | Path, name: str) -> Path:
     src = (Path(worktree) / "src").resolve()
     path = Path(name).resolve()
     if not path.is_relative_to(src) or not path.is_file():
@@ -223,26 +256,30 @@ def _resolve_inside(worktree, name):
     return path
 
 
-def apply_fixes(worktree, errors):
+def apply_fixes(
+    worktree: str | Path, errors: Sequence[Error]
+) -> tuple[Counter[tuple[str, str]], list[Error]]:
     """Apply every fixable error; returns (Counter of (scope, class), unhandled errors).
 
     Every path is checked before the first edit, so a bad report changes nothing.
     """
-    by_file = {}
+    by_file: dict[Path, list[Error]] = {}
     for err in errors:
         by_file.setdefault(_resolve_inside(worktree, err.path), []).append(err)
-    applied, unhandled = Counter(), []
-    pending = []
+    applied: Counter[tuple[str, str]] = Counter()
+    unhandled: list[Error] = []
+    pending: list[tuple[Path, list[str], dict[int, set[str]]]] = []
     for path, errs in sorted(by_file.items()):
         text = _text(path.read_bytes())
         lines = text.split("\n")
-        plan = {}  # line number -> set of fix kinds
+        plan: dict[int, set[str]] = {}  # line number -> set of fix kinds
         for err in errs:
             kind = classify(err)
             if not 1 <= err.line <= len(lines):
-                raise UnusableInput(f"{err.path}:{err.line}: the report is stale "
-                                    f"(the file has {len(lines)} lines)")
-            if kind and _plan_line(err, kind, lines[err.line - 1]):
+                raise UnusableInput(
+                    f"{err.path}:{err.line}: the report is stale (the file has {len(lines)} lines)"
+                )
+            if kind is not None and _plan_line(err, kind, lines[err.line - 1]):
                 plan.setdefault(err.line, set()).add(kind)
                 applied[(scope_of(err.path), kind)] += 1
             else:
@@ -252,12 +289,12 @@ def apply_fixes(worktree, errors):
         if not plan:
             continue
         for number in sorted(plan, reverse=True):
-            lines[number - 1:number] = _fix_line(lines[number - 1], plan[number])
+            lines[number - 1 : number] = _fix_line(lines[number - 1], plan[number])
         path.write_bytes("\n".join(lines).encode("utf-8", errors="surrogateescape"))
     return applied, unhandled
 
 
-def run_checkstyle(worktree):
+def run_checkstyle(worktree: str | Path) -> list[Error]:
     """Run both checkstyle tasks and return the errors of the fresh reports."""
     worktree = Path(worktree)
     reports = [worktree / r for r in REPORTS]
@@ -268,15 +305,17 @@ def run_checkstyle(worktree):
     for report in reports:
         if not report.is_file() or report.stat().st_mtime < start:
             tail = "\n".join(output.strip().splitlines()[-15:])
-            raise UnusableInput(f"{report} was not written by this run (gradle exit {rc}); "
-                                f"a tree that does not compile writes no report:\n{tail}")
-    errors = []
+            raise UnusableInput(
+                f"{report} was not written by this run (gradle exit {rc}); "
+                f"a tree that does not compile writes no report:\n{tail}"
+            )
+    errors: list[Error] = []
     for report in reports:
         errors += parse_report(report)
     return errors
 
 
-def _describe(counter):
+def _describe(counter: Counter[tuple[str, str]]) -> str:
     parts = []
     for scope in ("main", "test"):
         kinds = {k: n for (s, k), n in counter.items() if s == scope}
@@ -285,7 +324,7 @@ def _describe(counter):
     return "; ".join(parts)
 
 
-def _unhandled_line(worktree, err):
+def _unhandled_line(worktree: str | Path, err: Error) -> str:
     try:
         shown = Path(err.path).resolve().relative_to(Path(worktree).resolve())
     except ValueError:
@@ -293,11 +332,14 @@ def _unhandled_line(worktree, err):
     return f"{shown}:{err.line}:{err.source}:{err.message}"
 
 
-def cmd_fix(args):
+def cmd_fix(args: argparse.Namespace) -> int:
+    """Run the `fix` subcommand."""
     worktree = Path(args.worktree).resolve()
     if git(worktree, "status", "--porcelain").strip():
         raise UnusableInput(f"{worktree} is not clean; commit or discard first")
-    total, rounds, unhandled = Counter(), 0, []
+    total: Counter[tuple[str, str]] = Counter()
+    rounds = 0
+    unhandled: list[Error] = []
     while True:
         errors = run_checkstyle(worktree)
         if not errors:
@@ -312,9 +354,11 @@ def cmd_fix(args):
         rounds += 1
         total.update(applied)
         print(f"round {rounds}: {_describe(applied)}")
-    summary = {"rounds": rounds,
-               "applied": {f"{s}/{k}": n for (s, k), n in sorted(total.items())},
-               "unhandled": [_unhandled_line(worktree, e) for e in unhandled]}
+    summary = {
+        "rounds": rounds,
+        "applied": {f"{s}/{k}": n for (s, k), n in sorted(total.items())},
+        "unhandled": [_unhandled_line(worktree, e) for e in unhandled],
+    }
     if args.summary:
         Path(args.summary).write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(f"fixed in {rounds} round(s): {_describe(total)}")
@@ -329,21 +373,23 @@ def cmd_fix(args):
 
 # ---------- normalisation ----------
 
-def _keeps_space(before, after):
-    """Deleting the whitespace between these characters would fuse two tokens."""
+
+def _keeps_space(before: str, after: str) -> bool:
+    """Whether deleting the whitespace between these characters would fuse two tokens."""
     if (before.isalnum() or before in "_$") and (after.isalnum() or after in "_$"):
         return True
     return before in OPERATOR_CHARS and after in OPERATOR_CHARS
 
 
-def _scan(text):
+def _scan(text: str) -> tuple[str, list[str]]:
     """(normalised text, import statement lines) of a Java source."""
-    out, imports = [], []
+    out: list[str] = []
+    imports: list[str] = []
     pending = False
     state = "code"  # code | line | block | str | chr | text
     i, n = 0, len(text)
 
-    def emit(ch):
+    def emit(ch: str) -> None:
         nonlocal pending
         if pending and out and _keeps_space(out[-1], ch):
             out.append(" ")
@@ -417,53 +463,55 @@ def _scan(text):
                 out.append(text[i + 1])
                 i += 2
                 continue
-            if c == quote or c == "\n":
+            if c in (quote, "\n"):
                 state = "code"
             i += 1
     return "".join(out), imports
 
 
-def normalise(text):
-    """Import lines removed, whitespace outside string and char literals removed."""
+def normalise(text: str) -> str:
+    """Remove import lines and the whitespace outside string and char literals."""
     return _scan(text)[0]
 
 
 # ---------- trees and patches ----------
 
-def tree_of(repo, treeish):
+
+def tree_of(repo: str | Path, treeish: str) -> str:
+    """Return the tree SHA of `treeish`."""
     return git(repo, "rev-parse", "--verify", f"{treeish}^{{tree}}").strip()
 
 
-def patched_tree(repo, treeish, patch):
-    """The tree SHA of `treeish` with the patch file applied.
+def patched_tree(repo: str | Path, treeish: str, patch: str | Path) -> str:
+    """Return the tree SHA of `treeish` with the patch file applied.
 
     Uses a temporary index file; no working tree and no ref is touched.
     Raises UnusableInput when the patch does not apply.
     """
-    patch = str(Path(patch).resolve())
+    patch_path = str(Path(patch).resolve())
     with tempfile.TemporaryDirectory(prefix="patched-tree-") as work:
         env = dict(os.environ, GIT_INDEX_FILE=str(Path(work) / "index"))
         git(repo, "read-tree", treeish, env=env)
         try:
-            git(repo, "apply", "--cached", patch, env=env)
+            git(repo, "apply", "--cached", patch_path, env=env)
         except UnusableInput as e:
-            raise UnusableInput(f"{patch} does not apply to {treeish}: {e}") from e
+            raise UnusableInput(f"{patch_path} does not apply to {treeish}: {e}") from e
         return git(repo, "write-tree", env=env).strip()
 
 
-def changed_java(repo, base_tree, head_tree):
+def changed_java(repo: str | Path, base_tree: str, head_tree: str) -> list[tuple[str, str]]:
     """[(status, path)] of the .java paths that differ between two trees."""
-    out = git(repo, "diff-tree", "-r", "--no-renames", "--name-status", "-z",
-              base_tree, head_tree)
+    out = git(repo, "diff-tree", "-r", "--no-renames", "--name-status", "-z", base_tree, head_tree)
     parts = out.split("\0")
-    rows = []
-    for k in range(0, len(parts) - 1, 2):
-        if parts[k + 1].endswith(".java"):
-            rows.append((parts[k], parts[k + 1]))
-    return rows
+    return [
+        (parts[k], parts[k + 1])
+        for k in range(0, len(parts) - 1, 2)
+        if parts[k + 1].endswith(".java")
+    ]
 
 
-def classify_line(content):
+def classify_line(content: str) -> str:
+    """Return the kind of a changed line: `import`, `brace` or `whitespace`."""
     if IMPORT_STATEMENT.match(content):
         return "import"
     if content.strip() == "{":
@@ -471,12 +519,14 @@ def classify_line(content):
     return "whitespace"
 
 
-def count_changed_lines(repo, base_tree, head_tree, paths):
+def count_changed_lines(
+    repo: str | Path, base_tree: str, head_tree: str, paths: Sequence[str]
+) -> dict[str, int]:
+    """Count the changed lines of `paths` by kind."""
     counts = Counter({"import": 0, "whitespace": 0, "brace": 0})
     if not paths:
         return dict(counts)
-    out = git(repo, "diff", "--no-renames", "--no-color", "-U0", base_tree, head_tree,
-              "--", *paths)
+    out = git(repo, "diff", "--no-renames", "--no-color", "-U0", base_tree, head_tree, "--", *paths)
     in_hunk = False
     for line in out.split("\n"):
         if line.startswith("diff --git"):
@@ -488,11 +538,23 @@ def count_changed_lines(repo, base_tree, head_tree, paths):
     return dict(counts)
 
 
-def check_diff(repo, base, head, imports_subset=False, base_patch=None):
+def check_diff(
+    repo: str | Path,
+    base: str,
+    head: str,
+    *,
+    imports_subset: bool = False,
+    base_patch: str | Path | None = None,
+) -> tuple[list[str], dict[str, Any]]:
     """(offences, summary) of HEAD against BASE; see the module docstring."""
-    base_tree = patched_tree(repo, base, base_patch) if base_patch else tree_of(repo, base)
+    base_tree = (
+        patched_tree(repo, base, base_patch)
+        if base_patch is not None and str(base_patch) != ""
+        else tree_of(repo, base)
+    )
     head_tree = tree_of(repo, head)
-    offences, java = [], changed_java(repo, base_tree, head_tree)
+    offences: list[str] = []
+    java = changed_java(repo, base_tree, head_tree)
     for status, path in java:
         if status == "A":
             offences.append(f"{path}: file added")
@@ -505,44 +567,64 @@ def check_diff(repo, base, head, imports_subset=False, base_patch=None):
         if old_norm != new_norm:
             offences.append(f"{path}: changes more than import lines and whitespace")
         if imports_subset:
-            for imp in sorted(set(new_imports) - set(old_imports)):
-                offences.append(f"{path}: adds an import: {imp}")
-    summary = {"base_tree": base_tree, "head_tree": head_tree,
-               "files": len(java), "offences": offences,
-               "lines": count_changed_lines(repo, base_tree, head_tree, [p for _, p in java])}
+            offences.extend(
+                f"{path}: adds an import: {imp}"
+                for imp in sorted(set(new_imports) - set(old_imports))
+            )
+    summary = {
+        "base_tree": base_tree,
+        "head_tree": head_tree,
+        "files": len(java),
+        "offences": offences,
+        "lines": count_changed_lines(repo, base_tree, head_tree, [p for _, p in java]),
+    }
     return offences, summary
 
 
-def cmd_check_diff(args):
-    offences, summary = check_diff(args.repo, args.base, args.head,
-                                   args.imports_subset, args.base_patch)
+def cmd_check_diff(args: argparse.Namespace) -> int:
+    """Run the `check-diff` subcommand."""
+    offences, summary = check_diff(
+        args.repo,
+        args.base,
+        args.head,
+        imports_subset=args.imports_subset,
+        base_patch=args.base_patch,
+    )
     if args.summary:
         Path(args.summary).write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     lines = summary["lines"]
-    print(f"{summary['files']} java file(s) differ; changed lines: "
-          f"import={lines['import']} whitespace={lines['whitespace']} brace={lines['brace']}")
+    print(
+        f"{summary['files']} java file(s) differ; changed lines: "
+        f"import={lines['import']} whitespace={lines['whitespace']} brace={lines['brace']}"
+    )
     for offence in offences:
         print(f"offence: {offence}")
     return 1 if offences else 0
 
 
-def cmd_patched_tree(args):
+def cmd_patched_tree(args: argparse.Namespace) -> int:
+    """Run the `patched-tree` subcommand."""
     print(patched_tree(args.repo, args.treeish, args.patch))
     return 0
 
 
 # ---------- entry point ----------
 
-def build_parser():
-    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+
+def build_parser() -> argparse.ArgumentParser:
+    """Build the command-line parser."""
+    p = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     sub = p.add_subparsers(dest="cmd", required=True)
 
     f = sub.add_parser("fix", help="repair what checkstyle reports in a clean worktree")
     f.add_argument("--worktree", required=True)
     f.add_argument("--summary")
 
-    c = sub.add_parser("check-diff", help="prove the .java files of a diff only change in imports and "
-                       "whitespace (other paths are not examined)")
+    c = sub.add_parser(
+        "check-diff",
+        help="prove the .java files of a diff only change in imports and "
+        "whitespace (other paths are not examined)",
+    )
     c.add_argument("--repo", required=True)
     c.add_argument("base")
     c.add_argument("head")
@@ -557,11 +639,13 @@ def build_parser():
     return p
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
+    """Entry point; returns the exit code."""
     args = build_parser().parse_args(argv)
     try:
-        return {"fix": cmd_fix, "check-diff": cmd_check_diff,
-                "patched-tree": cmd_patched_tree}[args.cmd](args)
+        return {"fix": cmd_fix, "check-diff": cmd_check_diff, "patched-tree": cmd_patched_tree}[
+            args.cmd
+        ](args)
     except UnusableInput as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

@@ -8,9 +8,12 @@ build/
 .vscode/
 
 # Python
-scripts/__pycache__/
+__pycache__/
 *.pyc
 *.pyo
+.venv/
+.pytest_cache/
+.ruff_cache/
 
 bin/
 cache/

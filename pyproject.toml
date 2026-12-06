@@ -1,0 +1,110 @@
+[project]
+name = "shortest-path-tooling"
+version = "0.1.0"
+description = "Maintenance, data-validation and pull-request tooling for the shortest-path RuneLite plugin"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "pyyaml>=6.0.2",
+    "tqdm>=4.67",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9",
+    "pytest-xdist>=3.8",
+    "ruff>=0.17.6",
+    # Pinned to the version the plugin hub's token check uses, so the counts match.
+    "tiktoken==0.12.0",
+    "ty>=1.2.0",
+    "types-pyyaml>=6.0.12",
+]
+
+[tool.uv]
+# The scripts run in place (`uv run scripts/<name>.py`); there is no package to build.
+package = false
+required-version = ">=0.13"
+
+# ---------------------------------------------------------------- pytest
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# The scripts import each other as top-level modules (`import collision_zip`), as they do when
+# run from scripts/, so the tests use the same import path.
+pythonpath = ["scripts"]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+xfail_strict = true
+
+# ---------------------------------------------------------------- ruff
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+src = ["scripts", "tests"]
+extend-exclude = ["shortest-path", "shortest-path-*", "build", "graphify-out", "cache"]
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    # The scripts are command-line tools: printing is their output.
+    "T201",
+    # Running git, gh and gradlew with argument lists is what the tooling does.
+    "S603",
+    "S607",
+    # Inline exception messages read better than a constant per raise in one-file tools.
+    "EM101",
+    "EM102",
+    "TRY003",
+    # No per-file copyright headers in this repository.
+    "CPY001",
+    # Conflicts with the formatter.
+    "COM812",
+    # Long, branchy CLI drivers are a refactoring question, not a lint failure.
+    "C901",
+    "PLR0911",
+    "PLR0912",
+    "PLR0913",
+    "PLR0915",
+    "PLR0917",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+    # pytest asserts with plain assert statements.
+    "S101",
+    # Expected values in assertions are the point of a test.
+    "PLR2004",
+    # Test names describe the behaviour; docstrings are optional.
+    "D100",
+    "D101",
+    "D102",
+    "D103",
+    "D104",
+    "D105",
+    "D106",
+    "D107",
+    # Tests reach into module internals on purpose.
+    "SLF001",
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "pep257"
+
+[tool.ruff.lint.flake8-pytest-style]
+fixture-parentheses = false
+mark-parentheses = false
+
+[tool.ruff.format]
+docstring-code-format = true
+
+# ---------------------------------------------------------------- ty
+
+[tool.ty.environment]
+python-version = "3.14"
+extra-paths = ["scripts"]
+
+[tool.ty.src]
+include = ["scripts", "tests"]
+
+[tool.ty.rules]
+all = "error"

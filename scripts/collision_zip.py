@@ -15,7 +15,10 @@ readers treat out-of-range bits as unset, exactly like the Java BitSet.
 
 import re
 import zipfile
-from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 REGION_SIZE = 64
 FLAG_COUNT = 4
@@ -48,7 +51,8 @@ def plane_count(data: bytes) -> int:
 class CollisionMap:
     """Minimal Python port of FlagMap/SplitFlagMap needed for walkability."""
 
-    def __init__(self, zip_path: Path):
+    def __init__(self, zip_path: Path) -> None:
+        """Read every well-formed region entry of the zip."""
         self.regions: dict[tuple[int, int], tuple[bytes, int]] = {}
         with zipfile.ZipFile(zip_path) as z:
             for name in z.namelist():
@@ -63,6 +67,7 @@ class CollisionMap:
         return bool((byte >> (index & 7)) & 1)
 
     def flag(self, x: int, y: int, z: int, flag: int) -> bool:
+        """Return one flag bit of a tile; out-of-range bits read as unset."""
         rx, ry = x // REGION_SIZE, y // REGION_SIZE
         region = self.regions.get((rx, ry))
         if region is None:
@@ -78,33 +83,44 @@ class CollisionMap:
         return self._bit(data, idx)
 
     def n(self, x: int, y: int, z: int) -> bool:
+        """Return whether movement north from the tile is open."""
         return self.flag(x, y, z, FLAG_N)
 
     def e(self, x: int, y: int, z: int) -> bool:
+        """Return whether movement east from the tile is open."""
         return self.flag(x, y, z, FLAG_E)
 
     def s(self, x: int, y: int, z: int) -> bool:
+        """Return whether movement south from the tile is open."""
         return self.n(x, y - 1, z)
 
     def w(self, x: int, y: int, z: int) -> bool:
+        """Return whether movement west from the tile is open."""
         return self.e(x - 1, y, z)
 
     def wall_n(self, x: int, y: int, z: int) -> bool:
+        """Return whether the north edge of the tile is a wall or door."""
         return self.flag(x, y, z, FLAG_WALL_N)
 
     def wall_e(self, x: int, y: int, z: int) -> bool:
+        """Return whether the east edge of the tile is a wall or door."""
         return self.flag(x, y, z, FLAG_WALL_E)
 
     def wall_s(self, x: int, y: int, z: int) -> bool:
+        """Return whether the south edge of the tile is a wall or door."""
         return self.wall_n(x, y - 1, z)
 
     def wall_w(self, x: int, y: int, z: int) -> bool:
+        """Return whether the west edge of the tile is a wall or door."""
         return self.wall_e(x - 1, y, z)
 
     def walkable(self, x: int, y: int, z: int) -> bool:
-        """A tile is considered walkable if there is any outgoing/incoming
-        movement flag touching it (i.e. the collision map knows about it)."""
+        """Return whether any outgoing or incoming movement flag touches the tile.
+
+        That is, whether the collision map knows about the tile.
+        """
         return self.n(x, y, z) or self.e(x, y, z) or self.s(x, y, z) or self.w(x, y, z)
 
     def is_blocked(self, x: int, y: int, z: int) -> bool:
+        """Return whether the tile is not walkable."""
         return not self.walkable(x, y, z)

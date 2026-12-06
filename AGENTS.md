@@ -41,13 +41,14 @@ around it.
 ## Common commands
 
 ```bash
-./gradlew compileTestJava          # compile gate (what CI runs)
+./gradlew compileTestJava          # compile gate (CI runs it with the tests and checkstyle in one parallel invocation)
 ./gradlew :routing:test            # shared profiles and headless account setup
 ./gradlew test                     # JUnit suite incl. dashboard scenarios (8g heap configured)
 ./gradlew dashboard                # build dashboard → build/reports/pathfinder-dashboard
 python -m http.server --directory build/reports/pathfinder-dashboard 8000
-python3 -m pip install -r requirements.txt   # pytest, pyyaml, tqdm (homebrew python needs --break-system-packages or a venv)
-python3 -m pytest tests/           # Python script tests (no network, all mocked)
+uv sync                            # Python env from pyproject.toml + uv.lock (runtime deps and the dev group)
+uv run pytest -n auto --dist worksteal   # Python script tests in parallel (about a minute); plain `uv run pytest` runs serially
+uv run ruff check && uv run ruff format --check && uv run ty check   # lint, format and type gates (what CI runs)
 python3 scripts/maintenance.py verify    # full gate: compile → submodule test → dashboard sweep → edge diff
 python3 scripts/maintenance.py validate  # data validation: hard gate + advisory tiers
 ```
@@ -62,7 +63,7 @@ selects a canonical tier),
 only for datasets of ≤ 200 scenarios; pass `true`/`false` to force),
 `dashboardHeatmap` (default true; only applies when profiling is on),
 `dashboardSeasonal`, `dashboardF2p`, `dashboardThreads` (parallel scenario
-workers; default `availableProcessors()-3`), `dashboardBackend` (`legacy`
+workers; default `availableProcessors()-2`, all cores on CI), `dashboardBackend` (`legacy`
 default or `astar`; A* runs are unprofiled). Other tasks: `captureExpectedLengths` (writes actual lengths
 into `scenarios/src/main/resources/scenarios/expected-lengths/<suite>.json`) and the cache dumpers/probes in `gradle/cache-dumpers.gradle`
 (`bankTileDump`, `sailingAmenityVarbitDump`, `leagueRegionDump`,
@@ -126,7 +127,7 @@ land in the Gradle log — usable when the Var Inspector panel can't copy.
 | Script | Purpose |
 |--------|---------|
 | `scripts/maintenance.py` | Single entry point for upkeep. Subcommands: `cache`, `collision-map`, `regions`, `bank`, `seasonal`, `refresh` (full chain), `probes`, `verify`, `validate`. See `docs/maintenance.md`. |
-| `scripts/validate_data.py` | Deterministic checks on committed plugin data (TSV structure, zip structure, walkability, bbox, freshness). |
+| `scripts/validate_data.py` | Deterministic checks on committed plugin data (TSV structure, zip structure, walkability, bbox, freshness). `--plugin DIR` checks another plugin checkout or worktree (tracked files, read as they are on disk) instead of the submodule. |
 | `scripts/verify_seasonal_regions.py` | Verify seasonal transport region assignments vs wiki ground truth. |
 | `scripts/rebuild_bank_tsv.py` | Merge `bankTileDump` output into submodule `destinations/game_features/bank.tsv`. |
 | `scripts/compare_collision_maps.py` | Edge-flag diff between two `collision-map.zip` artifacts. |
@@ -168,7 +169,7 @@ belong to the submodule's branch/PR flow, not this repo.
 - Plugin test helpers are shared, not copied: `build.gradle` pulls
   `TestShortestPathConfig.java` straight from `shortest-path/src/test/java`
   into `compileTestJava` (`ConfigParityTest` compares defaults with it).
-- Run submodule tests with `./gradlew -p shortest-path test`.
+- Run submodule tests with `./gradlew :shortest-path:test` (the included build's task, so it shares this build's daemon, parallelism and build cache).
 - Main sources in `routing/` must never depend on plugin test sources.
 
 ## Upstream PR workflow

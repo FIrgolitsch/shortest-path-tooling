@@ -26,7 +26,7 @@ never commit to the wrong place.
 | `seasonal` | `scripts/verify_seasonal_regions.py` |
 | `refresh` | the ordered chain: collision-map -> cache -> regions -> bank -> seasonal |
 | `probes` | the 11 season-discovery dump tasks (8 default + 3 name-driven) |
-| `verify` | `compileTestJava` + submodule `test` + dep-lint + `dashboard` sweep + edge-diff |
+| `verify` | `compileTestJava` + submodule `test` (with the dep-lint report check) + `dashboard` sweep + edge-diff |
 | `validate` | `scripts/validate_data.py` deterministic checks + `freshness` currency check + advisory destinations/drift/season |
 
 Run any subcommand with `--help` for its flags.
@@ -149,18 +149,17 @@ tier never hides the rest), printing `PASS`/`FAIL` per tier and a final
 nonzero when any tier fails:
 
 1. `compileTestJava` — the same compile gate CI runs.
-2. `lint` — `./gradlew -p shortest-path test`, the submodule's test
-   suite (`TransportDataLintTest` et al., including the three
-   boundary lints `RequirementPackageBoundaryTest`,
-   `AStarPackageDependencyTest`, and `PluginDependencyRuleTest`), then
-   a named `--tests shortestpath.PluginDependencyRuleTest` filter as a
-   second leg. All three lints live inside the plugin repo, so the
-   seam rules fail for contributors working in `shortest-path`
-   directly — not only through this harness. The named filter keeps
-   the gate honest if the class is ever renamed: Gradle fails a
-   `--tests` selection that matches no class. CI carries the same
-   three filters as a `Dependency boundary lint` step in the build
-   job.
+2. `lint` — `./gradlew :shortest-path:test`, the submodule's test
+   suite run as the included build's task (`TransportDataLintTest` et
+   al., including the three boundary lints
+   `RequirementPackageBoundaryTest`, `AStarPackageDependencyTest`, and
+   `PluginDependencyRuleTest`). All three lints live inside the plugin
+   repo, so the seam rules fail for contributors working in
+   `shortest-path` directly — not only through this harness. The tier
+   also requires `PluginDependencyRuleTest`'s JUnit report from that
+   run, so a renamed or removed lint class fails the gate instead of
+   silently thinning coverage. CI selects the same three lints with
+   `--tests` filters in its single Gradle step.
 3. `dashboard` — one `./gradlew dashboard -PdashboardSuite=all`
    invocation runs every committed scenario suite in a single JVM (the
    suite list comes from `./gradlew -q scenarioIndex`, the Java
@@ -265,10 +264,12 @@ prints `SKIP season` with the enablement hint.
 
 Every push and pull request runs the deterministic half of this gate
 in the `validate` job of `.github/workflows/ci.yml`:
-`python3 -m pytest tests/ -x` then
-`python3 scripts/maintenance.py validate --skip-freshness`, on
-Python 3.14 (`actions/setup-python`) with the suite's only
-third-party deps installed via `pip install pytest pyyaml`. The job checks out `submodules: recursive` — the leaf checks
+`uv run --locked pytest tests/ -x -n auto --dist worksteal` then
+`uv run --locked scripts/maintenance.py validate --skip-freshness`, on
+Python 3.14 set up by `astral-sh/setup-uv` (with its uv cache), after
+`uv sync --locked` installs the environment pinned in `uv.lock`
+(pyyaml and tqdm, plus the dev group: pytest, pytest-xdist, ruff, ty,
+tiktoken). The job checks out `submodules: recursive` — the leaf checks
 enumerate `git -C shortest-path ls-files`, so an empty submodule dir
 would break them.
 

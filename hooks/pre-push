@@ -2,7 +2,8 @@
 # pre-push gate — the cheap tiers of `maintenance.py verify`.
 #
 # Catches the class of failures CI would flag before they leave the
-# machine: Python tests (~2s) and the compile gate (~seconds warm).
+# machine: Python tests (about a minute in parallel with pytest-xdist)
+# and the compile gate (~seconds warm).
 # The dashboard sweep and collision diff stay in CI — they take
 # minutes, not seconds.
 #
@@ -24,13 +25,22 @@ cd "$(git rev-parse --show-toplevel)"
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_QUARANTINE_PATH GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 
 if [ -z "$SKIP_TESTS" ]; then
-    echo "pre-push: python3 -m pytest tests/ -x -q"
-    python3 -m pytest tests/ -x -q
+    command -v uv >/dev/null 2>&1 || {
+        echo "pre-push: uv is required (https://docs.astral.sh/uv/); SKIP_TESTS=1 to skip" >&2
+        exit 1
+    }
+    echo "pre-push: ruff check, ruff format --check, ty check"
+    uv run --locked ruff check -q
+    uv run --locked ruff format --check -q
+    uv run --locked ty check -q
+    echo "pre-push: uv run --locked pytest tests/ -x -q -n auto --dist worksteal"
+    uv run --locked pytest tests/ -x -q -n auto --dist worksteal
 fi
 
 if [ -z "$SKIP_COMPILE" ]; then
-    echo "pre-push: ./gradlew compileTestJava"
-    ./gradlew compileTestJava -q
-    echo "pre-push: ./gradlew -p shortest-path checkstyleMain checkstyleTest"
-    ./gradlew -p shortest-path checkstyleMain checkstyleTest -q
+    # One invocation: the compile and the plugin's checkstyle run in parallel, on all cores but two.
+    workers=$(( $(getconf _NPROCESSORS_ONLN) - 2 ))
+    [ "$workers" -ge 1 ] || workers=1
+    echo "pre-push: ./gradlew --max-workers=$workers compileTestJava :shortest-path:checkstyleMain :shortest-path:checkstyleTest"
+    ./gradlew -q --max-workers="$workers" compileTestJava :shortest-path:checkstyleMain :shortest-path:checkstyleTest
 fi

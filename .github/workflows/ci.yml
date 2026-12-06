@@ -34,60 +34,47 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Compile test sources
-        run: ./gradlew compileTestJava --stacktrace
-        shell: bash
-
-      - name: Test the account model
-        # The account compiler and the canonical accounts.
-        run: ./gradlew :accounts:test --stacktrace
-        shell: bash
-
-      - name: Test shared routing
-        run: ./gradlew :routing:test --stacktrace
-        shell: bash
-
-      - name: Check the scenario suites and profiles
-        # Loads every suite (Java and route data), compiles the Java suites' accounts, and
-        # tests the profiles, the runner's frontends and the CLI.
+      - name: Compile, test and lint
+        # One Gradle invocation, so the projects' test tasks and the plugin's checkstyle run in
+        # parallel (gradle.properties) on one configured build. --tests binds to the task before it.
+        #   :accounts:test, :routing:test   the account model and shared routing
+        #   :test                           the scenario suites, profiles, runner frontends and CLI
+        #   :shortest-path:test             the plugin's three dependency-boundary lints; Gradle
+        #                                   fails a filter that matches no class, so the step
+        #                                   cannot pass vacuously
+        #   :shortest-path:checkstyle*      upstream CI lints the plugin; pin it here too
+        # --continue reports every failing task, not only the first.
         run: >-
-          ./gradlew :test --stacktrace
+          ./gradlew --continue --stacktrace
+          compileTestJava
+          :accounts:test
+          :routing:test
+          :test
           --tests 'shortestpath.scenarios.*' --tests 'shortestpath.profiles.*'
           --tests 'shortestpath.benchmark.*' --tests 'shortestpath.route.*'
           --tests 'shortestpath.dashboard.ConfigParityTest'
           --tests 'shortestpath.pathfinder.TargetReachabilityTest'
+          :shortest-path:test
+          --tests 'shortestpath.PluginDependencyRuleTest'
+          --tests 'shortestpath.requirement.RequirementPackageBoundaryTest'
+          --tests 'shortestpath.pathfinder.astar.AStarPackageDependencyTest'
+          :shortest-path:checkstyleMain
+          :shortest-path:checkstyleTest
         shell: bash
 
-
-      - name: Dependency boundary lint
-        # All three boundary lints live in the plugin repo's own test
-        # tree, so they ride the submodule suite and are enforceable for
-        # contributors working there directly. CI never runs that whole
-        # suite, so they get their own named --tests filters; Gradle
-        # fails a filter that matches no class, so the step cannot pass
-        # vacuously.
-        run: |
-          ./gradlew -p shortest-path test --stacktrace \
-            --tests 'shortestpath.PluginDependencyRuleTest' \
-            --tests 'shortestpath.requirement.RequirementPackageBoundaryTest' \
-            --tests 'shortestpath.pathfinder.astar.AStarPackageDependencyTest'
-        shell: bash
-
-      - name: Submodule checkstyle
-        # Upstream CI runs `check` (checkstyleMain + checkstyleTest) on the
-        # plugin; the tooling gate compiles but never lints the submodule,
-        # so violations only surface on the upstream PR. Pin it here.
-        run: >-
-          ./gradlew -p shortest-path checkstyleMain checkstyleTest
-          --stacktrace
-        shell: bash
+      - name: Set up uv
+        # setup-uv publishes no floating major tag after v7, so pin the release.
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.14"
+          enable-cache: true
 
       - name: Run a light benchmark through the benchmark task
         # Runs `benchmark` as collisionlab/osrs-benchmarks does (three scenarios, legacy and A*)
         # and checks the output as it reads it, so we know the task still works for it.
         # If you change the task's arguments, manifest format or output, update osrs-benchmarks
         # to match (src/osrs_benchmarks/tooling.py) and scripts/benchmark_smoke.py with it.
-        run: python3 scripts/benchmark_smoke.py
+        run: uv run --locked --no-dev scripts/benchmark_smoke.py
         shell: bash
 
   validate:
@@ -102,20 +89,28 @@ jobs:
           # git -C shortest-path ls-files — an empty submodule dir breaks them.
           submodules: recursive
 
-      - name: Set up Python 3.14
-        uses: actions/setup-python@v7
+      - name: Set up uv and Python 3.14
+        # Caches uv's package cache, keyed on uv.lock and pyproject.toml.
+        # setup-uv publishes no floating major tag after v7, so pin the release.
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.14"
-          cache: pip
+          enable-cache: true
 
-      - name: Install test dependencies
-        run: python3 -m pip install -r requirements.txt
+      - name: Install the locked environment
+        run: uv sync --locked
+
+      - name: Lint and type-check the Python code
+        run: |
+          uv run --locked ruff check --output-format github
+          uv run --locked ruff format --check
+          uv run --locked ty check --output-format github
 
       - name: Run Python test suite
-        run: python3 -m pytest tests/ -x
+        run: uv run --locked pytest tests/ -x -n auto --dist worksteal
 
       - name: Validate committed data
         # Deterministic checks only — freshness needs the upstream
         # remote plus network, drift needs a local cache/, and verify
         # runs the Gradle dashboard sweep; all stay local-only.
-        run: python3 scripts/maintenance.py validate --skip-freshness
+        run: uv run --locked scripts/maintenance.py validate --skip-freshness

@@ -44,11 +44,19 @@ Stdlib only. Runnable from any working directory.
 import re
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SOURCE_TSV = REPO_ROOT / "shortest-path" / "src" / "main" / "resources" / "transports" / "transports.tsv"
+SOURCE_TSV = (
+    REPO_ROOT / "shortest-path" / "src" / "main" / "resources" / "transports" / "transports.tsv"
+)
 OUTPUT_TSV = REPO_ROOT / ".planning" / "issues" / "duration-class-map.tsv"
 
+MIN_TOKENS_WITH_OPTION = 2  # a menuOption followed by at least one target token
+MIN_FIELDS = 11  # columns every row is padded to
 CLASSES = ("door", "gate", "ladder", "stairs", "cave-entrance", "ride", "other")
 
 # menuTarget substrings that map straight onto a class. Matched
@@ -172,17 +180,21 @@ def parse_object(obj_field: str) -> tuple[str, str, str]:
     tokens = obj_field.split()
     if tokens and tokens[-1].isdigit():
         tokens = tokens[:-1]
-        object_id = obj_field.split()[-1]
+        object_id = obj_field.rsplit(maxsplit=1)[-1]
     else:
         object_id = ""
-    if len(tokens) >= 2:
+    if len(tokens) >= MIN_TOKENS_WITH_OPTION:
         return tokens[0].lower(), " ".join(tokens[1:]).lower(), object_id
     if tokens:
         return "", tokens[0].lower(), object_id
     return "", "", object_id
 
 
-def classify(menu_option: str, menu_target: str, object_id: str = "") -> tuple[str, str]:
+def classify(
+    menu_option: str,
+    menu_target: str,
+    object_id: str = "",  # noqa: ARG001 - kept for a stable signature
+) -> tuple[str, str]:
     """Return (class, rule) for one parsed interaction triple.
 
     object_id is accepted for future disambiguation but is not currently
@@ -214,14 +226,14 @@ def classify(menu_option: str, menu_target: str, object_id: str = "") -> tuple[s
     return "other", "other"
 
 
-def iter_data_rows(path: Path):
+def iter_data_rows(path: Path) -> Iterator[tuple[int, list[str]]]:
     """Yield (line_number, fields) for each data row of a transports TSV.
 
     Comment lines (starting with '#', including the header) and blank lines
     are skipped. Every other line is split on tabs and yielded verbatim;
     trailing empty fields are preserved.
     """
-    with open(path, encoding="utf-8") as handle:
+    with path.open(encoding="utf-8") as handle:
         for lineno, line in enumerate(handle, 1):
             if line.startswith("#") or not line.strip():
                 continue
@@ -229,18 +241,19 @@ def iter_data_rows(path: Path):
 
 
 def main() -> int:
-    counts = {name: 0 for name in CLASSES}
+    """Write the duration-class map and print per-class counts."""
+    counts = dict.fromkeys(CLASSES, 0)
     rows_written = 0
 
     OUTPUT_TSV.parent.mkdir(parents=True, exist_ok=True)
-    with open(OUTPUT_TSV, "w", encoding="utf-8") as out:
+    with OUTPUT_TSV.open("w", encoding="utf-8") as out:
         out.write(
             "# line\torigin\tdestination\tobject\tmenu_option\tmenu_target\t"
             "object_id\tskills\titems\tquests\tvarbits\tvarplayers\tduration\t"
             "display\tinfo\tclass\trule\n"
         )
-        for lineno, fields in iter_data_rows(SOURCE_TSV):
-            fields = fields + [""] * (11 - len(fields))  # tolerate ragged rows
+        for lineno, row in iter_data_rows(SOURCE_TSV):
+            fields = row + [""] * (MIN_FIELDS - len(row))  # tolerate ragged rows
             object_field = fields[2]
             option, target, object_id = parse_object(object_field)
             cls, rule = classify(option, target, object_id)

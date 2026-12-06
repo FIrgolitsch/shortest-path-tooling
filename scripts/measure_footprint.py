@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure the stripped-source footprint of the plugin's src/main/java.
+r"""Measure the stripped-source footprint of the plugin's src/main/java.
 
 Stripping rule (shared definition so phases can re-measure):
   - `//` line comments and `/* */` / `/** */` block comments are removed
@@ -30,16 +30,18 @@ Output: TSV of <stripped-chars>\t<path> sorted by size desc, then package
 rollups, then the grand total, on stdout. With --csv FILE also writes the
 per-file table.
 """
+
 import argparse
 import csv
 import os
 import subprocess
 from collections import defaultdict
+from pathlib import Path
 
 SRC_ROOT = "src/main/java"
 
 
-def strip_comments(text):
+def strip_comments(text: str) -> str:
     """Remove // and /* */ comments, respecting string/char literals."""
     out = []
     i, n = 0, len(text)
@@ -83,7 +85,7 @@ def strip_comments(text):
             elif c == '"':
                 state = "code"
             i += 1
-        elif state == "chr":
+        else:  # state == "chr"
             out.append(c)
             if c == "\\" and i + 1 < n:
                 out.append(text[i + 1])
@@ -94,7 +96,7 @@ def strip_comments(text):
     return "".join(out)
 
 
-def stripped_size(text):
+def stripped_size(text: str) -> int:
     """Chars of the comment-free, blank-line-free source.
 
     Size = sum(len(line) + 1 for line in kept_lines) — every kept line
@@ -106,22 +108,25 @@ def stripped_size(text):
     return sum(len(ln) + 1 for ln in kept)
 
 
-def _decode(data):
-    """Bytes -> str without newline translation; undecodable bytes become
-    U+FFFD instead of aborting the run."""
+def _decode(data: bytes | str | None) -> str:
+    """Decode bytes without newline translation.
+
+    Undecodable bytes become U+FFFD instead of aborting the run.
+    """
     if isinstance(data, bytes):
         return data.decode("utf-8", errors="replace")
     return data or ""
 
 
-def git(repo, *args):
+def git(repo: str, *args: str) -> str:
+    """Run git in a repository and return its stdout as text."""
     # Capture bytes, not text: text=True applies universal-newline
     # translation (CRLF files would count one char per line fewer than
     # `wc -c`) and raises UnicodeDecodeError on a non-UTF-8 blob.
     try:
-        return _decode(subprocess.run(
-            ["git", "-C", repo, *args], check=True, capture_output=True
-        ).stdout)
+        return _decode(
+            subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True).stdout
+        )
     except subprocess.CalledProcessError as e:
         raise RuntimeError(
             f"git -C {repo} {' '.join(args)} failed with exit code "
@@ -129,34 +134,36 @@ def git(repo, *args):
         ) from e
 
 
-def files_at_ref(repo, ref):
+def files_at_ref(repo: str, ref: str) -> list[str]:
+    """List the Java source files under src/main/java at a ref."""
     names = git(repo, "ls-tree", "-r", "--name-only", ref, "--", SRC_ROOT)
     return [n for n in names.splitlines() if n.endswith(".java")]
 
 
-def require_files(repo, ref, files):
+def require_files(repo: str, ref: str, files: list[str]) -> list[str]:
     """Fail on an empty listing: `TOTAL 0 files` must never read as green."""
     if not files:
         raise RuntimeError(f"no {SRC_ROOT}/*.java files at {ref} in {repo}")
     return files
 
 
-def measure(repo, ref):
-    sizes = {}
+def measure(repo: str, ref: str) -> dict[str, int]:
+    """Return the stripped size of every Java source file at a ref."""
+    sizes: dict[str, int] = {}
     for path in require_files(repo, ref, files_at_ref(repo, ref)):
         content = git(repo, "show", f"{ref}:{path}")
         sizes[path] = stripped_size(content)
     return sizes
 
 
-def package_of(path):
+def package_of(path: str) -> str:
     """Package key = directory under src/main/java/, '.' for bare files."""
-    d = os.path.dirname(path)
+    d = path.rpartition("/")[0]  # the directory part, as os.path.dirname gives
     rel = os.path.relpath(d, SRC_ROOT)
     return rel.replace(os.sep, "/")
 
 
-def parse_refs(arg):
+def parse_refs(arg: str) -> list[str]:
     """`--ref` value → list of refs; comma-separated lists measure each."""
     refs = [r.strip() for r in arg.split(",")]
     if not all(refs):
@@ -164,7 +171,7 @@ def parse_refs(arg):
     return refs
 
 
-def report(sizes, top, show_ref=None):
+def report(sizes: dict[str, int], top: int, show_ref: str | None = None) -> None:
     """Print one ref's table, package rollups and grand total."""
     ranked = sorted(sizes.items(), key=lambda kv: (-kv[1], kv[0]))
     if show_ref is not None:
@@ -173,7 +180,7 @@ def report(sizes, top, show_ref=None):
     for path, sz in shown:
         print(f"{sz:>8}\t{path}")
 
-    pkgs = defaultdict(lambda: [0, 0])
+    pkgs: defaultdict[str, list[int]] = defaultdict(lambda: [0, 0])
     for path, sz in sizes.items():
         pk = pkgs[package_of(path)]
         pk[0] += sz
@@ -185,11 +192,14 @@ def report(sizes, top, show_ref=None):
     print(f"\nTOTAL\t{sum(sizes.values())}\t{len(sizes)} files")
 
 
-def main():
+def main() -> None:
+    """Measure the requested refs and print the report."""
     ap = argparse.ArgumentParser()
-    ap.add_argument("--ref", default="HEAD",
-                    help="git ref to measure; a comma-separated list "
-                         "measures each ref in turn")
+    ap.add_argument(
+        "--ref",
+        default="HEAD",
+        help="git ref to measure; a comma-separated list measures each ref in turn",
+    )
     ap.add_argument("--repo", default="shortest-path")
     ap.add_argument("--csv", default=None)
     ap.add_argument("--top", type=int, default=0, help="only print top N files")
@@ -204,7 +214,7 @@ def main():
     # Measure every ref before emitting anything: a ref that fails to
     # resolve fails the whole run non-zero rather than printing a
     # truncated-but-green table.
-    all_sizes = {}
+    all_sizes: dict[str, dict[str, int]] = {}
     for ref in refs:
         try:
             all_sizes[ref] = measure(args.repo, ref)
@@ -213,15 +223,14 @@ def main():
 
     multi = len(refs) > 1
     if args.csv:
-        with open(args.csv, "w", newline="") as f:
+        with Path(args.csv).open("w", newline="") as f:
             w = csv.writer(f)
             if multi:
                 w.writerow(["ref", "path", "stripped_chars"])
             else:
                 w.writerow(["path", "stripped_chars"])
             for ref in refs:
-                ranked = sorted(all_sizes[ref].items(),
-                                key=lambda kv: (-kv[1], kv[0]))
+                ranked = sorted(all_sizes[ref].items(), key=lambda kv: (-kv[1], kv[0]))
                 for path, sz in ranked:
                     if multi:
                         w.writerow([ref, path, sz])

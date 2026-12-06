@@ -133,7 +133,7 @@ tasks.register('dashboard', Test) {
             'dashboardSeasonal (default: false; tags the bundle so the frontend renders the ' +
             'Demonic Pacts League regions overlay), ' +
             'dashboardF2p (default: false; tags the bundle so the frontend tints members-only chunks), ' +
-            'dashboardThreads (parallel scenario workers, default: availableProcessors()-3).'
+            'dashboardThreads (parallel scenario workers, default: availableProcessors()-2, all cores on CI).'
     configureDashboard(it, dashboardSuite.get(), dashboardDataset.get(), dashboardBundle.get(), dashboardTitle.get())
     if (!providers.gradleProperty('dashboardSuite').isPresent() && dashboardDataset.get().isEmpty()) {
         // Sailing first, so the default routes are the newest bundle and still the one the site opens on
@@ -232,7 +232,7 @@ tasks.register('captureExpectedLengths', Test) {
             'dashboardFilter (capture only scenarios whose name or category contains it), ' +
             'dashboardProfile (default: auto — off above 200 scenarios; pass true/false to force), ' +
             'dashboardHeatmap (default: true), ' +
-            'dashboardThreads (parallel scenario workers, default: availableProcessors()-3).'
+            'dashboardThreads (parallel scenario workers, default: availableProcessors()-2, all cores on CI).'
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath
     useJUnit()

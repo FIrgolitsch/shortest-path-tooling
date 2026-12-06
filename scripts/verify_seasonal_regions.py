@@ -15,20 +15,25 @@ against the wiki's region categorization.
 Output: a table of mismatches grouped by relic.
 """
 
-import os
 import re
 import sys
-from collections import defaultdict
+from pathlib import Path
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BBOX_TSV = os.path.join(REPO, "src/test/resources/leagues_regions.tsv")
-TRANSPORTS = os.path.join(
-    REPO, "shortest-path/src/main/resources/transports/seasonal_transports.tsv"
-)
+BBox = tuple[str, int, int, int, int]
+Mismatch = tuple[int, str, int, int, str, str]
+
+# Kept as strings: callers compare and join them as plain paths.
+REPO = str(Path(__file__).absolute().parent.parent)
+BBOX_TSV = str(Path(REPO) / "src/test/resources/leagues_regions.tsv")
+TRANSPORTS = str(Path(REPO) / "shortest-path/src/main/resources/transports/seasonal_transports.tsv")
+
+BBOX_FIELDS = 5  # region, xMin, xMax, yMin, yMax
+MIN_TRANSPORT_FIELDS = 7  # through the display-info column
+REGION_OVERRIDE_COLUMN = 11
 
 
-def load_bboxes(path):
-    """Returns list of (region, xMin, xMax, yMin, yMax) in file order.
+def load_bboxes(path: str | Path) -> list[BBox]:
+    """Return the list of (region, xMin, xMax, yMin, yMax) in file order.
 
     Mirrors the generator grammar in
     ``LeagueRegionDumperTest.loadSourceBoxes``: rows split on any
@@ -41,9 +46,9 @@ def load_bboxes(path):
     diagnostic — a raw traceback would propagate through
     ``maintenance.py seasonal`` as an opaque failure.
     """
-    out = []
+    out: list[BBox] = []
     try:
-        f = open(path)
+        f = Path(path).open()  # noqa: SIM115 - only the open is guarded; the with below closes it
     except OSError as exc:
         sys.exit(f"cannot read {path}: {exc.strerror or exc}")
     with f:
@@ -52,10 +57,12 @@ def load_bboxes(path):
             if not s or s.startswith("#"):
                 continue
             parts = s.split()
-            if len(parts) != 5:
-                print(f"{path}:{lineno}: skipping bbox row with "
-                      f"{len(parts)} fields (expected 5): {s!r}",
-                      file=sys.stderr)
+            if len(parts) != BBOX_FIELDS:
+                print(
+                    f"{path}:{lineno}: skipping bbox row with "
+                    f"{len(parts)} fields (expected 5): {s!r}",
+                    file=sys.stderr,
+                )
                 continue
             r, x1, x2, y1, y2 = parts
             try:
@@ -63,20 +70,19 @@ def load_bboxes(path):
             except ValueError:
                 sys.exit(f"{path}:{lineno}: malformed bbox line: {s}")
             if x1 > x2 or y1 > y2:
-                print(f"{path}:{lineno}: skipping inverted bbox: {s!r}",
-                      file=sys.stderr)
+                print(f"{path}:{lineno}: skipping inverted bbox: {s!r}", file=sys.stderr)
                 continue
             out.append((r.upper(), x1, x2, y1, y2))
     return out
 
 
-def classify_chunk(cx, cy, bboxes):
+def classify_chunk(cx: int, cy: int, bboxes: list[BBox]) -> str:
     """Mimic LeagueRegionDumperTest: pick bbox with greatest overlap; ties -> earliest in file."""
     chunk_x_min = cx * 64
     chunk_x_max = chunk_x_min + 63
     chunk_y_min = cy * 64
     chunk_y_max = chunk_y_min + 63
-    best = None
+    best: str | None = None
     best_area = 0
     for r, x1, x2, y1, y2 in bboxes:
         ox1 = max(chunk_x_min, x1)
@@ -92,7 +98,8 @@ def classify_chunk(cx, cy, bboxes):
     return best or "NEUTRAL"
 
 
-def classify_tile(x, y, bboxes):
+def classify_tile(x: int, y: int, bboxes: list[BBox]) -> str:
+    """Return the region of the chunk that contains a tile."""
     cx = x >> 6
     cy = y >> 6
     return classify_chunk(cx, cy, bboxes)
@@ -291,48 +298,111 @@ EVIL_EYE = {
 # mismatched.
 MUSHROOM = {
     "ASGARNIA": [
-        "AIQ", "Entrana", "Falador Farm", "Falador Park",
-        "Port Sarim", "Rimmington", "Taverley", "Troll Stronghold",
+        "AIQ",
+        "Entrana",
+        "Falador Farm",
+        "Falador Park",
+        "Port Sarim",
+        "Rimmington",
+        "Taverley",
+        "Troll Stronghold",
     ],
     "DESERT": [
-        "AKP", "BIQ", "DLQ", "Al Kharid",
+        "AKP",
+        "BIQ",
+        "DLQ",
+        "Al Kharid",
     ],
     "FREMENNIK": [
-        "AJR", "AJS", "ALP", "CIP", "DKS",
-        "Etceteria", "Weiss",
+        "AJR",
+        "AJS",
+        "ALP",
+        "CIP",
+        "DKS",
+        "Etceteria",
+        "Weiss",
     ],
     "KANDARIN": [
-        "AIR", "AKQ", "AKS", "ALS", "BIS", "BKP", "BLR",
-        "CIQ", "CJR", "CLR", "CLS", "DJP",
-        "Ardougne Monastery", "Battlefield of Khazard", "Catherby",
-        "Feldip Hills", "Myths' Guild", "North of Ardougne",
-        "North of McGrubor's Wood", "Poison Waste", "Tree Gnome Stronghold",
-        "Tree Gnome Village", "White Wolf Mountain", "Yanille",
+        "AIR",
+        "AKQ",
+        "AKS",
+        "ALS",
+        "BIS",
+        "BKP",
+        "BLR",
+        "CIQ",
+        "CJR",
+        "CLR",
+        "CLS",
+        "DJP",
+        "Ardougne Monastery",
+        "Battlefield of Khazard",
+        "Catherby",
+        "Feldip Hills",
+        "Myths' Guild",
+        "North of Ardougne",
+        "North of McGrubor's Wood",
+        "Poison Waste",
+        "Tree Gnome Stronghold",
+        "Tree Gnome Village",
+        "White Wolf Mountain",
+        "Yanille",
     ],
     "KARAMJA": [
-        "BJR", "BLP", "CKR", "DKP",
-        "Brimhaven", "Tai Bwo Wannai",
+        "BJR",
+        "BLP",
+        "CKR",
+        "DKP",
+        "Brimhaven",
+        "Tai Bwo Wannai",
     ],
     "KOUREND": [
-        "BLS", "CIR", "CIS", "DJR",
-        "Farming Guild", "Hosidius",
+        "BLS",
+        "CIR",
+        "CIS",
+        "DJR",
+        "Farming Guild",
+        "Hosidius",
     ],
     "MISTHALIN": [
-        "BJP", "CLP", "DIS", "DKR",
-        "Champions' Guild", "Draynor Manor", "Fossil Island", "Grand Exchange",
-        "Lumbridge", "North of Seth Groats", "Underwater", "Varrock",
+        "BJP",
+        "CLP",
+        "DIS",
+        "DKR",
+        "Champions' Guild",
+        "Draynor Manor",
+        "Fossil Island",
+        "Grand Exchange",
+        "Lumbridge",
+        "North of Seth Groats",
+        "Underwater",
+        "Varrock",
     ],
     "MORYTANIA": [
-        "ALQ", "BIP", "BKR", "CKS", "DLS",
-        "Canifis", "Harmony Island", "Port Phasmatys",
+        "ALQ",
+        "BIP",
+        "BKR",
+        "CKS",
+        "DLS",
+        "Canifis",
+        "Harmony Island",
+        "Port Phasmatys",
     ],
     "TIRANNWN": [
-        "BJS", "DLR",
-        "Lletya", "Prifddinas",
+        "BJS",
+        "DLR",
+        "Lletya",
+        "Prifddinas",
     ],
     "VARLAMORE": [
-        "AIS", "AJP", "CKQ",
-        "Aldarin", "Auburnvale", "Kastori", "Locus Oasis", "Nemus Retreat",
+        "AIS",
+        "AJP",
+        "CKQ",
+        "Aldarin",
+        "Auburnvale",
+        "Kastori",
+        "Locus Oasis",
+        "Nemus Retreat",
         "Ortus Farm",
     ],
 }
@@ -348,50 +418,111 @@ MUSHROOM = {
 # mismatched.
 BRIEFCASE = {
     "ASGARNIA": [
-        "Ancient Prison", "Camdozaal", "Crafting Guild",
-        "Falador", "Mining Guild", "Motherlode Mine", "Port Sarim",
-        "Rogues' Den", "Void Knights' Outpost", "Warriors' Guild",
+        "Ancient Prison",
+        "Camdozaal",
+        "Crafting Guild",
+        "Falador",
+        "Mining Guild",
+        "Motherlode Mine",
+        "Port Sarim",
+        "Rogues' Den",
+        "Void Knights' Outpost",
+        "Warriors' Guild",
     ],
     "DESERT": [
-        "Al Kharid", "Emir's Arena", "Mage Training Arena", "Nardah",
-        "Shantay Pass", "Sophanem", "Tombs of Amascut", "Unkah",
+        "Al Kharid",
+        "Emir's Arena",
+        "Mage Training Arena",
+        "Nardah",
+        "Shantay Pass",
+        "Sophanem",
+        "Tombs of Amascut",
+        "Unkah",
     ],
     "FREMENNIK": [
-        "Blast Furnace", "Etceteria", "Jatizso", "Keldagrim",
-        "Lunar Isle", "Neitiznot", "Peer the Seer",
+        "Blast Furnace",
+        "Etceteria",
+        "Jatizso",
+        "Keldagrim",
+        "Lunar Isle",
+        "Neitiznot",
+        "Peer the Seer",
     ],
     "KANDARIN": [
-        "Ape Atoll", "Ardougne", "Barbarian", "Castle Wars", "Catherby",
-        "Corsair Cove", "Fishing Guild", "Gnome Stronghold", "Legends' Guild",
-        "Myths' Guild", "Ourania", "Piscatoris", "Port Khazard",
-        "Seers' Village", "Yanille",
+        "Ape Atoll",
+        "Ardougne",
+        "Barbarian",
+        "Castle Wars",
+        "Catherby",
+        "Corsair Cove",
+        "Fishing Guild",
+        "Gnome Stronghold",
+        "Legends' Guild",
+        "Myths' Guild",
+        "Ourania",
+        "Piscatoris",
+        "Port Khazard",
+        "Seers' Village",
+        "Yanille",
     ],
     "KARAMJA": [
-        "Mor Ul Rek", "Rionasta", "Shilo Village", "Tzhaar City",
+        "Mor Ul Rek",
+        "Rionasta",
+        "Shilo Village",
+        "Tzhaar City",
     ],
     "KOUREND": [
-        "Arceuus", "Blast mine", "Chambers of Xeric", "Charcoal camp",
-        "Ent dungeon", "Farming Guild", "Hosidius", "Kourend Castle",
-        "Land's End", "Lovakengj", "Mount Karuulm", "Port Piscarilius",
-        "Saltpetre mine", "Shayzien", "Sulphur mine", "Vinery",
-        "Wintertodt", "Woodcutting Guild",
+        "Arceuus",
+        "Blast mine",
+        "Chambers of Xeric",
+        "Charcoal camp",
+        "Ent dungeon",
+        "Farming Guild",
+        "Hosidius",
+        "Kourend Castle",
+        "Land's End",
+        "Lovakengj",
+        "Mount Karuulm",
+        "Port Piscarilius",
+        "Saltpetre mine",
+        "Shayzien",
+        "Sulphur mine",
+        "Vinery",
+        "Wintertodt",
+        "Woodcutting Guild",
     ],
     "MORYTANIA": [
-        "Burgh de Rott", "Canifis", "Darkmeyer", "Hallowed Sepulchre",
-        "Mos Le'Harmless", "Port Phasmatys", "Tarn's Lair", "Trouble Brewing",
+        "Burgh de Rott",
+        "Canifis",
+        "Darkmeyer",
+        "Hallowed Sepulchre",
+        "Mos Le'Harmless",
+        "Port Phasmatys",
+        "Tarn's Lair",
+        "Trouble Brewing",
         "Ver Sinhaza",
     ],
     "TIRANNWN": [
-        "Gauntlet", "Lletya", "Prifddinas", "Trahaearn mine",
+        "Gauntlet",
+        "Lletya",
+        "Prifddinas",
+        "Trahaearn mine",
     ],
     "VARLAMORE": [
-        "Aldarin", "Auburn",   # matches both "Auburn Valley" pins + "Auburnvale" TSV
-        "Cam Torum", "Civitas illa Fortis", "Fortis Colosseum",
-        "Hueycoatl", "Hunter Guild", "Mistrock", "Quetzacalli Gorge",
+        "Aldarin",
+        "Auburn",  # matches both "Auburn Valley" pins + "Auburnvale" TSV
+        "Cam Torum",
+        "Civitas illa Fortis",
+        "Fortis Colosseum",
+        "Hueycoatl",
+        "Hunter Guild",
+        "Mistrock",
+        "Quetzacalli Gorge",
         "Tal Teklan",
     ],
     "WILDERNESS": [
-        "Ferox Enclave", "Mage Arena",
+        "Ferox Enclave",
+        "Mage Arena",
     ],
 }
 
@@ -402,24 +533,20 @@ BRIEFCASE = {
 _CODE_KEY = re.compile(r"[A-Z]{3}")
 
 
-def expected_region(display_info, table):
-    """Longest-key-wins match over the post-colon display text.
+def expected_region(display_info: str, table: dict[str, list[str]]) -> str | None:
+    """Return the region of the longest-key match over the post-colon display text.
 
     Name keys match as case-insensitive substrings; 3-letter code keys
-    match only as whole words. Returns the region or None.
+    match only as whole words. Returns None when nothing matches.
     """
-    if ":" in display_info:
-        rest = display_info.split(":", 1)[1].strip()
-    else:
-        rest = display_info
+    rest = display_info.split(":", 1)[1].strip() if ":" in display_info else display_info
     rest_lc = rest.lower()
-    best_region = None
+    best_region: str | None = None
     best_len = 0
     for region, keys in table.items():
         for k in keys:
             if _CODE_KEY.fullmatch(k):
-                hit = re.search(rf"\b{k}\b", rest,
-                                re.IGNORECASE) is not None
+                hit = re.search(rf"\b{k}\b", rest, re.IGNORECASE) is not None
             else:
                 hit = k.lower() in rest_lc
             if hit and len(k) > best_len:
@@ -428,29 +555,32 @@ def expected_region(display_info, table):
     return best_region
 
 
-def main():
+def main() -> None:
+    """Print the mismatches between the region tables and the transports file."""
     bboxes = load_bboxes(BBOX_TSV)
     if not bboxes:
         sys.exit(f"no bboxes loaded from {BBOX_TSV}")
 
-    mismatches_alacrity = []
-    mismatches_evileye = []
-    mismatches_mushroom = []
-    briefcase_neutral = []
-    unmapped = []
+    mismatches_alacrity: list[Mismatch] = []
+    mismatches_evileye: list[Mismatch] = []
+    mismatches_mushroom: list[Mismatch] = []
+    briefcase_neutral: list[Mismatch] = []
+    unmapped: list[tuple[int, str, int, int, str]] = []
 
     try:
-        transports = open(TRANSPORTS)
+        transports = Path(TRANSPORTS).open()  # noqa: SIM115 - only the open is guarded
     except OSError as exc:
-        sys.exit(f"cannot read {TRANSPORTS}: {exc.strerror or exc} — "
-                 f"is the shortest-path submodule initialized?")
+        sys.exit(
+            f"cannot read {TRANSPORTS}: {exc.strerror or exc} — "
+            f"is the shortest-path submodule initialized?"
+        )
     with transports as f:
         for lineno, raw in enumerate(f, 1):
             line = raw.rstrip("\n")
             if not line.strip() or line.startswith("#"):
                 continue
             parts = line.split("\t")
-            if len(parts) < 7:
+            if len(parts) < MIN_TRANSPORT_FIELDS:
                 continue
             dest = parts[0].strip()
             display = parts[6].strip()
@@ -465,7 +595,9 @@ def main():
             # PathfinderConfig.isTransportRegionAllowed uses it as the
             # effective destination region — treat the row as matching
             # the override for verification purposes.
-            override = parts[11].strip() if len(parts) > 11 else ""
+            override = (
+                parts[REGION_OVERRIDE_COLUMN].strip() if len(parts) > REGION_OVERRIDE_COLUMN else ""
+            )
             if override:
                 actual = override.upper()
 
@@ -494,33 +626,21 @@ def main():
                 elif exp != actual:
                     briefcase_neutral.append((lineno, display, x, y, actual, exp))
 
-    def print_section(title, rows):
-        print(
-            f"\n=== {title} ({len(rows)} mismatch{'es' if len(rows) != 1 else ''}) ==="
-        )
+    def print_section(title: str, rows: list[Mismatch]) -> None:
+        print(f"\n=== {title} ({len(rows)} mismatch{'es' if len(rows) != 1 else ''}) ===")
         if not rows:
             return
         for r in rows:
             ln, disp, x, y, actual, exp = r
-            print(
-                f"  L{ln:<4} ({x:>5},{y:>5})  actual={actual:<12} expected={exp:<12}  {disp}"
-            )
+            print(f"  L{ln:<4} ({x:>5},{y:>5})  actual={actual:<12} expected={exp:<12}  {disp}")
 
-    print_section(
-        "Map of Alacrity mismatches (wiki vs chunk-classifier)", mismatches_alacrity
-    )
+    print_section("Map of Alacrity mismatches (wiki vs chunk-classifier)", mismatches_alacrity)
     print_section("Evil Eye mismatches (wiki vs chunk-classifier)", mismatches_evileye)
-    print_section(
-        "Fairy Mushroom mismatches (wiki vs chunk-classifier)", mismatches_mushroom
-    )
-    print_section(
-        "Banker's Briefcase mismatches (wiki vs chunk-classifier)", briefcase_neutral
-    )
+    print_section("Fairy Mushroom mismatches (wiki vs chunk-classifier)", mismatches_mushroom)
+    print_section("Banker's Briefcase mismatches (wiki vs chunk-classifier)", briefcase_neutral)
 
     if unmapped:
-        print(
-            f"\n=== Unmapped display names ({len(unmapped)}) — not found in wiki tables ==="
-        )
+        print(f"\n=== Unmapped display names ({len(unmapped)}) — not found in wiki tables ===")
         for r in unmapped:
             ln, disp, x, y, actual = r
             print(f"  L{ln:<4} ({x:>5},{y:>5})  actual={actual:<12} {disp}")

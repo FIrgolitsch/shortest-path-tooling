@@ -31,7 +31,7 @@ git remote add origin https://github.com/<you>/shortest-path.git
 git remote set-url --push upstream no-push   # belt and braces
 ```
 
-Then install Python deps (`pip install -r requirements.txt`), fetch a
+Then set up the Python environment with [uv](https://docs.astral.sh/uv/) (`uv sync`), fetch a
 local game cache once (`python3 scripts/maintenance.py cache`) — the
 dumpers and probes need `cache/` + `keys.json`, both gitignored — and
 install the pre-push gate:
@@ -40,7 +40,8 @@ install the pre-push gate:
 ln -sf ../../hooks/pre-push .git/hooks/pre-push
 ```
 
-It runs the two fast CI tiers before every push (pytest ~2s +
+It runs the two fast CI tiers before every push (pytest, about a
+minute in parallel through `uv run`, +
 `compileTestJava`), so a red pipeline is caught on your machine instead
 of in review. Escape hatches: `SKIP_TESTS=1`, `SKIP_COMPILE=1`,
 `git push --no-verify`.

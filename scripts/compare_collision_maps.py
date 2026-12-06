@@ -15,32 +15,32 @@ import argparse
 import sys
 from collections import Counter
 from pathlib import Path
-from typing import Dict, Tuple
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from collision_zip import (  # noqa: E402
-    CollisionMap,
+from collision_zip import (
     FLAG_E,
     FLAG_N,
     FLAG_WALL_E,
     FLAG_WALL_N,
     REGION_SIZE,
+    CollisionMap,
 )
 
 FLAGS = (FLAG_N, FLAG_E)
 WALL_FLAGS = (FLAG_WALL_N, FLAG_WALL_E)
+MAX_LISTED_REGIONS = 8
 
 
-def region_planes(m: CollisionMap, key: Tuple[int, int]) -> int:
+def region_planes(m: CollisionMap, key: tuple[int, int]) -> int:
+    """Return the number of planes stored for a region, or 0 when it is absent."""
     region = m.regions.get(key)
     return region[1] if region else 0
 
 
-def compare_region(old: CollisionMap, new: CollisionMap,
-                   key: Tuple[int, int]) -> Dict[str, int]:
+def compare_region(old: CollisionMap, new: CollisionMap, key: tuple[int, int]) -> Counter[str]:
+    """Count edge-flag differences between two maps for one region."""
     rx, ry = key
     pmax = max(region_planes(old, key), region_planes(new, key))
-    stats = Counter()
+    stats: Counter[str] = Counter()
     for p in range(pmax):
         for ly in range(REGION_SIZE):
             for lx in range(REGION_SIZE):
@@ -66,31 +66,40 @@ def compare_region(old: CollisionMap, new: CollisionMap,
     return stats
 
 
-def probe(maps: Dict[str, CollisionMap], wx: int, wy: int, p: int) -> None:
+def probe(maps: dict[str, CollisionMap], wx: int, wy: int, p: int) -> None:
+    """Print the edge state at one world tile in each map."""
     for label, m in maps.items():
-        print(f"{label} ({wx},{wy},{p}): N={int(m.n(wx, wy, p))} "
-              f"E={int(m.e(wx, wy, p))} S={int(m.s(wx, wy, p))} "
-              f"W={int(m.w(wx, wy, p))} "
-              f"wallN={int(m.wall_n(wx, wy, p))} "
-              f"wallE={int(m.wall_e(wx, wy, p))} "
-              f"wallS={int(m.wall_s(wx, wy, p))} "
-              f"wallW={int(m.wall_w(wx, wy, p))}")
+        print(
+            f"{label} ({wx},{wy},{p}): N={int(m.n(wx, wy, p))} "
+            f"E={int(m.e(wx, wy, p))} S={int(m.s(wx, wy, p))} "
+            f"W={int(m.w(wx, wy, p))} "
+            f"wallN={int(m.wall_n(wx, wy, p))} "
+            f"wallE={int(m.wall_e(wx, wy, p))} "
+            f"wallS={int(m.wall_s(wx, wy, p))} "
+            f"wallW={int(m.wall_w(wx, wy, p))}"
+        )
 
 
 def main() -> int:
+    """Run the comparison and print the totals."""
     ap = argparse.ArgumentParser()
     ap.add_argument("old")
     ap.add_argument("new")
-    ap.add_argument("--probe", nargs=3, type=int, metavar=("X", "Y", "PLANE"),
-                    action="append", help="Print four-edge state for a world tile")
-    ap.add_argument("--top", type=int, default=10,
-                    help="Show top-N regions with most changes")
+    ap.add_argument(
+        "--probe",
+        nargs=3,
+        type=int,
+        metavar=("X", "Y", "PLANE"),
+        action="append",
+        help="Print four-edge state for a world tile",
+    )
+    ap.add_argument("--top", type=int, default=10, help="Show top-N regions with most changes")
     args = ap.parse_args()
 
     old = CollisionMap(Path(args.old))
     new = CollisionMap(Path(args.new))
 
-    totals = Counter()
+    totals: Counter[str] = Counter()
     per_region = []
     keys = set(old.regions) | set(new.regions)
     for k in keys:
@@ -98,8 +107,9 @@ def main() -> int:
         totals.update(s)
         changes = s.get("opened_to_blocked", 0) + s.get("blocked_to_opened", 0)
         if changes:
-            per_region.append((k, changes, s.get("opened_to_blocked", 0),
-                               s.get("blocked_to_opened", 0)))
+            per_region.append(
+                (k, changes, s.get("opened_to_blocked", 0), s.get("blocked_to_opened", 0))
+            )
 
     only_old = sorted(set(old.regions) - set(new.regions))
     only_new = sorted(set(new.regions) - set(old.regions))
@@ -107,9 +117,11 @@ def main() -> int:
     print("=" * 60)
     print(f"Regions in old: {len(old.regions)}  new: {len(new.regions)}")
     if only_old:
-        print(f"Removed regions ({len(only_old)}): {only_old[:8]}{'...' if len(only_old)>8 else ''}")
+        more = "..." if len(only_old) > MAX_LISTED_REGIONS else ""
+        print(f"Removed regions ({len(only_old)}): {only_old[:MAX_LISTED_REGIONS]}{more}")
     if only_new:
-        print(f"Added regions   ({len(only_new)}): {only_new[:8]}{'...' if len(only_new)>8 else ''}")
+        more = "..." if len(only_new) > MAX_LISTED_REGIONS else ""
+        print(f"Added regions   ({len(only_new)}): {only_new[:MAX_LISTED_REGIONS]}{more}")
     print()
     print("Edge totals:")
     for k in ("both_open", "both_blocked", "opened_to_blocked", "blocked_to_opened"):
@@ -119,7 +131,7 @@ def main() -> int:
         print(f"  {k:>22}: {totals[k]:>12,}")
     changed = totals["opened_to_blocked"] + totals["blocked_to_opened"]
     total = sum(totals.values()) or 1
-    print(f"  {'changed':>22}: {changed:>12,} ({100.0*changed/total:.4f}%)")
+    print(f"  {'changed':>22}: {changed:>12,} ({100.0 * changed / total:.4f}%)")
     print(f"  {'total edges scanned':>22}: {total:>12,}")
     print()
 
@@ -127,8 +139,10 @@ def main() -> int:
     print(f"Top {args.top} most-changed regions (region_x, region_y):")
     for (rx, ry), c, o2b, b2o in per_region[: args.top]:
         bx, by = rx * REGION_SIZE, ry * REGION_SIZE
-        print(f"  ({rx:>2},{ry:>2}) world ~({bx},{by})  changed={c:>6}  "
-              f"+blocked={o2b:>6}  -blocked={b2o:>6}")
+        print(
+            f"  ({rx:>2},{ry:>2}) world ~({bx},{by})  changed={c:>6}  "
+            f"+blocked={o2b:>6}  -blocked={b2o:>6}"
+        )
 
     if args.probe:
         print()

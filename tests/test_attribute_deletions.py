@@ -3,26 +3,23 @@
 Every git call goes through the module's single ``git`` seam, so tests
 monkeypatch ``ad.git`` (or ``ad.subprocess.run`` for the seam itself)
 with argv-bucketing fakes — no test touches the real submodule or the
-network.  The script is loaded via importlib because ``scripts/`` has no
-``__init__.py``.
+network.  The script is imported by name because pytest puts ``scripts/`` on the
+import path.
 """
 
-import importlib.util
 import subprocess
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
-ROOT = Path(__file__).resolve().parent.parent
-SCRIPT_PATH = ROOT / "scripts" / "attribute_deletions.py"
-FIXTURES = Path(__file__).resolve().parent / "fixtures"
+import attribute_deletions as ad
 
-spec = importlib.util.spec_from_file_location(
-    "attribute_deletions", SCRIPT_PATH)
-ad = importlib.util.module_from_spec(spec)
-sys.modules["attribute_deletions"] = ad
-spec.loader.exec_module(ad)
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 TAGS = ["v1.22.2", "v1.22.3", "v1.22.4", "v1.22.5"]
 POST = "post-v1.22.5"
@@ -34,14 +31,16 @@ SHA_EARLY = "0de5c0de0de5c0de0de5c0de0de5c0de0de5c0de"  # earliest tag v1.22.2
 SHA_POST = "beefbeefbeefbeefbeefbeefbeefbeefbeefbeef"  # in no release tag
 
 
-def cp(cmd, stdout="", stderr="", rc=0):
+def cp(
+    cmd: list[str], stdout: str = "", stderr: str = "", rc: int = 0
+) -> subprocess.CompletedProcess[str]:
     return subprocess.CompletedProcess(cmd, rc, stdout, stderr)
 
 
-def load_sections(name):
+def load_sections(name: str) -> dict[str, str]:
     """Parse `=== key ===` sections of a fixture into {key: text}."""
-    out = {}
-    cur = None
+    out: dict[str, str] = {}
+    cur: str | None = None
     for line in (FIXTURES / name).read_text().splitlines(keepends=True):
         stripped = line.strip()
         if stripped.startswith("=== ") and stripped.endswith(" ==="):
@@ -52,7 +51,7 @@ def load_sections(name):
     return out
 
 
-def attr_kind(args):
+def attr_kind(args: tuple[str, ...]) -> str:
     """Bucket one git(argv) call into the pipeline step it performs."""
     if args and args[0] == "log":
         return "subject"
@@ -65,17 +64,22 @@ def attr_kind(args):
     return f"other:{args}"
 
 
-def make_fake_git(calls=None, diff_text=None, subject="cafebabe smoke commit"):
-    """argv-bucketing fake for ``ad.git`` — ``log`` answers the canned
-    subject line, ``show -U0`` the diff fixture, ``blame --porcelain``
-    the per-file porcelain sections, ``tag --contains`` the per-sha tag
-    lists.  Anything else fails loudly."""
-    diff = (FIXTURES / "attr_show_u0.diff").read_text() \
-        if diff_text is None else diff_text
+def make_fake_git(
+    calls: list[list[str]] | None = None,
+    diff_text: str | None = None,
+    subject: str = "cafebabe smoke commit",
+) -> Callable[..., str]:
+    """Return an argv-bucketing fake for ``ad.git``.
+
+    ``log`` answers the canned subject line, ``show -U0`` the diff fixture,
+    ``blame --porcelain`` the per-file porcelain sections, ``tag --contains``
+    the per-sha tag lists.  Anything else fails loudly.
+    """
+    diff = (FIXTURES / "attr_show_u0.diff").read_text() if diff_text is None else diff_text
     blame = load_sections("attr_blame_porcelain.txt")
     tags = load_sections("attr_tag_contains.txt")
 
-    def fake_git(repo, *args):
+    def fake_git(repo: str, *args: str) -> str:
         if calls is not None:
             calls.append([repo, *args])
         kind = attr_kind(args)
@@ -95,10 +99,10 @@ def make_fake_git(calls=None, diff_text=None, subject="cafebabe smoke commit"):
 # ---------- git() seam ----------
 
 
-def test_git_invokes_subprocess_with_list_argv(monkeypatch):
-    calls = {}
+def test_git_invokes_subprocess_with_list_argv(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: dict[str, object] = {}
 
-    def fake_run(cmd, **kwargs):
+    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         calls["cmd"] = cmd
         calls.update(kwargs)
         return cp(cmd, stdout="ok\n")
@@ -113,8 +117,8 @@ def test_git_invokes_subprocess_with_list_argv(monkeypatch):
     assert "shell" not in calls
 
 
-def test_git_surfaces_stderr_on_failure(monkeypatch):
-    def fake_run(cmd, **kwargs):
+def test_git_surfaces_stderr_on_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_run(cmd: list[str], **_kwargs: object) -> None:
         raise subprocess.CalledProcessError(128, cmd, stderr="fatal: boom\n")
 
     monkeypatch.setattr(ad.subprocess, "run", fake_run)
@@ -125,7 +129,7 @@ def test_git_surfaces_stderr_on_failure(monkeypatch):
 # ---------- parse_show_u0 ----------
 
 
-def test_parse_show_u0_collects_contiguous_runs_per_file():
+def test_parse_show_u0_collects_contiguous_runs_per_file() -> None:
     rows = ad.parse_show_u0((FIXTURES / "attr_show_u0.diff").read_text())
     assert rows == [
         (FILE_A, [(10, 12), (40, 40)]),
@@ -133,25 +137,23 @@ def test_parse_show_u0_collects_contiguous_runs_per_file():
     ]
 
 
-def test_parse_show_u0_keeps_disjoint_runs_separate_within_a_hunk():
+def test_parse_show_u0_keeps_disjoint_runs_separate_within_a_hunk() -> None:
     diff = (
         "diff --git a/src/main/java/x/F.java b/src/main/java/x/F.java\n"
         "@@ -5,3 +5,2 @@\n"
         "-a\n+x\n-b\n-c\n+y\n"
     )
-    assert ad.parse_show_u0(diff) == [
-        ("src/main/java/x/F.java", [(5, 5), (6, 7)])
-    ]
+    assert ad.parse_show_u0(diff) == [("src/main/java/x/F.java", [(5, 5), (6, 7)])]
 
 
-def test_parse_show_u0_empty_diff_yields_no_rows():
+def test_parse_show_u0_empty_diff_yields_no_rows() -> None:
     assert ad.parse_show_u0("") == []
 
 
 # ---------- parse_blame_porcelain ----------
 
 
-def test_parse_blame_porcelain_maps_final_lines_to_shas():
+def test_parse_blame_porcelain_maps_final_lines_to_shas() -> None:
     sections = load_sections("attr_blame_porcelain.txt")
     line_sha = ad.parse_blame_porcelain(sections[FILE_A])
     assert line_sha.get(10) == SHA_EARLY
@@ -163,17 +165,17 @@ def test_parse_blame_porcelain_maps_final_lines_to_shas():
 # ---------- attribute() pipeline ----------
 
 
-def test_attribute_rolls_mixed_era_run_up_to_max_bucket(monkeypatch):
+def test_attribute_rolls_mixed_era_run_up_to_max_bucket(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ad, "git", make_fake_git())
     rows = ad.attribute("repo", "c0ffee", TAGS, POST)
     assert rows == [
         (FILE_A, 10, 12, "v1.22.4"),  # sha2/sha2/sha1 -> max bucket
         (FILE_A, 40, 40, "v1.22.2"),  # sha2 -> earliest containing tag
-        (FILE_B, 7, 7, POST),         # sha3 in no tag -> post lane
+        (FILE_B, 7, 7, POST),  # sha3 in no tag -> post lane
     ]
 
 
-def test_attribute_blames_parent_and_separates_pathspecs(monkeypatch):
+def test_attribute_blames_parent_and_separates_pathspecs(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = []
     monkeypatch.setattr(ad, "git", make_fake_git(calls=calls))
     ad.attribute("repo", "c0ffee", TAGS, POST)
@@ -201,17 +203,17 @@ def test_attribute_blames_parent_and_separates_pathspecs(monkeypatch):
 # ---------- main() ----------
 
 
-def test_main_prints_legend_then_tsv_rows(monkeypatch, capsys):
+def test_main_prints_legend_then_tsv_rows(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     monkeypatch.setattr(ad, "git", make_fake_git())
-    monkeypatch.setattr(
-        sys, "argv", ["attribute_deletions.py", "--commit", "c0ffee"])
+    monkeypatch.setattr(sys, "argv", ["attribute_deletions.py", "--commit", "c0ffee"])
     assert ad.main() == 0
     out = capsys.readouterr().out.splitlines()
     assert len(out) == 6
     assert out[0] == "# attribution cafebabe smoke commit"
     assert out[1] == "# file\tparent-lines\tsegment"
-    assert out[2] == \
-        "# blame=last-touch; mixed-era hunks roll up by max-bucket"
+    assert out[2] == "# blame=last-touch; mixed-era hunks roll up by max-bucket"
     assert out[3:] == [
         f"{FILE_A}\t10-12\tv1.22.4",
         f"{FILE_A}\t40\tv1.22.2",
@@ -219,11 +221,12 @@ def test_main_prints_legend_then_tsv_rows(monkeypatch, capsys):
     ]
 
 
-def test_main_zero_deletions_prints_header_only(monkeypatch, capsys):
+def test_main_zero_deletions_prints_header_only(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     monkeypatch.setattr(ad, "git", make_fake_git(diff_text=""))
-    monkeypatch.setattr(
-        sys, "argv", ["attribute_deletions.py", "--commit", "c0ffee"])
+    monkeypatch.setattr(sys, "argv", ["attribute_deletions.py", "--commit", "c0ffee"])
     assert ad.main() == 0
     lines = capsys.readouterr().out.splitlines()
     assert len(lines) == 3
-    assert all(l.startswith("#") for l in lines)
+    assert all(line.startswith("#") for line in lines)

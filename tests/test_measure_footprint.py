@@ -3,39 +3,43 @@
 Every git call goes through the module's single ``git`` seam, so tests
 monkeypatch ``mf.git`` (or ``mf.subprocess.run`` for the seam itself)
 with argv-bucketing fakes — no test touches the real submodule or the
-network.  The script is loaded via importlib because ``scripts/`` has no
-``__init__.py``.
+network.  The script is imported by name because pytest puts ``scripts/`` on the
+import path.
 """
 
 import csv
-import importlib.util
 import io
 import subprocess
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
-ROOT = Path(__file__).resolve().parent.parent
-SCRIPT_PATH = ROOT / "scripts" / "measure_footprint.py"
+import measure_footprint as mf
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
-spec = importlib.util.spec_from_file_location("measure_footprint", SCRIPT_PATH)
-mf = importlib.util.module_from_spec(spec)
-sys.modules["measure_footprint"] = mf
-spec.loader.exec_module(mf)
 
-
-def cp(cmd, stdout="", stderr="", rc=0):
+def cp(
+    cmd: list[str], stdout: str | bytes = "", stderr: str | bytes = "", rc: int = 0
+) -> subprocess.CompletedProcess[str | bytes]:
     return subprocess.CompletedProcess(cmd, rc, stdout, stderr)
 
 
-def make_fake_git(listing, blobs, calls=None):
-    """argv-bucketing fake for ``mf.git`` — ``ls-tree`` answers the canned
-    listing, ``show <ref>:<path>`` answers the blob map, anything else
-    fails loudly."""
+def make_fake_git(
+    listing: str, blobs: dict[str, str], calls: list[list[str]] | None = None
+) -> Callable[..., str]:
+    """Return an argv-bucketing fake for ``mf.git``.
 
-    def fake_git(repo, *args):
+    ``ls-tree`` answers the canned listing, ``show <ref>:<path>`` answers the
+    blob map, anything else fails loudly.
+    """
+
+    def fake_git(repo: str, *args: str) -> str:
         if calls is not None:
             calls.append([repo, *args])
         if args and args[0] == "ls-tree":
@@ -48,13 +52,19 @@ def make_fake_git(listing, blobs, calls=None):
     return fake_git
 
 
-def make_fake_git_multi(listings, blobs, calls=None):
-    """ref-keyed fake for ``mf.git`` — ``ls-tree`` answers ``listings[ref]``,
-    ``show <ref>:<path>`` answers ``blobs[(ref, path)]``, an unknown ref
-    raises ``RuntimeError`` like the real ``git`` seam does, anything else
-    fails loudly."""
+def make_fake_git_multi(
+    listings: dict[str, str],
+    blobs: dict[tuple[str, str], str],
+    calls: list[list[str]] | None = None,
+) -> Callable[..., str]:
+    """Return a ref-keyed fake for ``mf.git``.
 
-    def fake_git(repo, *args):
+    ``ls-tree`` answers ``listings[ref]``, ``show <ref>:<path>`` answers
+    ``blobs[(ref, path)]``, an unknown ref raises ``RuntimeError`` like the real
+    ``git`` seam does, anything else fails loudly.
+    """
+
+    def fake_git(repo: str, *args: str) -> str:
         if calls is not None:
             calls.append([repo, *args])
         if args and args[0] == "ls-tree":
@@ -62,7 +72,8 @@ def make_fake_git_multi(listings, blobs, calls=None):
             if ref not in listings:
                 raise RuntimeError(
                     f"git -C {repo} ls-tree -r --name-only {ref} failed "
-                    f"with exit code 128:\nfatal: bad revision '{ref}'")
+                    f"with exit code 128:\nfatal: bad revision '{ref}'"
+                )
             return listings[ref]
         if args and args[0] == "show":
             ref, _, path = args[1].partition(":")
@@ -75,52 +86,57 @@ def make_fake_git_multi(listings, blobs, calls=None):
 # ---------- strip_comments / stripped_size ----------
 
 
-def test_strip_removes_line_comments():
-    src = "int a; // gone\nint b;\n"
-    assert mf.strip_comments(src) == "int a; \nint b;\n"
+@pytest.mark.parametrize(
+    ("src", "expected"),
+    [
+        pytest.param("int a; // gone\nint b;\n", "int a; \nint b;\n", id="removes_line_comments"),
+        pytest.param(
+            "int a; /* gone */ int b;\n/** doc\n * more\n */\nint c;\n",
+            "int a;  int b;\n\nint c;\n",
+            id="removes_block_and_javadoc_comments",
+        ),
+        pytest.param(
+            'String u = "http://x//y"; // real comment\n',
+            'String u = "http://x//y"; \n',
+            id="preserves_double_slash_inside_string_literal",
+        ),
+        pytest.param(
+            "char c = '/'; // real comment\n",
+            "char c = '/'; \n",
+            id="preserves_slash_inside_char_literal",
+        ),
+        pytest.param(
+            'String q = "a\\"b"; // c\n',
+            'String q = "a\\"b"; \n',
+            id="escaped_quote_does_not_end_string",
+        ),
+        # A `/* */` immediately followed by `//` strips both.
+        pytest.param(
+            "int a; /* block */ // line\nint b;\n",
+            "int a;  \nint b;\n",
+            id="block_comment_adjacent_to_line_comment",
+        ),
+        pytest.param(
+            "int a;\n// trailing comment with no newline",
+            "int a;\n",
+            id="line_comment_at_eof_without_newline",
+        ),
+    ],
+)
+def test_strip_comments(src: str, expected: str) -> None:
+    assert mf.strip_comments(src) == expected
 
 
-def test_strip_removes_block_and_javadoc_comments():
-    src = "int a; /* gone */ int b;\n/** doc\n * more\n */\nint c;\n"
-    assert mf.strip_comments(src) == "int a;  int b;\n\nint c;\n"
-
-
-def test_strip_preserves_double_slash_inside_string_literal():
-    src = 'String u = "http://x//y"; // real comment\n'
-    assert mf.strip_comments(src) == 'String u = "http://x//y"; \n'
-
-
-def test_strip_preserves_slash_inside_char_literal():
-    src = "char c = '/'; // real comment\n"
-    assert mf.strip_comments(src) == "char c = '/'; \n"
-
-
-def test_strip_escaped_quote_does_not_end_string():
-    src = 'String q = "a\\"b"; // c\n'
-    assert mf.strip_comments(src) == 'String q = "a\\"b"; \n'
-
-
-def test_strip_block_comment_adjacent_to_line_comment():
-    # A `/* */` immediately followed by `//` strips both.
-    src = "int a; /* block */ // line\nint b;\n"
-    assert mf.strip_comments(src) == "int a;  \nint b;\n"
-
-
-def test_strip_line_comment_at_eof_without_newline():
-    src = "int a;\n// trailing comment with no newline"
-    assert mf.strip_comments(src) == "int a;\n"
-
-
-def test_strip_empty_input():
+def test_strip_empty_input() -> None:
     assert mf.strip_comments("") == ""
     assert mf.stripped_size("") == 0
 
 
-def test_comment_only_file_contributes_zero():
+def test_comment_only_file_contributes_zero() -> None:
     assert mf.stripped_size("// only a comment\n/* and a block */\n") == 0
 
 
-def test_stripped_size_counts_newline_per_kept_line():
+def test_stripped_size_counts_newline_per_kept_line() -> None:
     # Convention: every kept line counts its characters plus its newline
     # (wc -c of the comment-free text).
     assert mf.stripped_size("int x;\n") == 7
@@ -129,7 +145,7 @@ def test_stripped_size_counts_newline_per_kept_line():
     assert mf.stripped_size("int x;\n\n   \nint y;\n") == 14
 
 
-def test_strip_fixture_exercises_every_branch():
+def test_strip_fixture_exercises_every_branch() -> None:
     src = (FIXTURES / "strip_fixture.java").read_text()
     stripped = mf.strip_comments(src)
     assert '"http://example.com//tail"' in stripped
@@ -152,10 +168,10 @@ def test_strip_fixture_exercises_every_branch():
 # ---------- git() seam ----------
 
 
-def test_git_invokes_subprocess_with_list_argv(monkeypatch):
-    calls = {}
+def test_git_invokes_subprocess_with_list_argv(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: dict[str, object] = {}
 
-    def fake_run(cmd, **kwargs):
+    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str | bytes]:
         calls["cmd"] = cmd
         calls.update(kwargs)
         return cp(cmd, stdout=b"ok\n")
@@ -172,8 +188,8 @@ def test_git_invokes_subprocess_with_list_argv(monkeypatch):
     assert "shell" not in calls
 
 
-def test_git_surfaces_stderr_on_failure(monkeypatch):
-    def fake_run(cmd, **kwargs):
+def test_git_surfaces_stderr_on_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_run(cmd: list[str], **_kwargs: object) -> None:
         raise subprocess.CalledProcessError(128, cmd, stderr=b"fatal: boom\n")
 
     monkeypatch.setattr(mf.subprocess, "run", fake_run)
@@ -184,7 +200,7 @@ def test_git_surfaces_stderr_on_failure(monkeypatch):
 # ---------- files_at_ref / measure / package_of ----------
 
 
-def test_files_at_ref_filters_to_java(monkeypatch):
+def test_files_at_ref_filters_to_java(monkeypatch: pytest.MonkeyPatch) -> None:
     listing = (FIXTURES / "measure_ls_tree.txt").read_text()
     calls = []
     monkeypatch.setattr(mf, "git", make_fake_git(listing, {}, calls))
@@ -193,52 +209,36 @@ def test_files_at_ref_filters_to_java(monkeypatch):
         "src/main/java/shortestpath/alpha/BlobA.java",
         "src/main/java/shortestpath/beta/BlobB.java",
     ]
-    assert calls == [
-        ["repo", "ls-tree", "-r", "--name-only", "testref", "--",
-         "src/main/java"]
-    ]
+    assert calls == [["repo", "ls-tree", "-r", "--name-only", "testref", "--", "src/main/java"]]
 
 
-def test_measure_reads_each_blob_at_ref(monkeypatch):
+def test_measure_reads_each_blob_at_ref(monkeypatch: pytest.MonkeyPatch) -> None:
     listing = "src/main/java/shortestpath/A.java\n"
     blobs = {"src/main/java/shortestpath/A.java": "int a;\n"}
     calls = []
     monkeypatch.setattr(mf, "git", make_fake_git(listing, blobs, calls))
-    assert mf.measure("repo", "ref1") == {
-        "src/main/java/shortestpath/A.java": 7
-    }
-    assert calls[1] == [
-        "repo", "show", "ref1:src/main/java/shortestpath/A.java"
-    ]
+    assert mf.measure("repo", "ref1") == {"src/main/java/shortestpath/A.java": 7}
+    assert calls[1] == ["repo", "show", "ref1:src/main/java/shortestpath/A.java"]
 
 
-def test_package_of_returns_dir_under_src_root():
-    assert (
-        mf.package_of("src/main/java/shortestpath/a/B.java")
-        == "shortestpath/a"
-    )
-    assert (
-        mf.package_of("src/main/java/shortestpath/C.java") == "shortestpath"
-    )
+def test_package_of_returns_dir_under_src_root() -> None:
+    assert mf.package_of("src/main/java/shortestpath/a/B.java") == "shortestpath/a"
+    assert mf.package_of("src/main/java/shortestpath/C.java") == "shortestpath"
 
 
-def test_blob_fixtures_have_expected_stripped_sizes():
+def test_blob_fixtures_have_expected_stripped_sizes() -> None:
     # Anchors for the table-driven tests below — blob sizes must differ
     # so the size-desc order is observable.
-    assert (
-        mf.stripped_size((FIXTURES / "measure_blob_a.java").read_text())
-        == 66
-    )
-    assert (
-        mf.stripped_size((FIXTURES / "measure_blob_b.java").read_text())
-        == 49
-    )
+    assert mf.stripped_size((FIXTURES / "measure_blob_a.java").read_text()) == 66
+    assert mf.stripped_size((FIXTURES / "measure_blob_b.java").read_text()) == 49
 
 
 # ---------- main() ----------
 
 
-def test_main_writes_csv_and_prints_total(tmp_path, monkeypatch, capsys):
+def test_main_writes_csv_and_prints_total(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     blob_a = (FIXTURES / "measure_blob_a.java").read_text()
     blob_b = (FIXTURES / "measure_blob_b.java").read_text()
     listing = (FIXTURES / "measure_ls_tree.txt").read_text()
@@ -250,9 +250,8 @@ def test_main_writes_csv_and_prints_total(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(mf, "git", make_fake_git(listing, blobs, calls))
     csv_path = tmp_path / "out.csv"
     monkeypatch.setattr(
-        sys, "argv",
-        ["measure_footprint.py", "--ref", "pin1234", "--csv",
-         str(csv_path)])
+        sys, "argv", ["measure_footprint.py", "--ref", "pin1234", "--csv", str(csv_path)]
+    )
     mf.main()
 
     rows = list(csv.reader(io.StringIO(csv_path.read_text())))
@@ -269,8 +268,9 @@ def test_main_writes_csv_and_prints_total(tmp_path, monkeypatch, capsys):
     assert [c[1] for c in calls[1:]] == ["show", "show"]
 
 
-def test_main_orders_size_desc_then_path_ascending(tmp_path, monkeypatch,
-                                                   capsys):
+def test_main_orders_size_desc_then_path_ascending(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     blob_a = (FIXTURES / "measure_blob_a.java").read_text()
     blob_b = (FIXTURES / "measure_blob_b.java").read_text()
     # A second blob of identical stripped size under a path that sorts
@@ -287,9 +287,7 @@ def test_main_orders_size_desc_then_path_ascending(tmp_path, monkeypatch,
     }
     monkeypatch.setattr(mf, "git", make_fake_git(listing, blobs))
     csv_path = tmp_path / "out.csv"
-    monkeypatch.setattr(
-        sys, "argv",
-        ["measure_footprint.py", "--ref", "r", "--csv", str(csv_path)])
+    monkeypatch.setattr(sys, "argv", ["measure_footprint.py", "--ref", "r", "--csv", str(csv_path)])
     mf.main()
 
     rows = list(csv.reader(io.StringIO(csv_path.read_text())))
@@ -302,8 +300,9 @@ def test_main_orders_size_desc_then_path_ascending(tmp_path, monkeypatch,
     assert last == "TOTAL\t164\t3 files"
 
 
-def test_main_top_flag_limits_stdout_not_csv(tmp_path, monkeypatch,
-                                              capsys):
+def test_main_top_flag_limits_stdout_not_csv(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     blob_a = (FIXTURES / "measure_blob_a.java").read_text()
     blob_b = (FIXTURES / "measure_blob_b.java").read_text()
     listing = (FIXTURES / "measure_ls_tree.txt").read_text()
@@ -314,16 +313,15 @@ def test_main_top_flag_limits_stdout_not_csv(tmp_path, monkeypatch,
     monkeypatch.setattr(mf, "git", make_fake_git(listing, blobs))
     csv_path = tmp_path / "out.csv"
     monkeypatch.setattr(
-        sys, "argv",
-        ["measure_footprint.py", "--ref", "r", "--csv", str(csv_path),
-         "--top", "1"])
+        sys, "argv", ["measure_footprint.py", "--ref", "r", "--csv", str(csv_path), "--top", "1"]
+    )
     mf.main()
 
     out = capsys.readouterr().out
-    shown = [ln for ln in out.splitlines() if "BlobA" in ln
-             or "BlobB" in ln]
+    shown = [ln for ln in out.splitlines() if "BlobA" in ln or "BlobB" in ln]
     # --top limits the printed table but the CSV still gets every row.
-    assert len(shown) == 1 and "BlobA" in shown[0]
+    assert len(shown) == 1
+    assert "BlobA" in shown[0]
     rows = list(csv.reader(io.StringIO(csv_path.read_text())))
     assert len(rows) == 3
 
@@ -331,7 +329,7 @@ def test_main_top_flag_limits_stdout_not_csv(tmp_path, monkeypatch,
 # ---------- multi-ref --ref a,b,c ----------
 
 
-def _multi_blobs():
+def _multi_blobs() -> tuple[dict[str, str], dict[tuple[str, str], str]]:
     """Two refs with observably different blob contents."""
     blob_a = (FIXTURES / "measure_blob_a.java").read_text()
     blob_b = (FIXTURES / "measure_blob_b.java").read_text()
@@ -348,14 +346,14 @@ def _multi_blobs():
     return listings, blobs
 
 
-def test_main_multi_ref_tags_each_ref_block(tmp_path, monkeypatch, capsys):
+@pytest.mark.usefixtures("tmp_path")
+def test_main_multi_ref_tags_each_ref_block(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     listings, blobs = _multi_blobs()
     calls = []
-    monkeypatch.setattr(
-        mf, "git", make_fake_git_multi(listings, blobs, calls))
-    monkeypatch.setattr(
-        sys, "argv",
-        ["measure_footprint.py", "--ref", "ref1,ref2"])
+    monkeypatch.setattr(mf, "git", make_fake_git_multi(listings, blobs, calls))
+    monkeypatch.setattr(sys, "argv", ["measure_footprint.py", "--ref", "ref1,ref2"])
     mf.main()
 
     out = capsys.readouterr().out
@@ -370,16 +368,15 @@ def test_main_multi_ref_tags_each_ref_block(tmp_path, monkeypatch, capsys):
 
 
 def test_main_multi_ref_csv_carries_ref_column_in_arg_order(
-        tmp_path, monkeypatch, capsys):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     listings, blobs = _multi_blobs()
     calls = []
-    monkeypatch.setattr(
-        mf, "git", make_fake_git_multi(listings, blobs, calls))
+    monkeypatch.setattr(mf, "git", make_fake_git_multi(listings, blobs, calls))
     csv_path = tmp_path / "out.csv"
     monkeypatch.setattr(
-        sys, "argv",
-        ["measure_footprint.py", "--ref", "ref2,ref1", "--csv",
-         str(csv_path)])
+        sys, "argv", ["measure_footprint.py", "--ref", "ref2,ref1", "--csv", str(csv_path)]
+    )
     mf.main()
     capsys.readouterr()
 
@@ -394,14 +391,14 @@ def test_main_multi_ref_csv_carries_ref_column_in_arg_order(
     ]
 
 
+@pytest.mark.usefixtures("tmp_path")
 def test_main_multi_ref_reads_src_main_java_blobs_per_ref(
-        tmp_path, monkeypatch, capsys):
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     listings, blobs = _multi_blobs()
     calls = []
-    monkeypatch.setattr(
-        mf, "git", make_fake_git_multi(listings, blobs, calls))
-    monkeypatch.setattr(
-        sys, "argv", ["measure_footprint.py", "--ref", "ref1,ref2"])
+    monkeypatch.setattr(mf, "git", make_fake_git_multi(listings, blobs, calls))
+    monkeypatch.setattr(sys, "argv", ["measure_footprint.py", "--ref", "ref1,ref2"])
     mf.main()
     capsys.readouterr()
 
@@ -414,19 +411,19 @@ def test_main_multi_ref_reads_src_main_java_blobs_per_ref(
         assert c[6] == "src/main/java"
     shows = [c[2] for c in calls if c[1] == "show"]
     assert all(
-        s.split(":", 1)[0] in ("ref1", "ref2")
-        and s.split(":", 1)[1].startswith("src/main/java/")
-        for s in shows)
+        s.split(":", 1)[0] in ("ref1", "ref2") and s.split(":", 1)[1].startswith("src/main/java/")
+        for s in shows
+    )
 
 
+@pytest.mark.usefixtures("tmp_path")
 def test_main_multi_ref_bad_ref_exits_nonzero(
-        tmp_path, monkeypatch, capsys):
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     listings, blobs = _multi_blobs()
     calls = []
-    monkeypatch.setattr(
-        mf, "git", make_fake_git_multi(listings, blobs, calls))
-    monkeypatch.setattr(
-        sys, "argv", ["measure_footprint.py", "--ref", "ref1,bogus"])
+    monkeypatch.setattr(mf, "git", make_fake_git_multi(listings, blobs, calls))
+    monkeypatch.setattr(sys, "argv", ["measure_footprint.py", "--ref", "ref1,bogus"])
     with pytest.raises(SystemExit):
         mf.main()
     err = capsys.readouterr().err
@@ -434,17 +431,16 @@ def test_main_multi_ref_bad_ref_exits_nonzero(
 
 
 def test_main_multi_ref_bad_ref_writes_nothing(
-        tmp_path, monkeypatch, capsys):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     # A failed ref means the whole run fails loudly — no partial CSV and
     # no stdout table that could read as a truncated-but-green pass.
     listings, blobs = _multi_blobs()
-    monkeypatch.setattr(
-        mf, "git", make_fake_git_multi(listings, blobs))
+    monkeypatch.setattr(mf, "git", make_fake_git_multi(listings, blobs))
     csv_path = tmp_path / "out.csv"
     monkeypatch.setattr(
-        sys, "argv",
-        ["measure_footprint.py", "--ref", "ref1,bogus", "--csv",
-         str(csv_path)])
+        sys, "argv", ["measure_footprint.py", "--ref", "ref1,bogus", "--csv", str(csv_path)]
+    )
     with pytest.raises(SystemExit):
         mf.main()
     captured = capsys.readouterr()
@@ -455,25 +451,29 @@ def test_main_multi_ref_bad_ref_writes_nothing(
 # ---------- empty measurement ----------
 
 
-def test_measure_rejects_a_ref_with_no_java_files(monkeypatch):
+def test_measure_rejects_a_ref_with_no_java_files(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(mf, "git", make_fake_git("", {}))
-    with pytest.raises(RuntimeError, match="no src/main/java/.*at ref1"):
+    with pytest.raises(RuntimeError, match=r"no src/main/java/.*at ref1"):
         mf.measure("repo", "ref1")
 
 
-def test_measure_rejects_a_listing_with_only_non_java_files(monkeypatch):
+def test_measure_rejects_a_listing_with_only_non_java_files(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     listing = "src/main/java/shortestpath/notes.txt\n"
     monkeypatch.setattr(mf, "git", make_fake_git(listing, {}))
     with pytest.raises(RuntimeError, match="no src/main/java/"):
         mf.measure("repo", "ref1")
 
 
-def test_main_empty_measurement_exits_nonzero(tmp_path, monkeypatch, capsys):
+def test_main_empty_measurement_exits_nonzero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     monkeypatch.setattr(mf, "git", make_fake_git("", {}))
     csv_path = tmp_path / "out.csv"
     monkeypatch.setattr(
-        sys, "argv",
-        ["measure_footprint.py", "--ref", "ref1", "--csv", str(csv_path)])
+        sys, "argv", ["measure_footprint.py", "--ref", "ref1", "--csv", str(csv_path)]
+    )
     with pytest.raises(SystemExit) as exc:
         mf.main()
     assert exc.value.code != 0
@@ -487,30 +487,29 @@ def test_main_empty_measurement_exits_nonzero(tmp_path, monkeypatch, capsys):
 # ---------- git() byte handling ----------
 
 
-def test_git_preserves_crlf_line_endings(monkeypatch):
+def test_git_preserves_crlf_line_endings(monkeypatch: pytest.MonkeyPatch) -> None:
     # `wc -c` convention: a CRLF blob keeps its CR, so the stripped size
     # counts it (universal-newline translation would drop one char/line).
     monkeypatch.setattr(
-        mf.subprocess, "run",
-        lambda cmd, **kw: cp(cmd, stdout=b"int a;\r\nint b;\r\n"))
+        mf.subprocess, "run", lambda cmd, **_kw: cp(cmd, stdout=b"int a;\r\nint b;\r\n")
+    )
     out = mf.git("repo", "show", "ref:A.java")
     assert out == "int a;\r\nint b;\r\n"
     assert mf.stripped_size(out) == 2 * len("int a;\r") + 2
 
 
-def test_git_tolerates_non_utf8_blob(monkeypatch):
+def test_git_tolerates_non_utf8_blob(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        mf.subprocess, "run",
-        lambda cmd, **kw: cp(cmd, stdout=b"String s = \"caf\xe9\";\n"))
+        mf.subprocess, "run", lambda cmd, **_kw: cp(cmd, stdout=b'String s = "caf\xe9";\n')
+    )
     out = mf.git("repo", "show", "ref:A.java")
     assert out.startswith('String s = "caf')
     assert "\ufffd" in out
 
 
-def test_git_failure_tolerates_non_utf8_stderr(monkeypatch):
-    def fake_run(cmd, **kwargs):
-        raise subprocess.CalledProcessError(
-            128, cmd, stderr=b"fatal: bad \xff ref\n")
+def test_git_failure_tolerates_non_utf8_stderr(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_run(cmd: list[str], **_kwargs: object) -> None:
+        raise subprocess.CalledProcessError(128, cmd, stderr=b"fatal: bad \xff ref\n")
 
     monkeypatch.setattr(mf.subprocess, "run", fake_run)
     with pytest.raises(RuntimeError, match="fatal: bad"):
