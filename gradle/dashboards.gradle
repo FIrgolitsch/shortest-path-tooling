@@ -11,8 +11,8 @@ def dashboardSuite = providers.gradleProperty('dashboardSuite')
 def dashboardDataset = providers.gradleProperty('dashboardDataset')
         .orElse('')
 // A* (the default, unprofiled) or legacy pathfinder.
-def dashboardBackend = providers.gradleProperty('dashboardBackend')
-        .orElse('astar')
+def dashboardBackendOption = providers.gradleProperty('dashboardBackend')
+def dashboardBackend = dashboardBackendOption.orElse('astar')
 // Run only the scenarios tagged with this tier (the canonical suite's smoke/standard/full).
 def dashboardTier = providers.gradleProperty('dashboardTier')
         .orElse('')
@@ -86,7 +86,11 @@ def configureDashboard = { Test task, String suite, String dataset, String bundl
     task.systemProperty 'dashboard.outputRoot', dashboardOutputRoot.get().asFile.absolutePath
     task.systemProperty 'dashboard.bundleName', bundle
     task.systemProperty 'dashboard.suite', suite
-    task.systemProperty 'dashboard.backend', dashboardBackend.get()
+    // Only an explicit choice reaches DashboardTest, which keeps the sailing routes on the legacy
+    // engine (the only one with boats) when none is given.
+    if (dashboardBackendOption.isPresent()) {
+        task.systemProperty 'dashboard.backend', dashboardBackendOption.get()
+    }
     if (!dataset.isEmpty()) {
         task.systemProperty 'dashboard.dataset', file(dataset).absolutePath
     }
@@ -247,7 +251,9 @@ tasks.register('captureExpectedLengths', Test) {
     systemProperty 'dashboard.outputRoot', dashboardOutputRoot.get().asFile.absolutePath
     systemProperty 'dashboard.bundleName', dashboardBundle.get()
     systemProperty 'dashboard.suite', dashboardSuite.get()
-    systemProperty 'dashboard.backend', dashboardBackend.get()
+    if (dashboardBackendOption.isPresent()) {
+        systemProperty 'dashboard.backend', dashboardBackendOption.get()
+    }
     if (!dashboardDataset.get().isEmpty()) {
         systemProperty 'dashboard.dataset', file(dashboardDataset.get()).absolutePath
     }
