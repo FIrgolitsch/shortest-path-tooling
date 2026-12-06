@@ -134,7 +134,6 @@ public class PluginSettings implements ShortestPathConfig, KeyedValues {
     private boolean unlockCanoeAxe = false;
     private boolean unlockXericsHonour = false;
     private boolean unlockDragontoothPassage = false;
-    private boolean unlockMorUlRek = false;
     private boolean unlockBalloonLogBasket = false;
 
     @Override
@@ -214,7 +213,6 @@ public class PluginSettings implements ShortestPathConfig, KeyedValues {
             case "unlockCanoeAxe": return unlockCanoeAxe;
             case "unlockXericsHonour": return unlockXericsHonour;
             case "unlockDragontoothPassage": return unlockDragontoothPassage;
-            case "unlockMorUlRek": return unlockMorUlRek;
             case "unlockBalloonLogBasket": return unlockBalloonLogBasket;
             default: return null;
         }
@@ -302,7 +300,6 @@ public class PluginSettings implements ShortestPathConfig, KeyedValues {
     public boolean unlockCanoeAxe() { return unlockCanoeAxe; }
     public boolean unlockXericsHonour() { return unlockXericsHonour; }
     public boolean unlockDragontoothPassage() { return unlockDragontoothPassage; }
-    public boolean unlockMorUlRek() { return unlockMorUlRek; }
     public boolean unlockBalloonLogBasket() { return unlockBalloonLogBasket; }
 
     // =========================================================================
@@ -410,7 +407,6 @@ public class PluginSettings implements ShortestPathConfig, KeyedValues {
     public void setUnlockCanoeAxe(boolean v) { unlockCanoeAxe = v; }
     public void setUnlockXericsHonour(boolean v) { unlockXericsHonour = v; }
     public void setUnlockDragontoothPassage(boolean v) { unlockDragontoothPassage = v; }
-    public void setUnlockMorUlRek(boolean v) { unlockMorUlRek = v; }
 
     /**
      * Sets the POH settings from the account's facilities: the POH is used, and its fairy ring,

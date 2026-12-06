@@ -50,7 +50,6 @@ public class ProfilesTest {
         assertTrue(compiled.getConfig().getUnlocks().contains(shortestpath.requirement.model.Unlock.CANOE_AXE));
         assertFalse(settings.unlockXericsHonour());
         assertFalse(settings.unlockDragontoothPassage());
-        assertFalse(settings.unlockMorUlRek());
         assertFalse(settings.unlockBalloonLogBasket());
         assertFalse(settings.respawnPrifddinas());
     }

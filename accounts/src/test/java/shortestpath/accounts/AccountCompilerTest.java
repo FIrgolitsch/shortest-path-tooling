@@ -52,7 +52,7 @@ public class AccountCompilerTest {
     public void declaredUnlocksDoNotWriteGameVariables() {
         ClientState state = compile(Account.builder().unlock(Unlock.RESPAWN_PRIFDDINAS,
             Unlock.CANOE_AXE_STORED, Unlock.XERICS_HONOUR, Unlock.DRAGONTOOTH_PASSAGE,
-            Unlock.MOR_UL_REK_INNER_CITY, Unlock.BALLOON_LOG_BASKET_STOCKED));
+            Unlock.BALLOON_LOG_BASKET_STOCKED));
         assertFalse(state.varbits().containsKey(-1));
         assertFalse(state.varplayers().containsKey(-1));
     }

@@ -1482,7 +1482,6 @@ final class RoutingIssueScenarios {
             .account(a -> a.inventory(ItemID.CA_OFFHAND_GRANDMASTER, 1))
             .settings(s -> {
                 s.setUseTeleportationItems(TeleportationItem.INVENTORY);
-                s.setUnlockMorUlRek(true);
             });
     }
 }

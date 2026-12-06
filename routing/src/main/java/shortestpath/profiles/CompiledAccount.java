@@ -52,7 +52,6 @@ public final class CompiledAccount {
                 case "unlockCanoeAxe": settings.setUnlockCanoeAxe(true); break;
                 case "unlockXericsHonour": settings.setUnlockXericsHonour(true); break;
                 case "unlockDragontoothPassage": settings.setUnlockDragontoothPassage(true); break;
-                case "unlockMorUlRek": settings.setUnlockMorUlRek(true); break;
                 case "unlockBalloonLogBasket": settings.setUnlockBalloonLogBasket(true); break;
                 default: throw new IllegalStateException("no plugin setting for unlock " + unlock);
             }

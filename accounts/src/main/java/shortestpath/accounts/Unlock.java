@@ -91,7 +91,6 @@ public enum Unlock {
     CANOE_AXE_STORED(Group.TRANSPORT, "unlockCanoeAxe"),
     XERICS_HONOUR(Group.TRANSPORT, "unlockXericsHonour"),
     DRAGONTOOTH_PASSAGE(Group.TRANSPORT, "unlockDragontoothPassage"),
-    MOR_UL_REK_INNER_CITY(Group.TRANSPORT, "unlockMorUlRek"),
     BALLOON_LOG_BASKET_STOCKED(Group.HOT_AIR_BALLOON, "unlockBalloonLogBasket");
 
     /** How an editor groups unlocks. */
