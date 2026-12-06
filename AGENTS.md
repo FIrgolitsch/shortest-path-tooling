@@ -26,7 +26,7 @@ around it.
 | `scripts/` | Python orchestration (see Scripts map below). |
 | `tests/` | pytest suite for the Python scripts (`fixtures/` for test data). |
 | `collision-map-update/` | Standalone upstream pipeline pieces: `download-latest-cache.sh`, `CollisionMapDumper.java`, `build.gradle.kts.patch`. |
-| `docs/` | `maintenance.md` runbook, `dashboard-design.md`, performance analysis. |
+| `docs/` | `maintenance.md` runbook, `push-safety.md` (checklist for pushes to contributor PR branches), `dashboard-design.md`, performance analysis. |
 
 ## Toolchain
 
@@ -143,6 +143,10 @@ land in the Gradle log — usable when the Var Inspector panel can't copy.
 | `scripts/bytecode_identity.py` | Prove two tree-ishes of the plugin compile to the same class files (`javac --release 11 -g:none`, Lombok on the processor path, `diff -rq`): `--repo R --base T1 --head T2 --classpath-file FILE [--self-check]`. |
 | `scripts/style_cleanup.py` | `fix --worktree WT` repairs what `checkstyleMain`/`checkstyleTest` report (unused imports, trailing whitespace, a brace at line end) and lists the rest for a hand fix; `check-diff --repo R BASE HEAD [--imports-subset] [--base-patch FILE]` proves a commit changes only import lines and whitespace outside literals. |
 | `scripts/chain_repick.py` | Rebuild a release tag on a changed base. `pick --worktree WT --range A..B --log FILE` replays a range one commit per commit and resolves import-section-only conflicts with the wildcard rewriter (exit 3 = hand resolution, then `--continue --verdict TEXT`); `map` proves the replay is one to one; `gate` checks suite, hygiene, cleanup shape, wildcard canonical form, bytecode and tree equivalence, tokens, map and untouched remote tags and writes `gate.json`; `patched-tree` prints a tree with a patch applied. |
+| `scripts/pr_common.py` | Shared helpers imported by the three PR tools, not run directly: one subprocess seam, own-commit range and fork base against a pinned reduction base (`--old-base` override and fallback), merge probe, fork-base diff guard for Gradle files and the `version=` line, gh JSON helper, optional token counter, fail-closed commit-text lint. |
+| `scripts/pr_inventory.py` | Inventory of open upstream PRs from `--min-number`: `--ledger FILE` joins hand-written dispositions, `--md FILE` and `--json FILE` write the snapshot and sidecar, `--prev FILE` flags changes, the release block lists what master gained since `--release-tag` with token totals. Read-only towards GitHub; fetches heads into `refs/pr-inventory/N`. |
+| `scripts/pr_gate.py` | Per-PR gate: `--repo R --base upstream/master (--head REF or --pr N) [--worktree DIR] [--keep] [--json FILE]`. Fork-base diff guard, detached worktree, Gradle build, test and checkstyle, `check_tsv.py`, `validate_data.py --plugin`, token delta reported but never gating. Exit 0 pass, 1 refused or failed, 2 unusable input. |
+| `scripts/push_pr_fix.py` | The only push path for contributor PR branches: `(--pr N or --url URL --branch B) [--src REF] [--expect SHA] [--allow-inherited SHA] [--go]`. Dry run by default, lease read with `ls-remote`, refusals, lint of new or reworded commits. Checklist in `docs/push-safety.md`. |
 
 ### Submodule scripts (`shortest-path/scripts/`)
 

@@ -1,0 +1,295 @@
+[
+  {
+    "additions": 90,
+    "author": {
+      "id": "U_example_c",
+      "is_bot": false,
+      "login": "contributor-c",
+      "name": "Contributor C"
+    },
+    "baseRefName": "master",
+    "baseRefOid": "ba5eba5eba5eba5eba5eba5eba5eba5eba5eba5e",
+    "changedFiles": 9,
+    "deletions": 24,
+    "headRefName": "example-branch-960",
+    "headRefOid": "03c003c003c003c003c003c003c003c003c003c0",
+    "headRepository": null,
+    "headRepositoryOwner": {
+      "id": "U_example_c",
+      "login": "contributor-c",
+      "name": "Contributor C"
+    },
+    "isCrossRepository": true,
+    "isDraft": true,
+    "maintainerCanModify": true,
+    "mergeStateStatus": "UNKNOWN",
+    "mergeable": "UNKNOWN",
+    "number": 960,
+    "title": "Example change 960",
+    "updatedAt": "2026-11-01T00:00:00Z"
+  },
+  {
+    "additions": 80,
+    "author": {
+      "id": "U_example_b",
+      "is_bot": false,
+      "login": "contributor-b",
+      "name": "Contributor B"
+    },
+    "baseRefName": "master",
+    "baseRefOid": "ba5eba5eba5eba5eba5eba5eba5eba5eba5eba5e",
+    "changedFiles": 8,
+    "deletions": 21,
+    "headRefName": "example-branch-954",
+    "headRefOid": "03ba03ba03ba03ba03ba03ba03ba03ba03ba03ba",
+    "headRepository": {
+      "id": "R_example_b",
+      "name": "shortest-path",
+      "nameWithOwner": "contributor-b/shortest-path"
+    },
+    "headRepositoryOwner": {
+      "id": "U_example_b",
+      "login": "contributor-b",
+      "name": "Contributor B"
+    },
+    "isCrossRepository": true,
+    "isDraft": false,
+    "maintainerCanModify": true,
+    "mergeStateStatus": "UNSTABLE",
+    "mergeable": "MERGEABLE",
+    "number": 954,
+    "title": "Example change 954",
+    "updatedAt": "2026-11-01T00:00:00Z"
+  },
+  {
+    "additions": 70,
+    "author": {
+      "id": "U_example_a",
+      "is_bot": false,
+      "login": "contributor-a",
+      "name": "Contributor A"
+    },
+    "baseRefName": "master",
+    "baseRefOid": "ba5eba5eba5eba5eba5eba5eba5eba5eba5eba5e",
+    "changedFiles": 7,
+    "deletions": 18,
+    "headRefName": "example-branch-942",
+    "headRefOid": "03ae03ae03ae03ae03ae03ae03ae03ae03ae03ae",
+    "headRepository": {
+      "id": "R_example_a",
+      "name": "shortest-path",
+      "nameWithOwner": "contributor-a/shortest-path"
+    },
+    "headRepositoryOwner": {
+      "id": "U_example_a",
+      "login": "contributor-a",
+      "name": "Contributor A"
+    },
+    "isCrossRepository": true,
+    "isDraft": false,
+    "maintainerCanModify": true,
+    "mergeStateStatus": "UNSTABLE",
+    "mergeable": "MERGEABLE",
+    "number": 942,
+    "title": "Example change 942",
+    "updatedAt": "2026-11-01T00:00:00Z"
+  },
+  {
+    "additions": 60,
+    "author": {
+      "id": "U_example_c",
+      "is_bot": false,
+      "login": "contributor-c",
+      "name": "Contributor C"
+    },
+    "baseRefName": "master",
+    "baseRefOid": "ba5eba5eba5eba5eba5eba5eba5eba5eba5eba5e",
+    "changedFiles": 6,
+    "deletions": 15,
+    "headRefName": "example-branch-941",
+    "headRefOid": "03ad03ad03ad03ad03ad03ad03ad03ad03ad03ad",
+    "headRepository": {
+      "id": "R_example_c",
+      "name": "shortest-path",
+      "nameWithOwner": "contributor-c/shortest-path"
+    },
+    "headRepositoryOwner": {
+      "id": "U_example_c",
+      "login": "contributor-c",
+      "name": "Contributor C"
+    },
+    "isCrossRepository": true,
+    "isDraft": false,
+    "maintainerCanModify": false,
+    "mergeStateStatus": "UNSTABLE",
+    "mergeable": "MERGEABLE",
+    "number": 941,
+    "title": "Example change 941",
+    "updatedAt": "2026-11-01T00:00:00Z"
+  },
+  {
+    "additions": 50,
+    "author": {
+      "id": "U_example_b",
+      "is_bot": false,
+      "login": "contributor-b",
+      "name": "Contributor B"
+    },
+    "baseRefName": "master",
+    "baseRefOid": "ba5eba5eba5eba5eba5eba5eba5eba5eba5eba5e",
+    "changedFiles": 5,
+    "deletions": 12,
+    "headRefName": "example-branch-937",
+    "headRefOid": "03a903a903a903a903a903a903a903a903a903a9",
+    "headRepository": {
+      "id": "R_example_b",
+      "name": "shortest-path",
+      "nameWithOwner": "contributor-b/shortest-path"
+    },
+    "headRepositoryOwner": {
+      "id": "U_example_b",
+      "login": "contributor-b",
+      "name": "Contributor B"
+    },
+    "isCrossRepository": true,
+    "isDraft": false,
+    "maintainerCanModify": true,
+    "mergeStateStatus": "DIRTY",
+    "mergeable": "CONFLICTING",
+    "number": 937,
+    "title": "Example change 937",
+    "updatedAt": "2026-11-01T00:00:00Z"
+  },
+  {
+    "additions": 40,
+    "author": {
+      "id": "U_example_a",
+      "is_bot": false,
+      "login": "contributor-a",
+      "name": "Contributor A"
+    },
+    "baseRefName": "master",
+    "baseRefOid": "ba5eba5eba5eba5eba5eba5eba5eba5eba5eba5e",
+    "changedFiles": 4,
+    "deletions": 9,
+    "headRefName": "example-branch-836",
+    "headRefOid": "0344034403440344034403440344034403440344",
+    "headRepository": {
+      "id": "R_example_a",
+      "name": "shortest-path",
+      "nameWithOwner": "contributor-a/shortest-path"
+    },
+    "headRepositoryOwner": {
+      "id": "U_example_a",
+      "login": "contributor-a",
+      "name": "Contributor A"
+    },
+    "isCrossRepository": true,
+    "isDraft": false,
+    "maintainerCanModify": true,
+    "mergeStateStatus": "CLEAN",
+    "mergeable": "MERGEABLE",
+    "number": 836,
+    "title": "Example change 836",
+    "updatedAt": "2026-11-01T00:00:00Z"
+  },
+  {
+    "additions": 30,
+    "author": {
+      "id": "U_example_c",
+      "is_bot": false,
+      "login": "contributor-c",
+      "name": "Contributor C"
+    },
+    "baseRefName": "master",
+    "baseRefOid": "ba5eba5eba5eba5eba5eba5eba5eba5eba5eba5e",
+    "changedFiles": 3,
+    "deletions": 6,
+    "headRefName": "example-branch-812",
+    "headRefOid": "032c032c032c032c032c032c032c032c032c032c",
+    "headRepository": {
+      "id": "R_example_c",
+      "name": "shortest-path",
+      "nameWithOwner": "contributor-c/shortest-path"
+    },
+    "headRepositoryOwner": {
+      "id": "U_example_c",
+      "login": "contributor-c",
+      "name": "Contributor C"
+    },
+    "isCrossRepository": true,
+    "isDraft": false,
+    "maintainerCanModify": true,
+    "mergeStateStatus": "DIRTY",
+    "mergeable": "CONFLICTING",
+    "number": 812,
+    "title": "Example change 812",
+    "updatedAt": "2026-11-01T00:00:00Z"
+  },
+  {
+    "additions": 20,
+    "author": {
+      "id": "U_example_b",
+      "is_bot": false,
+      "login": "contributor-b",
+      "name": "Contributor B"
+    },
+    "baseRefName": "master",
+    "baseRefOid": "ba5eba5eba5eba5eba5eba5eba5eba5eba5eba5e",
+    "changedFiles": 2,
+    "deletions": 3,
+    "headRefName": "example-branch-811",
+    "headRefOid": "032b032b032b032b032b032b032b032b032b032b",
+    "headRepository": {
+      "id": "R_example_b",
+      "name": "shortest-path",
+      "nameWithOwner": "contributor-b/shortest-path"
+    },
+    "headRepositoryOwner": {
+      "id": "U_example_b",
+      "login": "contributor-b",
+      "name": "Contributor B"
+    },
+    "isCrossRepository": true,
+    "isDraft": false,
+    "maintainerCanModify": true,
+    "mergeStateStatus": "UNSTABLE",
+    "mergeable": "MERGEABLE",
+    "number": 811,
+    "title": "Example change 811",
+    "updatedAt": "2026-11-01T00:00:00Z"
+  },
+  {
+    "additions": 10,
+    "author": {
+      "id": "U_example_a",
+      "is_bot": false,
+      "login": "contributor-a",
+      "name": "Contributor A"
+    },
+    "baseRefName": "master",
+    "baseRefOid": "ba5eba5eba5eba5eba5eba5eba5eba5eba5eba5e",
+    "changedFiles": 1,
+    "deletions": 0,
+    "headRefName": "example-branch-617",
+    "headRefOid": "0269026902690269026902690269026902690269",
+    "headRepository": {
+      "id": "R_example_a",
+      "name": "shortest-path",
+      "nameWithOwner": "contributor-a/shortest-path"
+    },
+    "headRepositoryOwner": {
+      "id": "U_example_a",
+      "login": "contributor-a",
+      "name": "Contributor A"
+    },
+    "isCrossRepository": true,
+    "isDraft": false,
+    "maintainerCanModify": true,
+    "mergeStateStatus": "DIRTY",
+    "mergeable": "CONFLICTING",
+    "number": 617,
+    "title": "Example change 617",
+    "updatedAt": "2026-11-01T00:00:00Z"
+  }
+]
