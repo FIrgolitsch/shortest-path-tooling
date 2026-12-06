@@ -1124,6 +1124,7 @@ final class RoutingIssueScenarios {
             .profile(UNIT_TEST)
             .account(a -> a
                 .varbit(VarbitID.KANDARIN_DIARY_MEDIUM_COMPLETE, 1)
+                .varbit(VarbitID.KANDARIN_MEDIUM_REWARD, 1)
                 .varplayer(VarPlayerID.WATERFALL_QUEST, 10)
                 .quest(Quest.WATERFALL_QUEST, QuestState.FINISHED))
             .settings(s -> {
@@ -1392,11 +1393,10 @@ final class RoutingIssueScenarios {
             .settings(s -> s.setUseTeleportationSpellsHome(false))
             .expectUnreachable();
 
-        suite.scenario("Vardorvis arena (#682) Stranglewood approach cannot enter arena", "routing-issue-682")
+        suite.scenario("Vardorvis arena (#682) Stranglewood approach reaches arena", "routing-issue-682")
             .from(1133, 3395, 0).to(1124, 3408, 0)
             .profile(UNIT_TEST)
-            .settings(s -> s.setUseTeleportationSpellsHome(false))
-            .expectUnreachable();
+            .settings(s -> s.setUseTeleportationSpellsHome(false));
 
         suite.scenario("Waterbirth dungeon (#683) island cannot reach crevice pocket", "routing-issue-683")
             .from(2544, 3761, 0).to(1834, 4390, 3)
@@ -1451,12 +1451,11 @@ final class RoutingIssueScenarios {
             .from(3160, 3486, 0).to(3035, 4852, 0)
             .profile(UNIT_TEST);
 
-        suite.scenario("Wyrmscraig (#573) unreachable without necklace tele", "routing-issue-573")
+        suite.scenario("Wyrmscraig (#573) necklace of passage teleports to Wyrmscraig", "routing-issue-573")
             .from(3160, 3486, 0).to(2591, 2221, 0)
             .profile(UNIT_TEST)
             .account(a -> a.inventory(ItemID.NECKLACE_OF_PASSAGE_5, 1))
-            .settings(s -> s.setUseTeleportationItems(TeleportationItem.INVENTORY))
-            .expectUnreachable();
+            .settings(s -> s.setUseTeleportationItems(TeleportationItem.INVENTORY));
 
         suite.scenario("Necklace of passage (#573) reaches Eagles Eyrie", "routing-issue-573")
             .from(3160, 3486, 0).to(3405, 3158, 0)
