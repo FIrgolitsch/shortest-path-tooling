@@ -31,6 +31,19 @@ never commit to the wrong place.
 
 Run any subcommand with `--help` for its flags.
 
+By default every subcommand reads and writes the `shortest-path/` submodule.
+Pass `--shortest-path-dir PATH` before the subcommand to use another plugin
+checkout instead, such as a git worktree of a PR branch:
+
+```bash
+python3 scripts/maintenance.py --shortest-path-dir ../shortest-path-review-1 collision-map --local
+```
+
+The branch and clean-worktree gates then inspect that checkout, and the option
+is exported to Gradle as `shortestPathDir`, so the routing cuts and component
+layer are built from that checkout's map. `collision-map --commit` (the gitlink
+bump) is refused with it; commit inside the checkout instead.
+
 ## Subcommands
 
 ### `cache`

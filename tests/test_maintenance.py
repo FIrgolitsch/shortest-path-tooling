@@ -3156,3 +3156,56 @@ def test_runbook_states_key_rules() -> None:
     doc = RUNBOOK.read_text()
     assert "workflow_dispatch" in doc, "fork-Actions workflow_dispatch-only rule undocumented"
     assert "Region override" in doc, "Region override column rule undocumented"
+
+
+# ---------- --shortest-path-dir (worktree support) ----------
+
+
+def test_use_shortest_path_dir_repoints_submodule_and_gradle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    redirect_repo(tmp_path, monkeypatch)
+    monkeypatch.setenv(mm.SUBMODULE_ENV, "placeholder")  # restored on teardown
+    worktree = tmp_path / "wt"
+    worktree.mkdir()
+    (worktree / "build.gradle").write_text("")
+
+    mm.use_shortest_path_dir(str(worktree))
+
+    assert worktree.resolve() == mm.SUBMODULE
+    assert mm.os.environ[mm.SUBMODULE_ENV] == str(worktree.resolve())
+    assert mm._sub_git_dir() == str(worktree.resolve())
+
+
+def test_use_shortest_path_dir_default_keeps_relative_git_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    redirect_repo(tmp_path, monkeypatch)
+    mm.use_shortest_path_dir(None)
+    assert mm._sub_git_dir() == "shortest-path"
+
+
+def test_use_shortest_path_dir_rejects_non_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    redirect_repo(tmp_path, monkeypatch)
+    with pytest.raises(SystemExit, match="not a shortest-path checkout"):
+        mm.use_shortest_path_dir(str(tmp_path))
+
+
+def test_clean_gate_inspects_the_overridden_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    redirect_repo(tmp_path, monkeypatch)
+    worktree = tmp_path / "wt"
+    worktree.mkdir()
+    monkeypatch.setattr(mm, "SUBMODULE", worktree.resolve())
+    seen: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **_kwargs: object) -> mm.Completed:
+        seen.append(cmd)
+        return cp(cmd)
+
+    monkeypatch.setattr(mm, "run", fake_run)
+    mm.require_clean_submodule()
+    assert seen == [["git", "-C", str(worktree.resolve()), "status", "--porcelain"]]

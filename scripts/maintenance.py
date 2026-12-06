@@ -39,6 +39,7 @@ Subcommands:
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -59,6 +60,7 @@ except ImportError:  # progress bars degrade to raw line echo
 
 REPO = Path(__file__).resolve().parent.parent
 SUBMODULE = REPO / "shortest-path"
+SUBMODULE_ENV = "ORG_GRADLE_PROJECT_shortestPathDir"
 
 # stdout/stderr are text, or bytes when run(binary=True).
 Completed = subprocess.CompletedProcess[Any]
@@ -259,12 +261,42 @@ def cmd_cache(_args: argparse.Namespace) -> int:
     return do_cache()
 
 
+def _sub_git_dir() -> str:
+    """Return the ``git -C`` argument for the plugin checkout.
+
+    The default in-repo submodule keeps its short relative name; a
+    ``--shortest-path-dir`` override is passed as an absolute path.
+    """
+    return "shortest-path" if SUBMODULE == REPO / "shortest-path" else str(SUBMODULE)
+
+
+def use_shortest_path_dir(path: str | None) -> None:
+    """Point every data-writing step at another plugin checkout, e.g. a git worktree.
+
+    Mirrors the Gradle ``-PshortestPathDir`` property: the zip, cuts and
+    component layer are written there, the branch and clean-worktree gates
+    inspect it, and the property is exported to every Gradle subprocess so the
+    cut and component generators read that checkout's map instead of the
+    ``shortest-path/`` pin.
+    """
+    global SUBMODULE  # noqa: PLW0603 - the module-level path every step reads
+    if path is None:
+        return
+    resolved = Path(path).expanduser().resolve()
+    if not (resolved / "build.gradle").is_file():
+        raise SystemExit(
+            f"--shortest-path-dir {path}: not a shortest-path checkout (no build.gradle)"
+        )
+    SUBMODULE = resolved
+    os.environ[SUBMODULE_ENV] = str(resolved)
+
+
 def require_clean_submodule() -> None:
     """Refuse to bump or overwrite submodule data on a dirty worktree.
 
     An in-progress edit must never be silently mixed into a bump.
     """
-    proc = run(["git", "-C", "shortest-path", "status", "--porcelain"], timeout=GIT_TIMEOUT_SECONDS)
+    proc = run(["git", "-C", _sub_git_dir(), "status", "--porcelain"], timeout=GIT_TIMEOUT_SECONDS)
     if (proc.stdout or "").strip():
         raise SystemExit("submodule worktree is dirty — commit or stash before updating")
 
@@ -281,7 +313,7 @@ def do_collision_map(args: argparse.Namespace) -> int:
     (fork) branch intact.
     """
     require_clean_submodule()
-    old_proc = run(["git", "-C", "shortest-path", "rev-parse", "HEAD"], timeout=GIT_TIMEOUT_SECONDS)
+    old_proc = run(["git", "-C", _sub_git_dir(), "rev-parse", "HEAD"], timeout=GIT_TIMEOUT_SECONDS)
     if old_proc.returncode != 0 or not old_proc.stdout.strip():
         print("git rev-parse HEAD failed in submodule:", file=sys.stderr)
         tail = _stderr_tail(old_proc)
@@ -289,7 +321,7 @@ def do_collision_map(args: argparse.Namespace) -> int:
             print(tail, file=sys.stderr)
         return 1
     old = old_proc.stdout.strip()
-    fetch = run(["git", "-C", "shortest-path", "fetch", "upstream"], timeout=GIT_TIMEOUT_SECONDS)
+    fetch = run(["git", "-C", _sub_git_dir(), "fetch", "upstream"], timeout=GIT_TIMEOUT_SECONDS)
     if fetch.returncode != 0:
         print("git fetch failed in submodule:", file=sys.stderr)
         tail = _stderr_tail(fetch)
@@ -297,7 +329,7 @@ def do_collision_map(args: argparse.Namespace) -> int:
             print(tail, file=sys.stderr)
         return 1
     merge = run(
-        ["git", "-C", "shortest-path", "merge", "--ff-only", "upstream/master"],
+        ["git", "-C", _sub_git_dir(), "merge", "--ff-only", "upstream/master"],
         timeout=GIT_TIMEOUT_SECONDS,
     )
     if merge.returncode != 0:
@@ -308,7 +340,7 @@ def do_collision_map(args: argparse.Namespace) -> int:
         if tail:
             print(tail, file=sys.stderr)
         return 1
-    new_proc = run(["git", "-C", "shortest-path", "rev-parse", "HEAD"], timeout=GIT_TIMEOUT_SECONDS)
+    new_proc = run(["git", "-C", _sub_git_dir(), "rev-parse", "HEAD"], timeout=GIT_TIMEOUT_SECONDS)
     if new_proc.returncode != 0 or not new_proc.stdout.strip():
         print("git rev-parse HEAD failed in submodule:", file=sys.stderr)
         tail = _stderr_tail(new_proc)
@@ -322,7 +354,7 @@ def do_collision_map(args: argparse.Namespace) -> int:
     # The previous artifact lives in git history — extract it in binary
     # mode without touching the worktree, then diff old vs new.
     proc = run(
-        ["git", "-C", "shortest-path", "show", f"{old}:src/main/resources/collision-map.zip"],
+        ["git", "-C", _sub_git_dir(), "show", f"{old}:src/main/resources/collision-map.zip"],
         binary=True,
         timeout=GIT_TIMEOUT_SECONDS,
     )
@@ -353,9 +385,16 @@ def do_collision_map(args: argparse.Namespace) -> int:
         if tail:
             print(tail, file=sys.stderr)
         return 1
+    if args.commit and SUBMODULE != REPO / "shortest-path":
+        print(
+            "--commit stages the shortest-path gitlink and does not apply to "
+            "--shortest-path-dir; commit in that checkout instead",
+            file=sys.stderr,
+        )
+        return 1
     if args.commit:
         short = run(
-            ["git", "-C", "shortest-path", "rev-parse", "--short", "HEAD"],
+            ["git", "-C", _sub_git_dir(), "rev-parse", "--short", "HEAD"],
             timeout=GIT_TIMEOUT_SECONDS,
         ).stdout.strip()
         add = run(["git", "add", "shortest-path"], cwd=REPO, timeout=GIT_TIMEOUT_SECONDS)
@@ -393,7 +432,7 @@ def require_write_branch() -> None:
     master, or a branch tracking upstream.
     """
     branch = run(
-        ["git", "-C", "shortest-path", "rev-parse", "--abbrev-ref", "HEAD"],
+        ["git", "-C", _sub_git_dir(), "rev-parse", "--abbrev-ref", "HEAD"],
         timeout=GIT_TIMEOUT_SECONDS,
     ).stdout.strip()
     if branch == "HEAD":
@@ -407,7 +446,7 @@ def require_write_branch() -> None:
             "branch, not master — create one first"
         )
     up = run(
-        ["git", "-C", "shortest-path", "rev-parse", "--abbrev-ref", "@{u}"],
+        ["git", "-C", _sub_git_dir(), "rev-parse", "--abbrev-ref", "@{u}"],
         timeout=GIT_TIMEOUT_SECONDS,
     )
     if up.returncode == 0:
@@ -942,8 +981,8 @@ def do_collision_map_local(args: argparse.Namespace) -> int:
         cuts_rc = regenerate_routing_cuts(args, build)
         if cuts_rc != 0:
             return cuts_rc
-        # Once the plugin ships the precomputed routing component
-        # layer it is derived from the map and the committed cuts, so
+        # The plugin ships the precomputed routing component
+        # layer; it is derived from the map and the committed cuts, so
         # it is regenerated here too — also when --skip-cuts kept the
         # old cuts — and all artifacts land in one commit.
         cuts_path, components_path = routing_artifact_paths()
@@ -1815,6 +1854,12 @@ def cmd_validate(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     """Parse the command line and dispatch to the chosen subcommand."""
     ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument(
+        "--shortest-path-dir",
+        metavar="PATH",
+        help="plugin checkout to read and write instead of ./shortest-path "
+        "(e.g. a git worktree); give it before the subcommand",
+    )
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("cache", help="Download the latest OSRS cache and patch keys.json")
@@ -1999,6 +2044,7 @@ def main(argv: list[str] | None = None) -> int:
     vd.add_argument("--skip-season", action="store_true", help="Omit the season tier entirely")
 
     args = ap.parse_args(argv)
+    use_shortest_path_dir(args.shortest_path_dir)
 
     if args.cmd == "cache":
         return cmd_cache(args)
