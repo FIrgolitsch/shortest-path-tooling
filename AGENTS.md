@@ -63,14 +63,16 @@ selects a canonical tier),
 only for datasets of ≤ 200 scenarios; pass `true`/`false` to force),
 `dashboardHeatmap` (default true; only applies when profiling is on),
 `dashboardSeasonal`, `dashboardF2p`, `dashboardThreads` (parallel scenario
-workers; default `availableProcessors()-2`, all cores on CI), `dashboardBackend` (`legacy`
-default or `astar`; A* runs are unprofiled). Other tasks: `captureExpectedLengths` (writes actual lengths
+workers; default `availableProcessors()-2`, all cores on CI), `dashboardBackend` (`astar`
+default, unprofiled, or `legacy`, the only profiled backend). Other tasks: `captureExpectedLengths` (writes actual lengths
 into `scenarios/src/main/resources/scenarios/expected-lengths/<suite>.json`) and the cache dumpers/probes in `gradle/cache-dumpers.gradle`
 (`bankTileDump`, `sailingAmenityVarbitDump`, `leagueRegionDump`,
 `f2pRegionDump`, `leagueIdProbe`, `transportAnchorDrift`,
 `transportCandidates` (see `docs/transport-candidates.md`), the `briefcase*`
 scans, …). Dumpers take `-P<name>CacheDir=` and `-P<name>XteaPath=` props.
 
+Profiling instruments the legacy search only, so it needs
+`-PdashboardBackend=legacy`; the default A* backend always runs unprofiled.
 Profiling is expensive — check the `[profiled|unprofiled]` tag on the
 "Running N scenario(s)" banner to confirm what a run is doing:
 
@@ -86,7 +88,7 @@ Profiling is expensive — check the `[profiled|unprofiled]` tag on the
   timings, and time series. Use it when you need profiling on a dataset
   where the heatmap itself isn't the point.
 - Produce profiled bundles for the dashboard site explicitly with
-  `-PdashboardProfile=true` — don't rely on the auto default.
+  `-PdashboardBackend=legacy -PdashboardProfile=true` — don't rely on the auto default.
 
 `verify` streams tier progress (per-dataset header + tqdm bar driven by the
 `[i/N]` scenario heartbeats in `DashboardTest`). Expect ~15–30 min for the

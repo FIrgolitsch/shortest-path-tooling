@@ -67,8 +67,8 @@ import shortestpath.scenarios.Suites;
  *   <tr><td>{@code dashboard.title}</td><td>{@code Dashboard}</td></tr>
  *   <tr><td>{@code dashboard.tier}</td><td>unset; run only scenarios tagged with this tier
  *       (the canonical suite's {@code smoke}, {@code standard}, {@code full})</td></tr>
- *   <tr><td>{@code dashboard.backend}</td><td>{@code legacy}; {@code astar} runs the A*
- *       pathfinder (unprofiled)</td></tr>
+ *   <tr><td>{@code dashboard.backend}</td><td>{@code astar} (unprofiled); {@code legacy} runs the
+ *       profiled legacy pathfinder</td></tr>
  *   <tr><td>{@code dashboard.filter}</td><td>unset; run only the scenarios whose name or
  *       category contains it (ignoring case)</td></tr>
  *   <tr><td>{@code dashboard.subtitle}</td><td>suite or file name</td></tr>
@@ -105,7 +105,7 @@ public class DashboardTest {
 
     private final ProfilerReportWriter profilerReportWriter = new ProfilerReportWriter();
     private final ScenarioRunner runner = new ScenarioRunner(
-        ScenarioRunner.Backend.parse(System.getProperty("dashboard.backend", "legacy")));
+        ScenarioRunner.Backend.parse(backendProperty()));
     private final PathfinderDashboardReportWriter reportWriter = new PathfinderDashboardReportWriter();
     private final DashboardBundlePublisher bundlePublisher = new DashboardBundlePublisher();
 
@@ -510,7 +510,7 @@ public class DashboardTest {
             title.append(Character.toUpperCase(token.charAt(0))).append(token.substring(1));
         }
         if (!backendSlug().isEmpty()) {
-            String backend = System.getProperty("dashboard.backend", "legacy").toLowerCase(Locale.ROOT);
+            String backend = backendProperty().toLowerCase(Locale.ROOT);
             title.append(' ').append(Character.toUpperCase(backend.charAt(0))).append(backend.substring(1));
         }
         if (explicitlyProfiled()) {
@@ -536,10 +536,15 @@ public class DashboardTest {
         return tier.isEmpty() ? stem : stem + "_" + tier;
     }
 
-    /** dashboards.gradle's {@code backendSlug}: empty for the legacy backend, else {@code -<backend>}. */
+    /** The {@code dashboard.backend} property; A* unless set. */
+    private static String backendProperty() {
+        return System.getProperty("dashboard.backend", "astar");
+    }
+
+    /** dashboards.gradle's {@code backendSlug}: empty for the A* backend, else {@code -<backend>}. */
     private static String backendSlug() {
-        String backend = System.getProperty("dashboard.backend", "legacy");
-        return "legacy".equalsIgnoreCase(backend) ? "" : "-" + backend.toLowerCase(Locale.ROOT);
+        String backend = backendProperty();
+        return "astar".equalsIgnoreCase(backend) ? "" : "-" + backend.toLowerCase(Locale.ROOT);
     }
 
     /**
