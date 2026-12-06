@@ -15,6 +15,7 @@ import net.runelite.api.QuestState;
 import net.runelite.api.Skill;
 import net.runelite.api.WorldType;
 import net.runelite.api.gameval.InventoryID;
+import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.VarbitID;
 import org.junit.Test;
 import shortestpath.WorldPointUtil;
@@ -25,6 +26,9 @@ import shortestpath.pathfinder.BankVisitState;
 import shortestpath.accounts.canonical.CanonicalAccounts;
 import shortestpath.poh.PohMountedItem;
 import shortestpath.poh.PohNexusPortal;
+import shortestpath.settings.TeleportationItem;
+import shortestpath.transport.Transport;
+import shortestpath.transport.TransportType;
 
 public class ProfilesTest {
     private static CompiledAccount canonical(String name) {
@@ -128,5 +132,30 @@ public class ProfilesTest {
         assertEquals(QuestState.IN_PROGRESS, compiled.getConfig().getQuestState(Quest.RUM_DEAL));
         assertEquals(15, compiled.getClient().getItemContainer(InventoryID.INV).getItems()[0].getQuantity());
         assertTrue(compiled.getSettings().useFairyRings());
+    }
+
+    private static Set<TransportType> usableItemTypes(boolean itemsEnabled, boolean tabletsEnabled) {
+        PluginSettings settings = new PluginSettings();
+        settings.setUseTeleportationItems(TeleportationItem.INVENTORY);
+        settings.setTeleportationItemsEnabled(itemsEnabled);
+        settings.setUseTeleportationTablets(tabletsEnabled);
+        Account account = Account.builder()
+            .inventory(ItemID.POH_TABLET_VARROCKTELEPORT, 1)
+            .inventory(ItemID.AMULET_OF_GLORY_INF, 1)
+            .build();
+        Set<TransportType> types = EnumSet.noneOf(TransportType.class);
+        for (Transport transport : CompiledAccount.of(account, settings).getConfig().getUsableTeleports(BankVisitState.CARRIED)) {
+            types.add(transport.getType());
+        }
+        types.retainAll(EnumSet.of(TransportType.TELEPORTATION_ITEM, TransportType.TELEPORTATION_TABLET));
+        return types;
+    }
+
+    @Test
+    public void itemAndTabletSwitchesReachTheRoutingTypes() {
+        assertEquals(EnumSet.of(TransportType.TELEPORTATION_ITEM, TransportType.TELEPORTATION_TABLET), usableItemTypes(true, true));
+        assertEquals(EnumSet.of(TransportType.TELEPORTATION_TABLET), usableItemTypes(false, true));
+        assertEquals(EnumSet.of(TransportType.TELEPORTATION_ITEM), usableItemTypes(true, false));
+        assertEquals(EnumSet.noneOf(TransportType.class), usableItemTypes(false, false));
     }
 }
