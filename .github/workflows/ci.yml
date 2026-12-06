@@ -63,7 +63,8 @@ jobs:
         shell: bash
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v10
+        # setup-uv publishes no floating major tag after v7, so pin the release.
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.14"
           enable-cache: true
@@ -90,7 +91,8 @@ jobs:
 
       - name: Set up uv and Python 3.14
         # Caches uv's package cache, keyed on uv.lock and pyproject.toml.
-        uses: astral-sh/setup-uv@v10
+        # setup-uv publishes no floating major tag after v7, so pin the release.
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.14"
           enable-cache: true
