@@ -1,19 +1,27 @@
 # Refactor-stack handoff
 
-Status of the middleware refactor stack for the `shortest-path` plugin:
-what changed architecturally, where the upstream pull-request chain
-stands, the measured merge-readiness evidence, the deferred-work pointer,
-and the restack/re-pin choreography for when merges land.
+> **Historical record.** The stack has landed. Its commits went onto
+> upstream `master` directly in the 1.22.x release line (first tagged in
+> `v1.22.2`), and the twenty-one stack pull requests below were closed
+> rather than merged, so the restack/re-pin choreography was never run.
+> "Open", "draft" and "pending" below describe the state when this was
+> written. The implemented architecture is in
+> [architecture.md](architecture.md).
+
+Status of the middleware refactor stack for the `shortest-path` plugin
+at handoff time: what changed architecturally, where the upstream
+pull-request chain stood, the measured merge-readiness evidence, the
+deferred-work pointer, and the restack/re-pin choreography planned for
+merges.
 
 ## What the refactor changed
 
-The plugin is being reshaped from a god-object shell into a service
+The plugin was reshaped from a god-object shell into a service
 graph: injected singleton services read immutable per-refresh snapshots,
 producers declare "what changed" to a refresh coordinator, and the
 coordinator is the sole caller of the path scheduler. The dependency
 rule, the fourteen leaf packages, the thread-pair annotations, and the
-current-vs-target diagrams are in
-[architecture-target.md](architecture-target.md). The subsystem-by-
+diagram are in [architecture.md](architecture.md). The subsystem-by-
 subsystem inventory is [architecture-survey.md](architecture-survey.md);
 the move order is [extraction-sequence.md](extraction-sequence.md).
 

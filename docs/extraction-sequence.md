@@ -1,11 +1,18 @@
 # Extraction sequence
 
+> **Historical record.** Every extraction below has landed: the stack went
+> onto upstream `master` directly in the 1.22.x release line, and the
+> per-extraction pull requests were closed rather than merged. The
+> publication lane and per-PR checklist are kept as a record of how the
+> work was staged. The implemented architecture is in
+> [architecture.md](architecture.md).
+
 The dependency-ordered list of middleware extractions for the plugin: which
 subsystem moves when, and what each move touches. Technical order is strict;
 upstream PR publication runs on a separate lane gated by upstream merge
 state — integration timing decouples from merge timing. The subsystem inventory
-lives in [architecture-survey.md](architecture-survey.md); the target
-structure in [architecture-target.md](architecture-target.md).
+lives in [architecture-survey.md](architecture-survey.md); the resulting
+structure in [architecture.md](architecture.md).
 
 ## Ordering
 

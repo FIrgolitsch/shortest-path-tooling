@@ -1,10 +1,16 @@
 # Architectural survey
 
-What the plugin's sources are made of today: a complete census of
+> **Historical record.** This survey captures the plugin before the
+> service-graph extraction, which has since landed upstream. File names,
+> violations and "pending" rows below describe that earlier shape, not the
+> current code. The implemented architecture is in
+> [architecture.md](architecture.md).
+
+What the plugin's sources were made of at extraction time: a complete census of
 `src/main/java` across the stacked upstream branches, the subsystem clusters
 those files belong to, and a partition table assigning every file to exactly
-one cluster. The target structure lives in
-[architecture-target.md](architecture-target.md); the extraction order in
+one cluster. The resulting structure is described in
+[architecture.md](architecture.md); the extraction order in
 [extraction-sequence.md](extraction-sequence.md).
 
 ## Census

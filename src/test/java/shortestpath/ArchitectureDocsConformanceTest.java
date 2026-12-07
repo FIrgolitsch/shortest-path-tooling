@@ -37,7 +37,7 @@ import org.junit.Test;
 public class ArchitectureDocsConformanceTest {
 
     private static final Path SURVEY = Paths.get("docs", "architecture-survey.md");
-    private static final Path TARGET = Paths.get("docs", "architecture-target.md");
+    private static final Path ARCHITECTURE = Paths.get("docs", "architecture.md");
     private static final Path SEQUENCE = Paths.get("docs", "extraction-sequence.md");
 
     /**
@@ -213,15 +213,15 @@ public class ArchitectureDocsConformanceTest {
     }
 
     /**
-     * The target doc's two mermaid diagrams must stay machine-checkable:
+     * The architecture doc's mermaid diagram must stay machine-checkable:
      * a {@code subgraph} without its {@code end} or a non-ASCII glyph breaks
-     * the render the diagrams exist for.
+     * the render the diagram exists for.
      */
     @Test
-    public void targetDocMermaidBlocksAreWellFormed() throws IOException {
-        List<List<String>> blocks = fencedBlocks(readLines(TARGET), "mermaid");
-        assertTrue("expected at least two mermaid blocks (current and target"
-            + " state), found " + blocks.size(), blocks.size() >= 2);
+    public void architectureDocMermaidBlocksAreWellFormed() throws IOException {
+        List<List<String>> blocks = fencedBlocks(readLines(ARCHITECTURE), "mermaid");
+        assertTrue("expected at least one mermaid block, found " + blocks.size(),
+            !blocks.isEmpty());
 
         for (int i = 0; i < blocks.size(); i++) {
             List<String> block = blocks.get(i);
