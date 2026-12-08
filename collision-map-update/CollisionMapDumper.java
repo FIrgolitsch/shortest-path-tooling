@@ -761,6 +761,10 @@ public class CollisionMapDumper
 
 		ARDOUGNE_BASEMENT_CELL_DOOR_35795(35795),
 
+		// The Ardeaglais doors require solving the Fallen From Grace lock.
+		ARDEAGLAIS_CATHEDRAL_DOOR_62368(62368),
+		ARDEAGLAIS_CATHEDRAL_DOOR_62369(62369),
+
 		BRIMHAVEN_DUNGEON_EXIT_20878(20878),
 
 		// Locked house north of the Shrimp and Parrot in Brimhaven (issue #273).
