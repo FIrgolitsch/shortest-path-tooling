@@ -26,6 +26,7 @@ import shortestpath.pathfinder.BankVisitState;
 import shortestpath.accounts.canonical.CanonicalAccounts;
 import shortestpath.poh.PohMountedItem;
 import shortestpath.poh.PohNexusPortal;
+import shortestpath.settings.RespawnPoint;
 import shortestpath.settings.TeleportationItem;
 import shortestpath.transport.Transport;
 import shortestpath.transport.TransportType;
@@ -38,12 +39,29 @@ public class ProfilesTest {
     @Test
     public void everyDeclaredUnlockReachesItsPluginSetting() throws ReflectiveOperationException {
         for (Unlock unlock : Unlock.values()) {
-            if (unlock.kind == Unlock.Kind.SETTING) {
+            if (unlock.kind == Unlock.Kind.SETTING && unlock.group != Unlock.Group.RESPAWN) {
                 PluginSettings settings = new PluginSettings();
                 CompiledAccount.of(Account.builder().unlock(unlock).build(), settings);
                 assertEquals(unlock.name(), true, settings.value(unlock.setting));
             }
         }
+    }
+
+    @Test
+    public void eachRespawnUnlockSetsItsRespawnPoint() {
+        for (Unlock unlock : Unlock.values()) {
+            if (unlock.group == Unlock.Group.RESPAWN) {
+                PluginSettings settings = new PluginSettings();
+                CompiledAccount.of(Account.builder().unlock(unlock).build(), settings);
+                assertEquals(unlock.name(), unlock.name(), "RESPAWN_" + settings.respawnPoint().name());
+            }
+        }
+    }
+
+    @Test(expected = IllegalStateException.class)
+    public void anAccountRespawnsAtOnePlace() {
+        CompiledAccount.of(Account.builder().unlock(Unlock.RESPAWN_FALADOR, Unlock.RESPAWN_PRIFDDINAS).build(),
+            new PluginSettings());
     }
 
     @Test
@@ -55,7 +73,7 @@ public class ProfilesTest {
         assertFalse(settings.unlockXericsHonour());
         assertFalse(settings.unlockDragontoothPassage());
         assertFalse(settings.unlockBalloonLogBasket());
-        assertFalse(settings.respawnPrifddinas());
+        assertEquals(RespawnPoint.LUMBRIDGE, settings.respawnPoint());
     }
 
     @Test

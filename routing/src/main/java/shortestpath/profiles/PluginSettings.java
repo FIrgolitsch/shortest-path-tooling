@@ -5,6 +5,7 @@ import java.util.Set;
 import shortestpath.poh.JewelleryBoxTier;
 import shortestpath.ShortestPathConfig;
 import shortestpath.settings.PreferredBank;
+import shortestpath.settings.RespawnPoint;
 import shortestpath.settings.TeleportationItem;
 import shortestpath.settings.KeyedValues;
 import shortestpath.accounts.Poh;
@@ -137,7 +138,7 @@ public class PluginSettings implements ShortestPathConfig, KeyedValues {
     // -------------------------------------------------------------------------
     // Unlocks (config-declared states the game does not expose)
     // -------------------------------------------------------------------------
-    private boolean respawnPrifddinas = false;
+    private RespawnPoint respawnPoint = RespawnPoint.LUMBRIDGE;
     private boolean unlockCanoeAxe = false;
     private boolean unlockXericsHonour = false;
     private boolean unlockDragontoothPassage = false;
@@ -218,7 +219,7 @@ public class PluginSettings implements ShortestPathConfig, KeyedValues {
             case "costWildernessObelisks": return costWildernessObelisks;
             case "costSeasonalTransports": return costSeasonalTransports;
             case "costBankVisit": return costBankVisit;
-            case "respawnPrifddinas": return respawnPrifddinas;
+            case "respawnPoint": return respawnPoint;
             case "unlockCanoeAxe": return unlockCanoeAxe;
             case "unlockXericsHonour": return unlockXericsHonour;
             case "unlockDragontoothPassage": return unlockDragontoothPassage;
@@ -307,7 +308,7 @@ public class PluginSettings implements ShortestPathConfig, KeyedValues {
     public int costWildernessObelisks() { return costWildernessObelisks; }
     public int costSeasonalTransports() { return costSeasonalTransports; }
     public int costBankVisit() { return costBankVisit; }
-    public boolean respawnPrifddinas() { return respawnPrifddinas; }
+    public RespawnPoint respawnPoint() { return respawnPoint; }
     public boolean unlockCanoeAxe() { return unlockCanoeAxe; }
     public boolean unlockXericsHonour() { return unlockXericsHonour; }
     public boolean unlockDragontoothPassage() { return unlockDragontoothPassage; }
@@ -416,7 +417,7 @@ public class PluginSettings implements ShortestPathConfig, KeyedValues {
     public void setCostWildernessObelisks(int v) { costWildernessObelisks = v; }
     public void setCostSeasonalTransports(int v) { costSeasonalTransports = v; }
     public void setCostBankVisit(int v) { costBankVisit = v; }
-    public void setRespawnPrifddinas(boolean v) { respawnPrifddinas = v; }
+    public void setRespawnPoint(RespawnPoint v) { respawnPoint = v; }
     public void setUnlockCanoeAxe(boolean v) { unlockCanoeAxe = v; }
     public void setUnlockXericsHonour(boolean v) { unlockXericsHonour = v; }
     public void setUnlockDragontoothPassage(boolean v) { unlockDragontoothPassage = v; }

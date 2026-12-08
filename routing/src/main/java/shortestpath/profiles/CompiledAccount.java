@@ -7,6 +7,7 @@ import shortestpath.accounts.ClientState;
 import shortestpath.accounts.HeadlessClient;
 import shortestpath.accounts.Unlock;
 import shortestpath.items.ItemStateService;
+import shortestpath.settings.RespawnPoint;
 
 /** An account and plugin settings compiled into a refreshed pathfinder config. */
 public final class CompiledAccount {
@@ -43,18 +44,39 @@ public final class CompiledAccount {
     }
 
     private static void applyUnlockSettings(Account account, PluginSettings settings) {
+        applyRespawnPoint(account, settings);
         for (Unlock unlock : account.unlocks()) {
-            if (unlock.kind != Unlock.Kind.SETTING) {
+            if (unlock.kind != Unlock.Kind.SETTING || unlock.group == Unlock.Group.RESPAWN) {
                 continue;
             }
             switch (unlock.setting) {
-                case "respawnPrifddinas": settings.setRespawnPrifddinas(true); break;
                 case "unlockCanoeAxe": settings.setUnlockCanoeAxe(true); break;
                 case "unlockXericsHonour": settings.setUnlockXericsHonour(true); break;
                 case "unlockDragontoothPassage": settings.setUnlockDragontoothPassage(true); break;
                 case "unlockBalloonLogBasket": settings.setUnlockBalloonLogBasket(true); break;
                 default: throw new IllegalStateException("no plugin setting for unlock " + unlock);
             }
+        }
+    }
+
+    /**
+     * The plugin gates its respawn rows on its Respawn Point setting, which follows the game's respawn varbits in
+     * game, or is chosen for a point the game doesn't expose (Prifddinas). A player respawns at one place, so an
+     * account declares at most one respawn unlock; with none, the setting keeps its default, Lumbridge.
+     */
+    private static void applyRespawnPoint(Account account, PluginSettings settings) {
+        Unlock respawn = null;
+        for (Unlock unlock : account.unlocks()) {
+            if (unlock.group != Unlock.Group.RESPAWN) {
+                continue;
+            }
+            if (respawn != null) {
+                throw new IllegalStateException("an account respawns at one place, not both " + respawn + " and " + unlock);
+            }
+            respawn = unlock;
+        }
+        if (respawn != null) {
+            settings.setRespawnPoint(RespawnPoint.valueOf(respawn.name().substring("RESPAWN_".length())));
         }
     }
 
