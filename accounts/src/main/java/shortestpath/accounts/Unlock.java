@@ -87,7 +87,7 @@ public enum Unlock {
     RESPAWN_FEROX_ENCLAVE(Group.RESPAWN, Kind.VARBIT, VarbitID.WILDERNESS_SPAWN, 1),
     RESPAWN_KOUREND_CASTLE(Group.RESPAWN, Kind.VARBIT, VarbitID.KOUREND_SPAWN, 1),
     RESPAWN_CIVITAS_ILLA_FORTIS(Group.RESPAWN, Kind.VARBIT, VarbitID.CIVITAS_SPAWN, 1),
-    RESPAWN_PRIFDDINAS(Group.RESPAWN, "respawnPrifddinas"),
+    RESPAWN_PRIFDDINAS(Group.RESPAWN, "respawnPoint"),
     CANOE_AXE_STORED(Group.TRANSPORT, "unlockCanoeAxe"),
     XERICS_HONOUR(Group.TRANSPORT, "unlockXericsHonour"),
     DRAGONTOOTH_PASSAGE(Group.TRANSPORT, "unlockDragontoothPassage"),
@@ -121,7 +121,13 @@ public enum Unlock {
         this.value = 0;
     }
 
+    /**
+     * The unlocks the game reports, but the respawn points: a player respawns at one place, so an account
+     * declares at most one of those.
+     */
     public static Unlock[] reported() {
-        return java.util.Arrays.stream(values()).filter(unlock -> unlock.kind != Kind.SETTING).toArray(Unlock[]::new);
+        return java.util.Arrays.stream(values())
+            .filter(unlock -> unlock.kind != Kind.SETTING && unlock.group != Group.RESPAWN)
+            .toArray(Unlock[]::new);
     }
 }

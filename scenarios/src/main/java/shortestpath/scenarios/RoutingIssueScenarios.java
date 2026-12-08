@@ -11,6 +11,7 @@ import net.runelite.api.Skill;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.api.gameval.VarbitID;
+import shortestpath.settings.RespawnPoint;
 import shortestpath.settings.TeleportationItem;
 import shortestpath.accounts.Spellbook;
 import shortestpath.accounts.Unlock;
@@ -1274,7 +1275,7 @@ final class RoutingIssueScenarios {
                 .level(Skill.MAGIC, 34))
             .settings(s -> {
                 s.setUseTeleportationSpells(true);
-                s.setRespawnPrifddinas(true);
+                s.setRespawnPoint(RespawnPoint.PRIFDDINAS);
                 s.setBypassVarbitChecks(false);
             });
 
@@ -1313,7 +1314,7 @@ final class RoutingIssueScenarios {
                 s.setUseTeleportationPortalsPoh(true);
                 s.setUseTeleportationPortals(true);
                 s.setUseTeleportationSpells(true);
-                s.setRespawnPrifddinas(true);
+                s.setRespawnPoint(RespawnPoint.PRIFDDINAS);
                 s.setBypassVarbitChecks(false);
             });
 
