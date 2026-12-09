@@ -322,11 +322,13 @@ def check_tsv_structure() -> list[str]:
 def check_collision_zip() -> list[str]:
     """Apply structural heuristics to the committed collision-map.zip.
 
-    Every entry name must be ``<int>_<int>`` — the plugin's loader
-    ``Integer.parseInt``s both halves, so a stray entry would crash
-    map loading outright.  Each blob must decode to 1-4 planes worth
-    of bits (blobs are trimmed BitSet streams, so any byte length in
-    that range is legal) and carry at least one set bit.  The region
+    Every entry outside a folder must be ``<int>_<int>`` — the plugin's
+    loader ``Integer.parseInt``s both halves, so a stray entry would
+    crash map loading outright.  Entries in a folder (``sea/``,
+    ``sailing/``) are layers, which the loader keeps by name.  Each
+    blob must decode to 1-4 planes worth of bits (blobs are trimmed
+    BitSet streams, so any byte length in that range is legal) and
+    carry at least one set bit.  The region
     count itself must be plausibly non-trivial — a handful of entries
     means a truncated artifact.
     """
@@ -334,7 +336,7 @@ def check_collision_zip() -> list[str]:
     if not COLLISION_ZIP.exists():
         return [f"{COLLISION_ZIP}: collision-map.zip missing"]
     with zipfile.ZipFile(COLLISION_ZIP) as z:
-        names = z.namelist()
+        names = [name for name in z.namelist() if "/" not in name]
         for name in names:
             if not REGION_NAME_RE.match(name):
                 findings.append(f"collision-map.zip: entry {name!r} does not match <int>_<int>")

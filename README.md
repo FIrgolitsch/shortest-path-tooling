@@ -125,6 +125,43 @@ alone cannot show that a walk is the one the game takes.
 `scripts/sailing_benchmark_compare.py OLD NEW` compares two `sailingBenchmark` JSON files and exits
 0 only when every sailing search is identical, path hashes included (timings are ignored).
 
+### Sailing benchmarks
+
+The canonical corpus has five sailing tiers, each run with all four profiles (each owns a raft, a skiff and a
+sloop, at a hull speed and with the parts its levels build):
+
+| Tier | Routes | What it tests |
+|------|--------|---------------|
+| `sailing` | 75 hand-picked, between named places | Stored legs between moorings; a few routes end at sea or start aboard |
+| `sailing-sea` | one to each of the 422 sea-charting spots at sea, from ten land places | Trips to a target at sea: which moorings are tried, and the trips worked out as the search reaches each |
+| `sailing-aboard` | each `sailing-sea` route reversed, starting aboard at its spot | Docking from a boat at sea |
+| `sailing-sea-to-sea` | 500 pairs of spots, a third each under 200 tiles apart, 200 to 600, and further | Sailing straight to a target from the boat, or docking, travelling on land and boarding another boat |
+| `sailing-aboard-to-mooring` | 300 pairs of a spot and a mooring land tile | Docking from a boat at sea where the route goes on, including islands only a boat reaches |
+
+A route that starts aboard starts on the smallest boat its profile has that could be at the spot (its hull fits
+there and its parts allow the water); a profile with none gets no route there. The last four tiers are written
+from best-path's sea-charting table and the plugin's sailing layer, which they read for where the sea is and which
+boats fit; rewrite them when either changes:
+
+```bash
+cd scripts
+python3 sea_target_routes.py  CHARTING_TSV ../../shortest-path/src/main/resources/collision-map.zip
+python3 aboard_start_routes.py CHARTING_TSV ../../shortest-path/src/main/resources/collision-map.zip
+python3 sea_to_sea_routes.py  CHARTING_TSV ../../shortest-path/src/main/resources/collision-map.zip
+python3 aboard_to_mooring_routes.py CHARTING_TSV ../../shortest-path/src/main/resources/collision-map.zip ../../shortest-path/src/main/resources/sailing/moorings.tsv
+```
+
+where `CHARTING_TSV` is best-path's `src/main/resources/com/bestpath/data/charting.tsv`. Run a tier with
+`./gradlew dashboard -PdashboardSuite=canonical -PdashboardTier=sailing-sea -PdashboardBackend=astar
+-PdashboardBundle=NAME -PshortestPathDir=<plugin checkout>`, and compare runs with `scripts/sea_report.py
+COLLISION_MAP_ZIP NAME=build/reports/pathfinder-dashboard/bundles/NAME/report.json ...`: routes reached, cost
+against the best any run found, routes more than 5 ticks worse, routes that leave the sea and board again, and
+times.
+
+A reference run shows what a planner shortcut costs. For the moorings a boat at sea docks at (the first 4 reached
+of the 8 nearest by sea), set `DOCKINGS` and `DOCKINGS_TRIED` in the plugin's `SailingQuery` to 1000 and run the
+`sailing-aboard` or `sailing-sea-to-sea` tier: it tries every mooring, at about 60 times the time.
+
 ## A* routing components and cuts
 
 The plugin's A* pathfinder ships `routing-components.bin`, a routing component
