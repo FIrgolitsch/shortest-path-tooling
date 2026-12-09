@@ -34,6 +34,7 @@ def legacySearchSources = [
     'shortestpath/pathfinder/NodeGraph.java',
     'shortestpath/pathfinder/VisitedTiles.java',
     'shortestpath/pathfinder/IntMinHeap.java',
+    'shortestpath/pathfinder/IntDeque.java',
     'shortestpath/pathfinder/AbstractNodeKind.java',
 ].findAll { !new File(gradle.ext.shortestPathProjectDir, 'src/main/java/' + it).exists() }
 // An empty include list would select every file, so add nothing at all when none is left.

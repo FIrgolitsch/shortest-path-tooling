@@ -77,6 +77,7 @@ public class PluginSettings implements ShortestPathConfig, KeyedValues {
     private boolean includeBankPath = false;
     private PreferredBank preferredBank = PreferredBank.NONE;
     private int costOtherBanks = 5;
+    private int boatRecoveryThreshold = 0;
     private boolean bypassVarbitChecks = true;
     private boolean bypassVarPlayerChecks = true;
     private int currencyThreshold = 10_000_000;
@@ -175,6 +176,7 @@ public class PluginSettings implements ShortestPathConfig, KeyedValues {
             case "includeBankPath": return includeBankPath;
             case "preferredBank": return preferredBank;
             case "costOtherBanks": return costOtherBanks;
+            case "boatRecoveryThreshold": return boatRecoveryThreshold;
             case "currencyThreshold": return currencyThreshold;
             case "calculationCutoff": return calculationCutoff;
             case "unreachableTargetDistanceThreshold": return unreachableTargetDistance;
@@ -261,6 +263,7 @@ public class PluginSettings implements ShortestPathConfig, KeyedValues {
     public boolean includeBankPath() { return includeBankPath; }
     public PreferredBank preferredBank() { return preferredBank; }
     public int costOtherBanks() { return costOtherBanks; }
+    public int boatRecoveryThreshold() { return boatRecoveryThreshold; }
     public int currencyThreshold() { return currencyThreshold; }
     public int calculationCutoff() { return calculationCutoff; }
     public int unreachableTargetDistance() { return unreachableTargetDistance; }
@@ -359,6 +362,7 @@ public class PluginSettings implements ShortestPathConfig, KeyedValues {
     public void setIncludeBankPath(boolean v) { includeBankPath = v; }
     public void setPreferredBank(PreferredBank v) { preferredBank = v; }
     public void setCostOtherBanks(int v) { costOtherBanks = v; }
+    public void setBoatRecoveryThreshold(int v) { boatRecoveryThreshold = v; }
     public boolean isBypassVarbitChecks() { return bypassVarbitChecks; }
     public void setBypassVarbitChecks(boolean v) { bypassVarbitChecks = v; }
     public boolean isBypassVarPlayerChecks() { return bypassVarPlayerChecks; }

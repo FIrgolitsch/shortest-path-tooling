@@ -103,6 +103,10 @@ public final class ScenarioRunner {
         if (backend == Backend.ASTAR && routingStatic == null) {
             long started = System.nanoTime();
             routingStatic = new AStarRoutingStaticProvider(() -> new CollisionMap(SplitFlagMap.fromResources())).get();
+            // The accounts route on the shared resources' collision data: read the sea and its legs for that now,
+            // rather than in the first route that sails
+            CollisionMap shared = new CollisionMap(shortestpath.pathfinder.PluginResources.map());
+            shortestpath.pathfinder.sailing.SeaFlags.of(shared).legs();
             routingStaticBuildNanos = System.nanoTime() - started;
         }
     }
@@ -150,7 +154,7 @@ public final class ScenarioRunner {
         AStarRoutingSession session = session(config, scenario.getTarget());
         long started = System.nanoTime();
         AStarPathfinder pathfinder = new AStarPathfinder(config, () -> routingStatic, session, start, Targets.at(targets), null,
-            config.getAStarHeuristicWeight());
+            config.getAStarHeuristicWeight(), config.prepareSailingCapability());
         pathfinder.run();
         long total = System.nanoTime() - started;
         return new Observation(scenario, backend, account, pathfinder.getResult(), pathfinder, null, total);

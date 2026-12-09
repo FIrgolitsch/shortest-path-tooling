@@ -70,9 +70,9 @@ test {
 // The plugin checkout the build uses (see settings.gradle)
 def shortestPathProjectDir = gradle.ext.shortestPathProjectDir
 
-// The sailing tools (src/sailing/java) need a plugin with the experimental sailing search, so they're only
-// compiled when the plugin checkout has it, e.g. with -PshortestPathDir=../shortest-path on a sailing branch
-ext.pluginHasSailing = new File(shortestPathProjectDir, 'src/main/java/shortestpath/pathfinder/sailing/SailingMoves.java').exists()
+// The sailing tools (src/sailing/java) compare the plugin's standalone sailing search with walking, so they're only
+// compiled when the plugin checkout has it (SailingPathfinder); plugins that sail within A* have none
+ext.pluginHasSailing = new File(shortestPathProjectDir, 'src/main/java/shortestpath/pathfinder/sailing/SailingPathfinder.java').exists()
 if (pluginHasSailing) {
     sourceSets.test.java.srcDir 'src/sailing/java'
 }
@@ -80,8 +80,9 @@ if (pluginHasSailing) {
 // ConfigParityTest compares PluginSettings' defaults with the plugin's own test config, which stays
 // in shortest-path/src/test/java (no changes to the plugin build). The legacy search engine the
 // benchmarks use is compiled into the scenarios project, beside the runner. The routing-component
-// generator, its writer and the routing cuts are shared here too: the plugin keeps them in its test
-// sources, and an entry matches nothing in a plugin checkout that has not moved or added that file yet.
+// generator, its writer, the routing cuts and the sailing data's fingerprint are shared here too: the
+// plugin keeps them in its test sources, and an entry matches nothing in a plugin checkout that has not
+// moved or added that file yet.
 compileTestJava.source fileTree(
     dir: new File(shortestPathProjectDir, 'src/test/java'),
     includes: [
@@ -89,6 +90,11 @@ compileTestJava.source fileTree(
         'shortestpath/pathfinder/astar/RoutingStaticBuilder.java',
         'shortestpath/pathfinder/astar/RoutingCuts.java',
         'shortestpath/pathfinder/astar/ComponentLayerWriter.java',
+        'shortestpath/pathfinder/sailing/SailingDataFingerprint.java',
+        'shortestpath/pathfinder/sailing/SteeredSearch.java',
+        'shortestpath/pathfinder/sailing/BoatHull.java',
+        'shortestpath/pathfinder/sailing/SeaGate.java',
+        'shortestpath/pathfinder/sailing/SeaFlood.java',
     ]
 )
 
@@ -96,3 +102,4 @@ apply from: 'gradle/dashboards.gradle'
 apply from: 'gradle/benchmarks.gradle'
 apply from: 'gradle/cache-dumpers.gradle'
 apply from: 'gradle/routing-cuts.gradle'
+apply from: 'gradle/sailing-data.gradle'

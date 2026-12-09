@@ -807,3 +807,19 @@ def test_default_plugin_unchanged_without_flag(monkeypatch: pytest.MonkeyPatch) 
     assert vd.PLUGIN == vd.REPO / "shortest-path"
     assert vd._git_ls_files("src") == []
     assert calls[0][:4] == ["git", "-C", str(vd.REPO / "shortest-path"), "ls-files"]
+
+
+def test_collision_zip_skips_layer_folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    vd = load_vd()
+    zip_path = _mini_zip(
+        tmp_path / "collision-map.zip", {"30_40": [(0, 0, 0, collision_zip.FLAG_N)]}
+    )
+    with zipfile.ZipFile(zip_path, "a") as z:
+        z.writestr("sea/30_40", b"\x01")
+        z.writestr("sailing/flags", b"\x00")
+        z.writestr("stray", b"\x00")
+    monkeypatch.setattr(vd, "COLLISION_ZIP", zip_path)
+    monkeypatch.setattr(vd, "MIN_REGION_COUNT", 1)
+    assert vd.check_collision_zip() == [
+        "collision-map.zip: entry 'stray' does not match <int>_<int>"
+    ]

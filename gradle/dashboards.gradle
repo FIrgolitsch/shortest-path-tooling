@@ -13,7 +13,7 @@ def dashboardDataset = providers.gradleProperty('dashboardDataset')
 // A* (the default, unprofiled) or legacy pathfinder.
 def dashboardBackendOption = providers.gradleProperty('dashboardBackend')
 def dashboardBackend = dashboardBackendOption.orElse('astar')
-// Run only the scenarios tagged with this tier (the canonical suite's smoke/standard/full).
+// Run only the scenarios tagged with this tier (the canonical suite's smoke/standard/full/sailing).
 def dashboardTier = providers.gradleProperty('dashboardTier')
         .orElse('')
 // Run only the scenarios whose name or category contains this text (ignoring case).
@@ -81,7 +81,7 @@ def configureDashboard = { Test task, String suite, String dataset, String bundl
     task.ignoreFailures = true
     task.reports.junitXml.required = false
     task.reports.html.required = false
-    task.jvmArgs = ['-Xms1g', '-Xmx8g']
+    task.jvmArgs = ['-Xms1g', '-Xmx8g'] + (providers.gradleProperty('dashboardJfr').isPresent() ? ['-XX:StartFlightRecording=filename=' + providers.gradleProperty('dashboardJfr').get() + ',settings=/tmp/claude-1000/-home-matt-osrs-pathfinding/26f31ca7-472b-4a9a-a25e-38558a50dbfa/scratchpad/fast.jfc'] : [])
     task.testLogging.showStandardStreams = true
     task.systemProperty 'dashboard.outputRoot', dashboardOutputRoot.get().asFile.absolutePath
     task.systemProperty 'dashboard.bundleName', bundle
@@ -108,6 +108,7 @@ def configureDashboard = { Test task, String suite, String dataset, String bundl
     task.systemProperty 'dashboard.heatmap', dashboardHeatmap.get()
     task.systemProperty 'dashboard.seasonal', options.seasonal != null ? options.seasonal.toString() : dashboardSeasonal.get()
     task.systemProperty 'dashboard.f2p', dashboardF2p.get()
+    task.systemProperty 'dashboard.boats', providers.gradleProperty('dashboardBoats').orElse('true').get()
     if (!title.isEmpty()) {
         task.systemProperty 'dashboard.title', title
     }
@@ -221,7 +222,7 @@ tasks.register('sailingBenchmark', Test) {
     }
     doFirst {
         if (!pluginHasSailing) {
-            throw new GradleException('The plugin checkout has no sailing search; point -PshortestPathDir at one that does, ' +
+            throw new GradleException('The plugin checkout has no standalone sailing search; point -PshortestPathDir at one that does, ' +
                     'e.g. -PshortestPathDir=../shortest-path')
         }
     }
