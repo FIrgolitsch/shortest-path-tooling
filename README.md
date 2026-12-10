@@ -127,8 +127,11 @@ alone cannot show that a walk is the one the game takes.
 
 ### Sailing benchmarks
 
-The canonical corpus has five sailing tiers, each run with all four profiles (each owns a raft, a skiff and a
-sloop, at a hull speed and with the parts its levels build):
+The canonical corpus has five sailing tiers, each run with all four profiles. Each owns a raft, a skiff and a
+sloop, at a hull speed and with the parts its levels build, moored at docks (`CanonicalAccounts`): early keeps all
+three at Port Sarim and has a shipwright bring them elsewhere; mid, end and maxed spread them over hubs, with a
+teleport focus (mid) or a greater one (end, maxed) for Summon Boat, Teleport to Boat and the Boat Portal.
+`-PdashboardBoatSpells=false` runs the same boats without a focus.
 
 | Tier | Routes | What it tests |
 |------|--------|---------------|
