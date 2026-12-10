@@ -37,11 +37,6 @@ public final class Boats {
     public enum Moored {
         /** Where the boats are is not known, so none is boarded on foot. */
         UNKNOWN,
-        /**
-         * Each boat is taken to be at whichever mooring a route boards at: an assumption for benchmark accounts,
-         * whose boat positions are not modelled.
-         */
-        EVERY_MOORING,
         /** Each boat at its own dock ({@link #dock}), and brought elsewhere only by a shipwright or Summon Boat. */
         AT_DOCKS
     }
@@ -96,12 +91,6 @@ public final class Boats {
         this.aboardTile = aboardTile;
         this.docks = Map.copyOf(docks);
         this.focus = focus;
-    }
-
-    /** {@code kinds}, each at every mooring, at the estimated speed, with no parts for the restricted areas. */
-    public static Boats atEveryMooring(Kind... kinds) {
-        return new Boats(Set.of(kinds), Moored.EVERY_MOORING, Fitted.NONE, Hull.WOODEN, ESTIMATED_SPEED, null, -1,
-            Map.of(), NO_FOCUS);
     }
 
     /**

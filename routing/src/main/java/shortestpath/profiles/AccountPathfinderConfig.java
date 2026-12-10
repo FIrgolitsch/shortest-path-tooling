@@ -95,7 +95,7 @@ public final class AccountPathfinderConfig extends PathfinderConfig {
             vessel(boats.aboard(), boats));
         // Benchmark harness switch: -Ddashboard.boats=false runs every account on foot
         if (boats.owned().isEmpty() || !Boolean.parseBoolean(System.getProperty("dashboard.boats", "true"))) {
-            return aboard == null ? SailingFleet.NONE : SailingFleet.aboard(aboard);
+            return aboard == null ? SailingFleet.NONE : new SailingFleet(List.of(), aboard);
         }
         // Benchmark harness switch: -Ddashboard.boatSpells=false runs every boat without its teleport focus
         int focus = Boolean.parseBoolean(System.getProperty("dashboard.boatSpells", "true")) ? boats.focus() : Boats.NO_FOCUS;
@@ -103,9 +103,8 @@ public final class AccountPathfinderConfig extends PathfinderConfig {
         for (Boats.Kind kind : boats.owned()) {
             SailingVessel vessel = vessel(kind, boats);
             int fee = boats.recoveryFee(kind);
-            owned.add(boats.moored() == Boats.Moored.EVERY_MOORING ? SailingFleet.Boat.everywhere(vessel)
-                : SailingFleet.Boat.at(vessel, boats.dock(kind),
-                    fee <= boatRecoveryThreshold ? fee : SailingFleet.UNAVAILABLE, focus));
+            owned.add(SailingFleet.Boat.at(vessel, boats.dock(kind),
+                fee <= boatRecoveryThreshold ? fee : SailingFleet.UNAVAILABLE, focus));
         }
         return new SailingFleet(owned, aboard);
     }
