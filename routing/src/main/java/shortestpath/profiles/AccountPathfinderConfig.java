@@ -31,6 +31,7 @@ public final class AccountPathfinderConfig extends PathfinderConfig {
     private final ClientState state;
     private final boolean bypassVarbitChecks;
     private final boolean bypassVarPlayerChecks;
+    private final int boatRecoveryThreshold;
 
     AccountPathfinderConfig(Client client, PluginSettings settings, ClientState state) {
         super(client, settings, PluginResources.map(), PluginResources.transports(),
@@ -39,6 +40,7 @@ public final class AccountPathfinderConfig extends PathfinderConfig {
         this.state = state;
         this.bypassVarbitChecks = settings.isBypassVarbitChecks();
         this.bypassVarPlayerChecks = settings.isBypassVarPlayerChecks();
+        this.boatRecoveryThreshold = settings.boatRecoveryThreshold();
     }
 
     @Override
@@ -95,11 +97,15 @@ public final class AccountPathfinderConfig extends PathfinderConfig {
         if (boats.owned().isEmpty() || !Boolean.parseBoolean(System.getProperty("dashboard.boats", "true"))) {
             return aboard == null ? SailingFleet.NONE : SailingFleet.aboard(aboard);
         }
+        // Benchmark harness switch: -Ddashboard.boatSpells=false runs every boat without its teleport focus
+        int focus = Boolean.parseBoolean(System.getProperty("dashboard.boatSpells", "true")) ? boats.focus() : Boats.NO_FOCUS;
         List<SailingFleet.Boat> owned = new ArrayList<>();
         for (Boats.Kind kind : boats.owned()) {
             SailingVessel vessel = vessel(kind, boats);
+            int fee = boats.recoveryFee(kind);
             owned.add(boats.moored() == Boats.Moored.EVERY_MOORING ? SailingFleet.Boat.everywhere(vessel)
-                : SailingFleet.Boat.at(vessel, -1, SailingFleet.UNAVAILABLE));
+                : SailingFleet.Boat.at(vessel, boats.dock(kind),
+                    fee <= boatRecoveryThreshold ? fee : SailingFleet.UNAVAILABLE, focus));
         }
         return new SailingFleet(owned, aboard);
     }
