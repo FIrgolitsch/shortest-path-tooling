@@ -30,15 +30,22 @@ public final class CanonicalAccounts {
     private static final List<String> PROGRESS_PORTALS = List.of("Ardougne Portal", "Barrows Portal",
         "Camelot Portal", "Falador Portal", "Kourend Portal", "Varrock Portal");
 
+    // The game's dock ids (the plugin's moorings.tsv Dock column) of the hubs the canonical boats are moored at
+    private static final int PORT_SARIM = 0, CATHERBY = 6, PORT_PISCARILIUS = 7, CIVITAS_ILLA_FORTIS = 13,
+        RELLEKKA = 23, DEEPFIN_POINT = 26;
+
     /**
-     * Every canonical account owns a raft, a skiff and a sloop, may board them at any mooring its levels and quests let
-     * it use, and has fitted them with the best parts its levels can build: the sailing corpus's assumptions, since
-     * boat positions and parts are not modelled. Each has a hull its Sailing level builds, a different base speed
-     * each, so the four between them sail at every speed a hull gives: early an oak hull (1.5 tiles a tick), mid
-     * mahogany (2), end ironwood (2.5) and maxed rosewood (3).
+     * Every canonical account owns a raft, a skiff and a sloop, fitted with the best parts its levels can build, each
+     * moored at a dock. Each has a hull its Sailing level builds, a different base speed each, so the four between
+     * them sail at every speed a hull gives: early an oak hull (1.5 tiles a tick), mid mahogany (2), end ironwood
+     * (2.5) and maxed rosewood (3). Early keeps all three at Port Sarim and has a shipwright bring them elsewhere; the
+     * others spread them over hubs, mid with a teleport focus on each (Summon Boat) and end and maxed a greater one
+     * (also Teleport to Boat and the house's Boat Portal).
      */
-    private static final Boats BOATS = Boats.atEveryMooring(Boats.Kind.RAFT, Boats.Kind.SKIFF, Boats.Kind.SLOOP)
-        .fitted(Boats.Fitted.BEST_FOR_LEVELS);
+    private static Boats boats(Boats.Hull hull, int focus, int raft, int skiff, int sloop) {
+        return Boats.atDocks(Map.of(Boats.Kind.RAFT, raft, Boats.Kind.SKIFF, skiff, Boats.Kind.SLOOP, sloop))
+            .fitted(Boats.Fitted.BEST_FOR_LEVELS).hull(hull).focus(focus);
+    }
 
     private static final Map<String, Supplier<Account>> ACCOUNTS = Map.of(
         "early", CanonicalAccounts::early,
@@ -63,7 +70,7 @@ public final class CanonicalAccounts {
                 false, false, false, false, List.of()))
             .unlock(Unlock.FAIRY_RINGS, Unlock.CORSAIR_COVE_RESOURCE_AREA, Unlock.DWARVEN_MINE_CREVICE)
             .plantedSpiritTrees()
-            .boats(BOATS.hull(Boats.Hull.OAK))
+            .boats(boats(Boats.Hull.OAK, Boats.NO_FOCUS, PORT_SARIM, PORT_SARIM, PORT_SARIM))
             .build();
     }
 
@@ -74,7 +81,7 @@ public final class CanonicalAccounts {
                 true, true, true, true, PROGRESS_PORTALS))
             .unlock(Unlock.reported())
             .plantedSpiritTrees(PlantedSpiritTree.FARMING_GUILD)
-            .boats(BOATS.hull(Boats.Hull.MAHOGANY))
+            .boats(boats(Boats.Hull.MAHOGANY, Boats.BASIC_FOCUS, PORT_SARIM, CATHERBY, PORT_PISCARILIUS))
             .build();
     }
 
@@ -86,7 +93,7 @@ public final class CanonicalAccounts {
             .unlock(Unlock.reported())
             .plantedSpiritTrees(PlantedSpiritTree.FARMING_GUILD, PlantedSpiritTree.PORT_SARIM)
             .questPoints(327)
-            .boats(BOATS.hull(Boats.Hull.IRONWOOD))
+            .boats(boats(Boats.Hull.IRONWOOD, Boats.GREATER_FOCUS, CATHERBY, CIVITAS_ILLA_FORTIS, RELLEKKA))
             .build();
     }
 
@@ -99,7 +106,7 @@ public final class CanonicalAccounts {
             .plantedSpiritTrees(PlantedSpiritTree.values())
             .questPoints(327)
             .totalLevel(2376)
-            .boats(BOATS.hull(Boats.Hull.ROSEWOOD))
+            .boats(boats(Boats.Hull.ROSEWOOD, Boats.GREATER_FOCUS, PORT_SARIM, PORT_PISCARILIUS, DEEPFIN_POINT))
             .build();
     }
 

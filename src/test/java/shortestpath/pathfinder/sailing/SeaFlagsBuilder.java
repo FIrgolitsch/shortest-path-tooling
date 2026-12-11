@@ -8,6 +8,7 @@ import java.util.Map;
 import shortestpath.WorldPointUtil;
 import shortestpath.pathfinder.CollisionMap;
 import shortestpath.sailing.BoatSpeed;
+import shortestpath.sailing.SeaArea;
 
 /**
  * Builds the sailing layer's {@link SeaFlags}: per sea tile its area and, per boat kind, whether a boat can be there and
@@ -82,7 +83,7 @@ final class SeaFlagsBuilder
 		SeaFlags flags = SeaFlags.of(map, all);
 		for (SailingVessel.Kind kind : SailingVessel.Kind.values())
 		{
-			SailingVessel vessel = SailingVessel.of(kind, BoatSpeed.FASTEST).fullyFitted();
+			SailingVessel vessel = SailingVessel.of(kind, BoatSpeed.FASTEST).withAreas(SeaArea.ALL);
 			List<Integer> berths = new ArrayList<>();
 			for (SailingMooring mooring : moorings)
 			{

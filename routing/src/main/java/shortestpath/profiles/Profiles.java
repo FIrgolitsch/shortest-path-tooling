@@ -147,6 +147,8 @@ public final class Profiles {
         settings.setBypassVarbitChecks(false);
         settings.setBypassVarPlayerChecks(false);
         settings.setCurrencyThreshold(Integer.MAX_VALUE);
+        // Any shipwright's fee for a canonical boat (a rosewood sloop's is 65,000)
+        settings.setBoatRecoveryThreshold(100_000);
         settings.setCalculationCutoff(500);
 
         settings.applyPoh(poh, allowTransports);

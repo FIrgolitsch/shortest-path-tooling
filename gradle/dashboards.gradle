@@ -109,6 +109,7 @@ def configureDashboard = { Test task, String suite, String dataset, String bundl
     task.systemProperty 'dashboard.seasonal', options.seasonal != null ? options.seasonal.toString() : dashboardSeasonal.get()
     task.systemProperty 'dashboard.f2p', dashboardF2p.get()
     task.systemProperty 'dashboard.boats', providers.gradleProperty('dashboardBoats').orElse('true').get()
+    task.systemProperty 'dashboard.boatSpells', providers.gradleProperty('dashboardBoatSpells').orElse('true').get()
     if (!title.isEmpty()) {
         task.systemProperty 'dashboard.title', title
     }

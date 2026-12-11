@@ -24,6 +24,8 @@ final class CanonicalItems {
             ItemID.GAMES_NECKLACE8, ItemID.TELEPORT_TO_HOUSE, ItemID.DIGSITE_PENDANT_1,
             ItemID.SLAYER_RING_8, ItemID.BASIC_QUETZAL_WHISTLE);
         result.put(ItemID.COINS_995, 1_000_000);
+        // For the boat spells (Summon Boat, Teleport to Boat), which the rune pouch's runes don't cover
+        result.put(ItemID.EARTH_RUNE, 1_000);
         return result;
     }
 
@@ -31,12 +33,16 @@ final class CanonicalItems {
         Map<Integer, Integer> result = items(1, ItemID.AMULET_OF_GLORY, ItemID.RING_OF_DUELING8, ItemID.TELEPORT_TO_HOUSE,
             ItemID.QUEST_POINT_CAPE);
         result.put(ItemID.COINS_995, 5_000_000);
+        // For the boat spells (Summon Boat, Teleport to Boat), which the rune pouch's runes don't cover
+        result.put(ItemID.EARTH_RUNE, 1_000);
         return result;
     }
 
     static Map<Integer, Integer> maxedInventory() {
         Map<Integer, Integer> result = items(1, ItemID.TELEPORT_TO_HOUSE, ItemID.ACHIEVEMENT_DIARY_CAPE_T, ItemID.MAX_CAPE);
         result.put(ItemID.COINS_995, 10_000_000);
+        // For the boat spells (Summon Boat, Teleport to Boat), which the rune pouch's runes don't cover
+        result.put(ItemID.EARTH_RUNE, 1_000);
         return result;
     }
 
