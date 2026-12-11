@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import net.runelite.api.Perspective;
 import shortestpath.WorldPointUtil;
 import shortestpath.pathfinder.CollisionMap;
 import shortestpath.sailing.BoatSpeed;
@@ -120,7 +121,8 @@ final class SeaFlagsBuilder
 	private int addFits(SailingVessel.Kind kind, int[] numbers)
 	{
 		BoatHull hull = BoatHull.of(SailingVessel.of(kind, BoatSpeed.FASTEST));
-		double reach = kind.reach();
+		// The hull is taken larger all round, as BoatHull takes it
+		double reach = kind.reach() + BoatHull.MARGIN / (double) Perspective.LOCAL_TILE_SIZE;
 		int fits = 1 << (SeaFlags.FITS_SHIFT + kind.ordinal()), wide = 1 << (SeaFlags.WIDE_SHIFT + kind.ordinal()), count = 0;
 		for (int i = 0; i < clearance.length; i++)
 		{
