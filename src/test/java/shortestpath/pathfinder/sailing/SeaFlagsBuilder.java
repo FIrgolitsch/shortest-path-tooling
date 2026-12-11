@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import net.runelite.api.Perspective;
 import shortestpath.WorldPointUtil;
 import shortestpath.pathfinder.CollisionMap;
 import shortestpath.sailing.BoatSpeed;
@@ -18,8 +19,8 @@ import shortestpath.sailing.SeaArea;
  * over (not sea, blocked, or walled on a side, as {@link BoatHull} treats it), computed exactly with Felzenszwalb and
  * Huttenlocher's distance transform. A kind fits where the clearance exceeds its reach plus half a tile's diagonal, or
  * else where its hull is clear facing some heading. A tile is wide for a kind where the hull cannot touch anything from
- * anywhere within half a tile of it. Finally, fit and wide tiles that a boat of the kind with every part cannot reach
- * from any berth, by a {@link SeaFlood}, are cleared.
+ * anywhere within half a tile of it. Finally, fit and wide tiles that a boat of the kind with every part cannot sail to
+ * from any berth are cleared ({@link #sailedTo}), so the plugin knows at once that a target there is out of reach.
  */
 final class SeaFlagsBuilder
 {
@@ -89,12 +90,12 @@ final class SeaFlagsBuilder
 			{
 				if (mooring.fits(vessel)) for (int tile : flags.castOff(mooring, vessel)) berths.add(tile);
 			}
-			SeaFlood flood = SeaFlood.from(map, flags, vessel, berths.stream().mapToInt(Integer::intValue).toArray());
+			boolean[] reached = builder.sailedTo(flags, vessel, berths);
 			int bits = 1 << (SeaFlags.FITS_SHIFT + kind.ordinal()) | 1 << (SeaFlags.WIDE_SHIFT + kind.ordinal());
 			int cut = 0;
 			for (int i = 0; i < numbers.length; i++)
 			{
-				if ((numbers[i] & bits) == 0 || flood.at(builder.tileAt(i)) != SeaFlood.UNREACHED) continue;
+				if ((numbers[i] & bits) == 0 || reached[i]) continue;
 				numbers[i] &= ~bits;
 				cut++;
 			}
@@ -120,7 +121,8 @@ final class SeaFlagsBuilder
 	private int addFits(SailingVessel.Kind kind, int[] numbers)
 	{
 		BoatHull hull = BoatHull.of(SailingVessel.of(kind, BoatSpeed.FASTEST));
-		double reach = kind.reach();
+		// The hull is taken larger all round, as BoatHull takes it
+		double reach = kind.reach() + BoatHull.MARGIN / (double) Perspective.LOCAL_TILE_SIZE;
 		int fits = 1 << (SeaFlags.FITS_SHIFT + kind.ordinal()), wide = 1 << (SeaFlags.WIDE_SHIFT + kind.ordinal()), count = 0;
 		for (int i = 0; i < clearance.length; i++)
 		{
@@ -195,6 +197,48 @@ final class SeaFlagsBuilder
 		if (map.isBlocked(x, y, 0)) return true;
 		return (!map.n(x, y, 0) && !map.isBlocked(x, y + 1, 0)) || (!map.s(x, y, 0) && !map.isBlocked(x, y - 1, 0))
 			|| (!map.e(x, y, 0) && !map.isBlocked(x + 1, y, 0)) || (!map.w(x, y, 0) && !map.isBlocked(x - 1, y, 0));
+	}
+
+	/**
+	 * Each tile vessel sails to from berths, by the moves the plugin's {@link SeaSearch} makes: bow first, the hull swept
+	 * along each move facing its way. Not {@link SeaFlood}, which lets the boat back along a step: a tile the hull fits on
+	 * only facing out from a shore is backed into, never sailed to.
+	 */
+	private boolean[] sailedTo(SeaFlags flags, SailingVessel vessel, List<Integer> berths)
+	{
+		SailingMoves moves = vessel.moves().withSlow();
+		BoatHull hull = BoatHull.of(vessel);
+		boolean[] reached = new boolean[width * height];
+		int[] queue = new int[width * height];
+		int head = 0, tail = 0;
+		for (int tile : berths)
+		{
+			int x = WorldPointUtil.unpackWorldX(tile), y = WorldPointUtil.unpackWorldY(tile), i = indexOf(x, y);
+			if (i < 0 || reached[i] || !flags.water(vessel, x, y)) continue;
+			reached[i] = true;
+			queue[tail++] = i;
+		}
+		while (head < tail)
+		{
+			int i = queue[head++], x = minX + i % width, y = minY + i / width;
+			for (int m = 0; m < moves.size(); m++)
+			{
+				int dx = moves.dx(m), dy = moves.dy(m), j = indexOf(x + dx, y + dy);
+				if (j < 0 || reached[j] || !flags.water(vessel, x + dx, y + dy)) continue;
+				if (!flags.wideAlong(vessel.kind(), x, y, dx, dy) && !hull.canMove(map, x, y, 0, moves.heading(m), dx, dy)) continue;
+				reached[j] = true;
+				queue[tail++] = j;
+			}
+		}
+		hull.release();
+		return reached;
+	}
+
+	private int indexOf(int x, int y)
+	{
+		x -= minX;
+		y -= minY;
+		return x < 0 || y < 0 || x >= width || y >= height ? -1 : x + y * width;
 	}
 
 	private int tileAt(int i)
