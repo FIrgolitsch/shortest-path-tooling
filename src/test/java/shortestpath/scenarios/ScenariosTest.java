@@ -209,6 +209,15 @@ public class ScenariosTest {
     }
 
     @Test
+    public void ibansTempleAllowsTheWildernessWithoutChangingOtherClueRoutes() throws IOException {
+        Map<String, Scenario> byName = Suites.load("clue-locations-full").stream()
+            .collect(Collectors.toMap(Scenario::getName, scenario -> scenario));
+
+        assertFalse(byName.get("emote-2011-4712-1/ALL").setup().settings.avoidWilderness());
+        assertTrue(byName.get("emote-3565-3289-0/ALL").setup().settings.avoidWilderness());
+    }
+
+    @Test
     public void expectedLengthsUpdateKeepsUncapturedLengthsInScenarioOrder() throws IOException {
         Path file = Files.createTempFile("lengths", ".json");
         try {

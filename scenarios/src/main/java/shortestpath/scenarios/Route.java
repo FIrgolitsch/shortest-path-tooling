@@ -35,14 +35,14 @@ import shortestpath.profiles.Profiles;
  * that must not reach the target), {@code profiles} (overrides the suite's profiles for this route),
  * {@code category} (default: the id without its trailing number), {@code aboard} ({@code raft}, {@code skiff} or
  * {@code sloop}: the player starts at sea aboard that boat of the profile's, its others moored as usual; the start
- * is then a tile at sea), and the provenance strings
+ * is then a tile at sea), {@code avoidWilderness} (overrides the profile), and the provenance strings
  * {@code startName}, {@code targetName}, {@code startSource}, {@code targetSource}. Other fields are
  * rejected.
  */
 public final class Route {
     private static final Set<String> FIELDS = Set.of("id", "name", "category", "start", "target", "startName",
         "targetName", "startSource", "targetSource", "allowTransports", "tiers", "negativeProfiles", "profiles",
-        "aboard");
+        "aboard", "avoidWilderness");
 
     private final String id;
     private final String name;
@@ -50,6 +50,7 @@ public final class Route {
     private final int start;
     private final int target;
     private final boolean allowTransports;
+    private final Boolean avoidWilderness;
     private final Set<String> tiers;
     private final Set<String> negativeProfiles;
     private final List<String> profiles;
@@ -67,6 +68,7 @@ public final class Route {
         start = json.has("start") ? point(json, "start", source) : WorldPointUtil.UNDEFINED;
         target = point(json, "target", source);
         allowTransports = !json.has("allowTransports") || json.get("allowTransports").getAsBoolean();
+        avoidWilderness = json.has("avoidWilderness") ? json.get("avoidWilderness").getAsBoolean() : null;
         tiers = Collections.unmodifiableSet(new LinkedHashSet<>(strings(json, "tiers")));
         negativeProfiles = Collections.unmodifiableSet(new LinkedHashSet<>(strings(json, "negativeProfiles")));
         profiles = json.has("profiles") ? Collections.unmodifiableList(strings(json, "profiles")) : null;
@@ -92,7 +94,7 @@ public final class Route {
 
     /** This route with {@code profile}: scenario {@code <id>/<profile>}. */
     public Scenario.Builder scenario(String profile) {
-        return Scenario.scenario(id + "/" + profile, category)
+        Scenario.Builder scenario = Scenario.scenario(id + "/" + profile, category)
             .description(name)
             .fromTile(start).toTile(target)
             .profile(Profiles.get(profile))
@@ -104,6 +106,10 @@ public final class Route {
                     account.boats(account.boats().boardedAt(aboard, start));
                 }
             });
+        if (avoidWilderness != null) {
+            scenario.settings(settings -> settings.setAvoidWilderness(avoidWilderness));
+        }
+        return scenario;
     }
 
     public static List<Route> load(Path path) throws IOException {
